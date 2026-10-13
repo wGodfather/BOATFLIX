@@ -106,6 +106,7 @@ jobs:
             build/torrent-pack-qa
             build/boatflix-msi-qa
             build/motion-qa
+            composeApp/build/motion-qa
       - name: Taslak sürüm
         if: inputs.create_draft
         shell: pwsh

@@ -51,7 +51,9 @@ class BoatflixMotionTest {
         compose.mainClock.advanceTimeBy(1200)
         compose.onNodeWithTag("boatflix_intro").assertDoesNotExist()
         compose.runOnIdle { done.value = false }
-        compose.onNodeWithTag("boatflix_intro").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithTag("boatflix_intro").assertExists().performClick()
+        compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithTag("boatflix_intro").assertDoesNotExist()
     }
 
