@@ -35,7 +35,7 @@ if (typeof globalThis !== 'undefined' && typeof module !== 'undefined' && module
         try {
             return await Promise.race([
                 (async () => {
-                    const response = await fetch(url, controller ? { signal: controller.signal } : {});
+                    const response = await fetch(url, { headers: C, ...(controller ? { signal: controller.signal } : {}) });
                     if (!response.ok) throw Error(`HTTP ${response.status}`);
                     return response.json();
                 })(),

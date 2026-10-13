@@ -207,7 +207,7 @@ object PlayerStreamsRepository {
         stateFlow.value = StreamsUiState()
 
         val streamBadgeRules = StreamBadgeSettingsRepository.snapshot()
-        val embeddedStreams = MetaDetailsRepository.findEmbeddedStreams(videoId)
+        val embeddedStreams = MetaDetailsRepository.findEmbeddedStreams(videoId).filter { it.isTorrentStream }
         if (embeddedStreams.isNotEmpty()) {
             log.d { "using embedded $panelName request=$requestKey streams=${embeddedStreams.size}" }
             val group = AddonStreamGroup(
@@ -338,7 +338,8 @@ object PlayerStreamsRepository {
                 ).firstOrNull() ?: badgeGroup
             }
 
-            fun publishStreamGroup(group: AddonStreamGroup) {
+            fun publishStreamGroup(rawGroup: AddonStreamGroup) {
+                val group = rawGroup.copy(streams = rawGroup.streams.filter { it.isTorrentStream })
                 var nextState: StreamsUiState? = null
                 stateFlow.update { current ->
                     val updated = StreamAutoPlaySelector.orderAddonStreams(
