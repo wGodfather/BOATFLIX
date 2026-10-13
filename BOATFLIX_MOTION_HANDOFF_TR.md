@@ -46,3 +46,11 @@ README.md ve RELEASE_NOTES_TR.md 1.38 olarak güncellendi, yeni MOTION_VALIDATIO
 Kullanıcı takılmayı Windows'ta belirgin yaşamadığını, Windows'u 30 FPS gibi hissettiğini; küçük takılma ve düşük FPS'yi TABLETTE gördüğünü söyledi. Tablet model/Android sürümü async soruldu, yanıt gelirse uygula. Asıl ölçüm tablet frame raporuna odaklanmalı. Haze defaultlarını varsayımla değiştirme; önce gerçek sonuçları incele. MainActivity aynı çözünürlük high-Hz tercihi ve common kart geometri cache'i tablet kapsamına dahildir.
 
 Windows 38483756968 üretim kodunu derledi, test derlemesinde Compose assertExists/assertDoesNotExist üye metotlarının gereksiz importları çözülemedi. Desktop ve Android test importları kaldırıldı; yalnız test değişti. Android 38483759774 APK üretimini sürdürür; aynı eski import hatası UI derlemesinde çıkabilir. Paketler başarılı build aşamasından korunup yeni test-only QA ile doğrulanabilir.
+
+## Son kaynak ve device QA (14 Ekim 02:45)
+
+Üretim kaynağı f730d6f değişmedi. Windows aktif retry `38485249309`, yalnız test import fix'i içeren ea41959 kaynağında. Android signed build `38483759774` beş APK artifact'ını oluşturdu (host tests/signing step başarılı); eski UI importları nedeniyle cihaz aşaması fail beklenebilir, bu doğrulama değildir. Final telefon/tablet/TV koşusu `38485943967`, ea41959 kaynak dalında, aynı APKları kullanır. `build/release-1.38-final/tv-run.json` kaydedildi. Android paket indirmesi session5290 ile başladı; tool returned running olup bitişini write_stdin ile kontrol et, QA artifact henüz oluşmamış olabilir.
+
+Kullanıcının tablet modeli HUAWEI MatePad 11.5. Modelin 2023 ve 2025 standart resmi sayfaları 120 Hz destek gösteriyor; yıl/OS belirtilmedi. Model özel fiziksel test yok. Marka tespit edilince yüksek Hz için OEM/private API veya sistem ayarı eklenmedi. Windows kullanıcı belirgin jank değil düşük FPS hissi, tablet ufak jank ve düşük FPS bildiriyor.
+
+Publisher build/assemble_138.py Windows retry ID ile güncellendi; Windows build head ile f730d6f üretim kaynaklarının (incl build configs) eşitliği zorunlu. Android build aynıf730. Final test/device sonuçlarını al, görüntü ve tablet frame JSON'larını incele, raporu tamamla. source f730 ile final release doc commit ayrımını manifestte doğru tut. Fiziksel MatePad'de 120 FPS iddia etme.
