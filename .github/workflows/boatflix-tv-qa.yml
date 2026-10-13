@@ -66,3 +66,8 @@ jobs:
             tv-qa
             androidApp/build/reports/androidTests
             androidApp/build/outputs/androidTest-results
+
+  phone-tablet:
+    uses: ./.github/workflows/boatflix-mobile-qa.yml
+    with:
+      build_run: ${{ inputs.build_run }}

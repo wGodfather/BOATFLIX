@@ -1,5 +1,10 @@
 name: BOATFLIX isolated phone and tablet QA
 on:
+  workflow_call:
+    inputs:
+      build_run:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       build_run:
