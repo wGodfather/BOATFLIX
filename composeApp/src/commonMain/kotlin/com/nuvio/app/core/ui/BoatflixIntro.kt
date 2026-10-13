@@ -82,6 +82,7 @@ fun BoatflixIntro(onFinished: () -> Unit, modifier: Modifier = Modifier) {
             .clickable(onClickLabel = stringResource(Res.string.boatflix_intro_skip)) { finish.value() }
             .semantics { contentDescription = "BOATFLIX" }
             .drawWithCache {
+                val center = Offset(size.width / 2f, size.height / 2f)
                 val fontSize = (size.width / (9.8f * density * fontScale)).coerceIn(26f, 92f).sp
                 val title = textMeasurer.measure("BOATFLIX", TextStyle(
                     fontSize = fontSize, fontWeight = FontWeight.Black, letterSpacing = 3.sp,

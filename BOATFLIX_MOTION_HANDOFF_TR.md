@@ -34,3 +34,5 @@ Android artifact hazır olunca mevcut `boatflix-tv-qa.yml` branch üzerinden `bu
 7. Tamamlandığında otomasyonu API ile pause; kullanıcıya kısa Türkçe Release linki, intro/akıcılık değişimi ve ölçüm sınırını bildir. Bu dosyayı gerçek sonuçlarla güncelle.
 
 Kaynaklar: https://developer.android.com/develop/ui/compose/performance/bestpractices ; https://developer.android.com/reference/android/view/WindowManager.LayoutParams#preferredRefreshRate ; https://github.com/JetBrains/skiko/blob/master/skiko/src/jvmMain/kotlin/org/jetbrains/skiko/SkikoProperties.kt .
+
+İlk Windows/Android çalışmaları intro cache scope içinde DrawScope.center kullanımı nedeniyle derleme hatası verdi. Merkez cache boyutundan açık Offset olarak hesaplanarak düzeltildi; yeni üretim kaynak commit ve yeni run IDs son git/CI durumundan okunmalı. Önceki caab2f6 paket üretmedi; son yayın kaynağı olarak kullanma.
