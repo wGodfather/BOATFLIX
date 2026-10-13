@@ -104,9 +104,9 @@ if (typeof globalThis !== 'undefined' && typeof module !== 'undefined' && module
                 return { ...base, meta: { ...meta,
                     imdb_id: details.external_ids?.imdb_id || meta.imdbId,
                     logo: logo(details.images, 'tr-TR') || meta.logo,
-                    cast: (credits.cast || []).map(p => person(p)),
+                    cast: (credits.cast || []).map(p => p.name),
                     seasonPosters: posters,
-                    app_extras: { ...meta.app_extras, directors: crew, seasonPosters: posters },
+                    app_extras: { ...meta.app_extras, cast: (credits.cast || []).map(p => person(p)), directors: crew, seasonPosters: posters },
                     videos: (meta.videos || []).map(v => ({ ...v, seasonPoster: posters[v.season] || v.seasonPoster })),
                 } };
             } catch (_) { return base; }

@@ -37,6 +37,7 @@ class TmdbSettingsRepositoryTest {
     @Test
     fun enrichmentCanBeEnabledAndReloadedWithoutAPersonalKey() {
         assertTrue(TmdbSettingsRepository.snapshot().enabled)
+        assertEquals("tr-TR", TmdbSettingsRepository.snapshot().language)
 
         TmdbSettingsRepository.setEnabled(true)
         TmdbSettingsRepository.onProfileChanged()
@@ -50,6 +51,7 @@ class TmdbSettingsRepositoryTest {
 
     @Test
     fun savedPersonalKeyOverridesBundledKeyAndSurvivesReload() {
+        TmdbSettingsRepository.setEnabled(false)
         TmdbSettingsRepository.setApiKey("  personal-key  ")
         TmdbSettingsRepository.onProfileChanged()
 
