@@ -40,5 +40,4 @@ grep -q 'piece served:' android-pack-seed.log
 mkdir -p android-ui-screenshots
 adb pull /sdcard/Android/data/com.wgodfather.boatflix.debug/files/fork-ui-qa/library-downloads.png android-ui-screenshots/
 
-adb pull /sdcard/Android/data/com.wgodfather.boatflix.debug/files/fork-ui-qa/boatflix-intro.png android-ui-screenshots/
-adb pull /sdcard/Android/data/com.wgodfather.boatflix.debug/files/fork-ui-qa/frame-timings.json android-ui-screenshots/
+adb pull /sdcard/Android/data/com.wgodfather.boatflix.debug/files/fork-ui-qa/. android-ui-screenshots/

@@ -47,13 +47,18 @@ class BoatflixMotionUiTest {
             if (!finished.value) BoatflixIntro({ finished.value = true })
         } }
         compose.onNodeWithTag("boatflix_intro").assertExists()
-        compose.mainClock.advanceTimeBy(1500)
-        compose.waitForIdle()
-        val bitmap = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         val output = File(compose.activity.getExternalFilesDir(null), "fork-ui-qa").apply { mkdirs() }
-        File(output, "boatflix-intro.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-        bitmap.recycle()
-        compose.mainClock.advanceTimeBy(1200)
+        var previous = 0L
+        for (moment in listOf(160L, 600L, 1040L, 1500L, 1880L, 2200L)) {
+            compose.mainClock.advanceTimeBy(moment - previous)
+            previous = moment
+            compose.waitForIdle()
+            val bitmap = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            val name = if (moment == 1500L) "boatflix-intro.png" else "boatflix-intro-$moment.png"
+            File(output, name).outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+        }
+        compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithTag("boatflix_intro").assertDoesNotExist()
         compose.runOnIdle { finished.value = false }
         compose.onNodeWithTag("boatflix_intro").performClick()
