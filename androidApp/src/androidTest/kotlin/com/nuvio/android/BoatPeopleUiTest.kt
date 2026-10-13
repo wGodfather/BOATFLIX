@@ -21,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /** Tests click identity for cast and crew separately, including a person in both roles. */
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @RunWith(AndroidJUnit4::class)
 class BoatPeopleUiTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()

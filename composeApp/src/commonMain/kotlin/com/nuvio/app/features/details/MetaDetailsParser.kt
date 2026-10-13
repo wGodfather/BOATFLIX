@@ -215,11 +215,16 @@ internal object MetaDetailsParser {
 
     private fun mergePeople(vararg groups: List<MetaPerson>): List<MetaPerson> {
         val merged = linkedMapOf<String, MetaPerson>()
+        val identitiesByName = groups.flatMap { it }.filter { (it.tmdbId ?: 0) > 0 }
+            .groupBy { it.name.trim().lowercase() }
         groups.forEach { group ->
             group.forEach { person ->
                 val normalizedName = person.name.trim()
                 if (normalizedName.isBlank()) return@forEach
-                val key = normalizedName.lowercase()
+                val matching = identitiesByName[normalizedName.lowercase()].orEmpty()
+                val identity = person.tmdbId?.takeIf { it > 0 } ?: matching.mapNotNull { it.tmdbId }.distinct().singleOrNull()
+                if (identity == null && matching.isNotEmpty()) return@forEach
+                val key = identity?.let { "tmdb:$it" } ?: "name:${normalizedName.lowercase()}"
                 val existing = merged[key]
                 merged[key] = if (existing == null) {
                     person.copy(name = normalizedName)

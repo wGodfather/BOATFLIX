@@ -126,5 +126,12 @@ class TmdbCatalogTransportTest {
         assertNull(tmdbLogoMeta(null, "tr-TR"))
     }
 
+    @Test fun `identical cast names retain different TMDB identities and name-only fallbacks do not duplicate them`() {
+        val meta = MetaDetailsParser.parse("""{"meta":{"id":"tmdb:1","type":"movie","name":"Fixture","cast":["Same Name"],"app_extras":{"cast":[{"name":"Same Name","tmdbId":1,"photo":"https://example.invalid/one.jpg"},{"name":"Same Name","tmdbId":2,"photo":"https://example.invalid/two.jpg"}]}}}""")
+        assertEquals(2, meta.cast.size)
+        assertEquals(setOf(1,2), meta.cast.map { it.tmdbId }.toSet())
+        assertEquals(2, meta.cast.map { it.photo }.distinct().size)
+    }
+
     private fun client(fetch: (Url) -> String) = TmdbCatalogClient("tr-TR", { "test-key" }) { url, _ -> fetch(Url(url)) }
 }
