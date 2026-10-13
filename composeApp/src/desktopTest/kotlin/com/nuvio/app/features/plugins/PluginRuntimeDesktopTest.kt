@@ -38,6 +38,27 @@ class PluginRuntimeDesktopTest {
     }
 
     @Test
+    fun `partial torrents reach the host before final completion and preserve file identity`() = runBlocking {
+        val partial = mutableListOf<List<PluginRuntimeResult>>()
+        val results = PluginRuntime.executePlugin(
+            code = """
+                module.exports.getStreams = async function() {
+                    __emit_streams(JSON.stringify([{title:"Episode", url:"magnet:?xt=urn:btih:0123456789012345678901234567890123456789", infoHash:"0123456789012345678901234567890123456789", fileIdx:9, behaviorHints:{filename:"Suits.S02E09.mkv",videoSize:2000000000}}]));
+                    await Promise.resolve();
+                    return [];
+                };
+            """.trimIndent(),
+            tmdbId = "tt1632701", mediaType = "series", season = 2, episode = 9,
+            scraperId = "partial-runtime-test", onPartialResults = { partial += it },
+        )
+        assertEquals(1, partial.size)
+        assertEquals(9, partial.single().single().fileIdx)
+        assertEquals("Suits.S02E09.mkv", partial.single().single().filename)
+        assertEquals(2000000000L, partial.single().single().videoSize)
+        assertEquals(emptyList(), results)
+    }
+
+    @Test
     fun `desktop runtime handles concurrent scraper executions`() = runBlocking {
         val results = coroutineScope {
             (0 until 32).map { index ->

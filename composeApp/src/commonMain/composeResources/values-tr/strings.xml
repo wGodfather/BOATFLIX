@@ -2156,4 +2156,5 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
     <string name="streams_torrent_sources">Torrent kaynakları</string>
     <string name="streams_direct_sources">Diğer kaynaklar</string>
     <string name="streams_download_in_library">İndirilenlerde mevcut — Kitaplıktan yönetebilirsiniz</string>
+    <string name="details_creative_team">Yönetmenler ve yaratıcılar</string>
 </resources>

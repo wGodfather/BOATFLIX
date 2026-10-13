@@ -825,9 +825,8 @@ internal fun StreamList(
     val hasAnyStreams = filteredGroups.any { it.streams.isNotEmpty() }
     val anyLoading = filteredGroups.any { it.isLoading }
     val torrentSourcesText = stringResource(Res.string.streams_torrent_sources)
-    val directSourcesText = stringResource(Res.string.streams_direct_sources)
-    val streamSections = remember(filteredGroups, torrentSourcesText, directSourcesText) {
-        buildStreamSectionRenderModels(filteredGroups, torrentSourcesText, directSourcesText)
+    val streamSections = remember(filteredGroups, torrentSourcesText) {
+        buildStreamSectionRenderModels(filteredGroups, torrentSourcesText)
     }
     val torrentNotSupportedText = stringResource(Res.string.streams_torrent_not_supported)
     val listState = rememberLazyListState()
@@ -917,8 +916,8 @@ internal fun StreamList(
     }
 }
 
-private fun buildStreamSectionRenderModels(groups: List<AddonStreamGroup>, torrentLabel: String, directLabel: String): List<StreamSectionRenderModel> =
-    listOf(true to torrentLabel, false to directLabel).map { (torrent, label) ->
+private fun buildStreamSectionRenderModels(groups: List<AddonStreamGroup>, torrentLabel: String): List<StreamSectionRenderModel> =
+    listOf(true to torrentLabel).map { (torrent, label) ->
         AddonStreamGroup(
             addonName = label,
             addonId = if (torrent) "torrent-sources" else "direct-sources",

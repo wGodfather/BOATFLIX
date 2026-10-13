@@ -49,6 +49,7 @@ internal object MetaDetailsParser {
             director = meta.directors(links),
             writer = meta.writers(links),
             cast = meta.cast(links),
+            creativeTeam = (meta["app_extras"] as? JsonObject).people("directors"),
             country = meta.string("country"),
             awards = meta.string("awards"),
             language = meta.string("language"),
@@ -148,9 +149,7 @@ internal object MetaDetailsParser {
     private fun JsonObject.cast(links: List<MetaLink>): List<MetaPerson> {
         val appExtras = this["app_extras"] as? JsonObject
         val appExtraCast = appExtras.people("cast")
-        val topLevelCast = stringListOrCsv("cast").map { name ->
-            MetaPerson(name = name)
-        }
+        val topLevelCast = people("cast")
         val linkedCast = links.filter { link ->
             link.category.equals("cast", ignoreCase = true) ||
                 link.category.equals("actor", ignoreCase = true) ||
@@ -192,8 +191,9 @@ internal object MetaDetailsParser {
                             ?: return@mapNotNull null
                         MetaPerson(
                             name = personName,
-                            role = element.string("character")?.trim()?.takeIf(String::isNotBlank),
+                            role = (element.string("role") ?: element.string("character"))?.trim()?.takeIf(String::isNotBlank),
                             photo = element.string("photo")?.trim()?.takeIf(String::isNotBlank),
+                            tmdbId = element.int("tmdbId") ?: element.int("tmdb_id") ?: element.int("id"),
                         )
                     }
                     is JsonPrimitive -> element.contentOrNull
@@ -227,6 +227,7 @@ internal object MetaDetailsParser {
                     existing.copy(
                         role = existing.role ?: person.role,
                         photo = existing.photo ?: person.photo,
+                        tmdbId = existing.tmdbId ?: person.tmdbId,
                     )
                 }
             }
@@ -256,6 +257,8 @@ internal object MetaDetailsParser {
         }
 
     private fun JsonObject.seasonPosters(videos: List<MetaVideo>): Map<Int, String> {
+        val direct = parseKeyedSeasonPosters(this["seasonPosters"])
+        if (direct.isNotEmpty()) return direct
         val appExtras = this["app_extras"] as? JsonObject ?: return emptyMap()
         val keyed = parseKeyedSeasonPosters(appExtras["seasonPosters"])
             .ifEmpty { parseKeyedSeasonPosters(appExtras["seasonPosterByNumber"]) }

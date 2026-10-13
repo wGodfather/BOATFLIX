@@ -356,6 +356,7 @@ actual object PluginRepository {
         season: Int?,
         episode: Int?,
         respectSearchPause: Boolean,
+        onPartialResults: ((List<PluginRuntimeResult>) -> Unit)?,
     ): Result<List<PluginRuntimeResult>> = executeScraperInternal(
         scraper = scraper,
         tmdbId = tmdbId,
@@ -363,6 +364,7 @@ actual object PluginRepository {
         season = season,
         episode = episode,
         respectSearchPause = respectSearchPause,
+        onPartialResults = onPartialResults,
     )
 
     private suspend fun executeScraperInternal(
@@ -372,8 +374,9 @@ actual object PluginRepository {
         season: Int?,
         episode: Int?,
         respectSearchPause: Boolean,
+        onPartialResults: ((List<PluginRuntimeResult>) -> Unit)? = null,
     ): Result<List<PluginRuntimeResult>> {
-        val resolvedTmdbId = resolvePluginTmdbId(
+        val resolvedTmdbId = if (scraper.repositoryUrl.substringBefore('?') == "https://raw.githubusercontent.com/wGodfather/BOAT/main/manifest.json") tmdbId else resolvePluginTmdbId(
             tmdbId = tmdbId,
             mediaType = mediaType,
         )
@@ -387,6 +390,7 @@ actual object PluginRepository {
                 episode = episode,
                 scraperId = scraper.id,
                 respectSearchPause = respectSearchPause,
+                onPartialResults = onPartialResults,
             )
         }
     }

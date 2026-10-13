@@ -49,6 +49,36 @@ import org.jetbrains.compose.resources.stringResource
 @OptIn(ExperimentalSharedTransitionApi::class)
 fun DetailCastSection(
     cast: List<MetaPerson>,
+    creativeTeam: List<MetaPerson> = emptyList(),
+    modifier: Modifier = Modifier,
+    showHeader: Boolean = true,
+    horizontalScrollPadding: Dp = 0.dp,
+    onCastClick: ((MetaPerson, String?) -> Unit)? = null,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+) {
+    fun isCrew(person: MetaPerson) = person.role?.lowercase() in
+        setOf("director", "creator", "writer", "screenplay", "yönetmen", "yaratıcı", "senarist")
+    val actors = cast.filterNot(::isCrew)
+    val crew = (creativeTeam + cast.filter(::isCrew)).distinctBy { it.tmdbId?.toString() ?: it.name }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        DetailPeopleRail(actors, stringResource(Res.string.settings_meta_cast),
+            showHeader = showHeader, horizontalScrollPadding = horizontalScrollPadding,
+            onCastClick = onCastClick, sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope)
+        DetailPeopleRail(crew, stringResource(Res.string.details_creative_team), occurrenceOffset = cast.size,
+            showHeader = showHeader, horizontalScrollPadding = horizontalScrollPadding,
+            onCastClick = onCastClick, sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope)
+    }
+}
+
+@Composable
+@OptIn(ExperimentalSharedTransitionApi::class)
+private fun DetailPeopleRail(
+    cast: List<MetaPerson>,
+    title: String,
+    occurrenceOffset: Int = 0,
     modifier: Modifier = Modifier,
     showHeader: Boolean = true,
     horizontalScrollPadding: Dp = 0.dp,
@@ -59,7 +89,7 @@ fun DetailCastSection(
     if (cast.isEmpty()) return
 
     DetailSection(
-        title = stringResource(Res.string.settings_meta_cast),
+        title = title,
         modifier = modifier,
         showHeader = showHeader,
     ) {
@@ -82,7 +112,7 @@ fun DetailCastSection(
                 ) { index, person ->
                     val sharedTransitionKey = person.tmdbId
                         ?.takeIf { it > 0 }
-                        ?.let { castAvatarSharedTransitionKey(it, occurrenceIndex = index) }
+                        ?.let { castAvatarSharedTransitionKey(it, occurrenceIndex = occurrenceOffset + index) }
                     CastItem(
                         person = person,
                         sharedTransitionKey = sharedTransitionKey,

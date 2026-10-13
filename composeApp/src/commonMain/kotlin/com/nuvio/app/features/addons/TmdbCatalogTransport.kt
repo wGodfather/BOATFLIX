@@ -192,13 +192,19 @@ internal class TmdbCatalogClient(
                 ?: error("İçerik TMDB'de bulunamadı")
         }
         require(tmdbId.all { it.isDigit() } && tmdbId.isNotEmpty())
-        val details = request("$media/$tmdbId", mapOf("append_to_response" to "external_ids,credits,videos"), refresh)
+        val details = request("$media/$tmdbId", mapOf("append_to_response" to if (media == "tv") "external_ids,credits,aggregate_credits,images,videos" else "external_ids,credits,images,videos", "include_image_language" to "${language.substringBefore('-')},en,null"), refresh)
         val actualId = details["external_ids"]?.jsonObject?.text("imdb_id")?.takeIf { it.matches(Regex("tt[0-9]+")) }
             ?: if (id.startsWith("tt")) id else "tmdb:$tmdbId"
         val genres = details.array("genres").mapNotNull { (it as? JsonObject)?.text("name") }
-        val credits = details["credits"] as? JsonObject
+        val credits = (details["aggregate_credits"] ?: details["credits"]) as? JsonObject
+        val seasons = details.array("seasons").mapNotNull { it as? JsonObject }
+        val creativeTeam = credits?.array("crew").orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { person ->
+            val jobs = person.array("jobs").mapNotNull { (it as? JsonObject)?.text("job") } + listOfNotNull(person.text("job"))
+            val role = jobs.firstOrNull { it in listOf("Director", "Writer", "Screenplay") } ?: return@mapNotNull null
+            tmdbPersonMeta(person, if (role == "Screenplay") "Writer" else role)
+        } + details.array("created_by").mapNotNull { it as? JsonObject }.map { tmdbPersonMeta(it, "Creator") }
         val videos = if (type == "series") {
-            details.array("seasons").mapNotNull { it as? JsonObject }.map { season -> async {
+            seasons.map { season -> async {
                 val number = season["season_number"]?.jsonPrimitive?.intOrNull ?: return@async emptyList<JsonObject>()
                 request("tv/$tmdbId/season/$number", refresh = refresh).array("episodes").mapNotNull { episode ->
                     val ep = episode as? JsonObject ?: return@mapNotNull null
@@ -209,6 +215,7 @@ internal class TmdbCatalogClient(
                         ep.text("air_date")?.let { put("released", "${it}T00:00:00.000Z") }
                         ep.text("overview")?.let { put("overview", it) }
                         image(ep.text("still_path"), "w500")?.let { put("thumbnail", it) }
+                        image(season.text("poster_path"), "w500")?.let { put("seasonPoster", it) }
                     }
                 }
             } }.awaitAll().flatten()
@@ -220,7 +227,13 @@ internal class TmdbCatalogClient(
             put("genres", JsonArray(genres.map(::JsonPrimitive)))
             val minutes = details["runtime"]?.jsonPrimitive?.intOrNull ?: details.array("episode_run_time").firstOrNull()?.jsonPrimitive?.intOrNull
             minutes?.let { put("runtime", "$it min") }
-            put("cast", JsonArray(credits?.array("cast").orEmpty().take(12).mapNotNull { (it as? JsonObject)?.text("name") }.map(::JsonPrimitive)))
+            put("cast", JsonArray(credits?.array("cast").orEmpty().mapNotNull { it as? JsonObject }.map { tmdbPersonMeta(it) }))
+            put("app_extras", buildJsonObject { put("directors", JsonArray(creativeTeam)) })
+            tmdbLogoMeta(details["images"] as? JsonObject, language)?.let { put("logo", it) }
+            put("seasonPosters", buildJsonObject { seasons.forEach { season ->
+                val number = season.text("season_number") ?: return@forEach
+                image(season.text("poster_path"), "w500")?.let { put(number, it) }
+            } })
             put("director", JsonArray(credits?.array("crew").orEmpty().mapNotNull { it as? JsonObject }.filter { it.text("job") == "Director" }.mapNotNull { it.text("name") }.map(::JsonPrimitive)))
             put("videos", JsonArray(videos))
             details.text("status")?.let { put("status", it) }

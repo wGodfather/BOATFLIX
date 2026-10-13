@@ -11,6 +11,7 @@ internal class HostFunctions(
     private val scraperSettingsJson: String,
     private val callArgsJson: String = "{}",
     private val onResult: (String) -> Unit,
+    private val onPartialResults: ((String) -> Unit)? = null,
 ) : HostModule {
     private val log = Logger.withTag("PluginRuntime")
 
@@ -42,6 +43,10 @@ internal class HostFunctions(
         runtime.function("__get_scraper_settings") { scraperSettingsJson }
         runtime.function("__get_tmdb_api_key") { TmdbSettingsRepository.effectiveApiKey() }
         runtime.function("__get_call_args") { callArgsJson }
+        runtime.function("__emit_streams") { args ->
+            onPartialResults?.invoke(args.getOrNull(0)?.toString() ?: "[]")
+            null
+        }
         runtime.function("__capture_result") { args ->
             onResult(args.getOrNull(0)?.toString() ?: "[]")
             null

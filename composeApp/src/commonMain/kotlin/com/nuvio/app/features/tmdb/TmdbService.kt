@@ -16,8 +16,6 @@ object TmdbService {
     private val cacheMutex = Mutex()
 
     suspend fun ensureTmdbId(videoId: String, mediaType: String, fallbackImdbId: String? = null): String? {
-        val apiKey = TmdbSettingsRepository.effectiveApiKey()
-
         val normalized = videoId
             .removePrefix("tmdb:")
             .removePrefix("movie:")
@@ -29,7 +27,7 @@ object TmdbService {
         if (normalized.isBlank()) return null
         if (normalized.all(Char::isDigit)) return normalized
         if (normalized.startsWith("tt", ignoreCase = true)) {
-            return imdbToTmdb(imdbId = normalized, mediaType = mediaType, apiKey = apiKey)
+            return imdbToTmdb(imdbId = normalized, mediaType = mediaType, apiKey = BoatTmdbConfiguration.apiKey())
         }
 
         // Fallback: use the IMDB ID supplied by the addon's meta response
@@ -38,14 +36,14 @@ object TmdbService {
             ?.substringBefore(':')
             ?.takeIf { it.startsWith("tt", ignoreCase = true) }
         if (normalizedFallback != null) {
-            return imdbToTmdb(imdbId = normalizedFallback, mediaType = mediaType, apiKey = apiKey)
+            return imdbToTmdb(imdbId = normalizedFallback, mediaType = mediaType, apiKey = BoatTmdbConfiguration.apiKey())
         }
 
         return null
     }
 
     suspend fun tmdbToImdb(tmdbId: Int, mediaType: String): String? {
-        val apiKey = TmdbSettingsRepository.effectiveApiKey()
+        val apiKey = BoatTmdbConfiguration.apiKey()
 
         val cacheKey = "$tmdbId:${normalizeMediaType(mediaType)}"
         cacheMutex.withLock {
@@ -56,6 +54,7 @@ object TmdbService {
             "tv" -> "tv/$tmdbId/external_ids"
             else -> "movie/$tmdbId/external_ids"
         }
+        if (apiKey.isBlank()) return null
         val body = fetch<TmdbExternalIdsResponse>(endpoint = endpoint, apiKey = apiKey) ?: return null
         val imdbId = body.imdbId?.trim()?.takeIf(String::isNotBlank) ?: return null
 
@@ -73,6 +72,7 @@ object TmdbService {
             imdbToTmdbCache[cacheKey]?.let { return it }
         }
 
+        if (apiKey.isBlank()) return null
         val body = fetch<TmdbFindResponse>(
             endpoint = "find/$imdbId",
             apiKey = apiKey,
@@ -106,6 +106,7 @@ object TmdbService {
         return runCatching {
             json.decodeFromString<T>(httpGetText(url))
         }.onFailure { error ->
+            if (error is kotlinx.coroutines.CancellationException) throw error
             log.w { "TMDB request failed for $endpoint: ${error.message}" }
         }.getOrNull()
     }

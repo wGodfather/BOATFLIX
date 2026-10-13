@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.update
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
 
 object StreamsRepository {
@@ -498,49 +499,47 @@ object StreamsRepository {
             }
 
             pluginProviderGroups.forEach { providerGroup ->
-                val includeScraperNameInSubtitle = false
                 providerGroup.scrapers.forEach { scraper ->
                     launch {
-                        val completion = PluginRepository.executeScraper(
+                        val partialBatches = Channel<List<com.nuvio.app.features.plugins.PluginRuntimeResult>>(Channel.UNLIMITED)
+                        val seen = mutableSetOf<String>()
+                        val partialWorker = launch {
+                            coroutineScope {
+                                for (batch in partialBatches) {
+                                    val fresh = batch.filter { result ->
+                                        seen.add("${result.infoHash?.lowercase() ?: result.url}:${result.fileIdx}:${result.filename}")
+                                    }
+                                    if (fresh.isEmpty()) continue
+                                    launch {
+                                        val streams = fresh.map { it.toStreamItem(
+                                            scraper = scraper, addonName = providerGroup.addonName, addonId = providerGroup.addonId,
+                                            includeScraperNameInSubtitle = false,
+                                        ) }.sortedBySizeAndQuality()
+                                        publishEligibleStreams(
+                                            streams = streams,
+                                            verify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, verificationContext.await()) else stream },
+                                            publish = { verified -> publishCompletion(StreamLoadCompletion.PluginScraper(
+                                                addonId = providerGroup.addonId, streams = listOf(verified), error = null, isFinal = false,
+                                            )) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        val result = PluginRepository.executeScraper(
                             scraper = scraper,
-                            tmdbId = pluginContentId(
-                                videoId = videoId,
-                                season = season,
-                                episode = episode,
-                            ),
-                            mediaType = type,
-                            season = season,
-                            episode = episode,
-                        ).fold(
-                            onSuccess = { results ->
-                                val streams = results.map { result -> result.toStreamItem(
-                                    scraper = scraper, addonName = providerGroup.addonName, addonId = providerGroup.addonId,
-                                    includeScraperNameInSubtitle = includeScraperNameInSubtitle,
-                                ) }.sortedBySizeAndQuality()
-                                publishEligibleStreams(
-                                    streams = streams,
-                                    verify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, verificationContext.await()) else stream },
-                                    publish = { verified ->
-                                        publishCompletion(StreamLoadCompletion.PluginScraper(
-                                            addonId = providerGroup.addonId, streams = listOf(verified), error = null, isFinal = false,
-                                        ))
-                                    },
-                                )
-                                StreamLoadCompletion.PluginScraper(
-                                    addonId = providerGroup.addonId,
-                                    streams = emptyList(),
-                                    error = null,
-                                )
-                            },
-                            onFailure = { error ->
-                                StreamLoadCompletion.PluginScraper(
-                                    addonId = providerGroup.addonId,
-                                    streams = emptyList(),
-                                    error = error.message ?: getString(Res.string.streams_failed_to_load_scraper, scraper.name),
-                                )
-                            },
+                            tmdbId = pluginContentId(videoId = videoId, season = season, episode = episode),
+                            mediaType = type, season = season, episode = episode,
+                            onPartialResults = { partialBatches.trySend(it) },
                         )
-                        publishCompletion(completion)
+                        result.getOrNull()?.let { partialBatches.trySend(it) }
+                        partialBatches.close()
+                        partialWorker.join() // Finish verification before declaring the provider complete.
+                        publishCompletion(StreamLoadCompletion.PluginScraper(
+                            addonId = providerGroup.addonId,
+                            streams = emptyList(),
+                            error = result.exceptionOrNull()?.let { it.message ?: getString(Res.string.streams_failed_to_load_scraper, scraper.name) },
+                        ))
                     }
                 }
             }

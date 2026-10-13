@@ -225,6 +225,7 @@ object TmdbMetadataService {
             personCache[cacheKey] = detail
             detail
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             log.w(e) { "Failed to fetch person detail for $personId" }
             null
         }
@@ -552,6 +553,7 @@ object TmdbMetadataService {
                 hasMore = page < totalPages && mappedItems.isNotEmpty(),
             )
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             log.w(e) { "Failed to fetch entity rail ${railType.value}/${mediaType.value} for $entityId" }
             TmdbEntityRailPageResult(items = emptyList(), hasMore = false)
         }
@@ -607,6 +609,7 @@ object TmdbMetadataService {
                 }
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             log.w(e) { "Failed to fetch ${entityKind.routeValue} header for $entityId" }
             null
         } ?: fallbackName?.takeIf { it.isNotBlank() }?.let {
@@ -1177,11 +1180,12 @@ object TmdbMetadataService {
         endpoint: String,
         query: Map<String, String> = emptyMap(),
     ): T? {
-        val apiKey = TmdbSettingsRepository.effectiveApiKey().takeIf(String::isNotBlank) ?: return null
+        val apiKey = BoatTmdbConfiguration.apiKey().takeIf(String::isNotBlank) ?: return null
         val url = buildTmdbUrl(endpoint = endpoint, apiKey = apiKey, query = query)
         return runCatching {
             json.decodeFromString<T>(httpGetText(url))
         }.onFailure { error ->
+            if (error is kotlinx.coroutines.CancellationException) throw error
             log.w { "TMDB request failed for $endpoint: ${error.message}" }
         }.getOrNull()
     }

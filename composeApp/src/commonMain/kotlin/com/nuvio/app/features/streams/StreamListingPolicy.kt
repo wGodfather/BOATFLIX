@@ -19,6 +19,7 @@ internal object StreamListingPolicy {
     }
 
     fun beforeVerification(stream: StreamItem): Boolean {
+        if (!stream.isTorrentStream) return false
         if (stream.isTorrentStream && (seedCount(stream) ?: -1) < minimumSeeders) return false
         if (stream.isTorrentStream && stream.displaySizeBytes() in 1 until minimumTorrentBytes) return false
         // Unknown dimensions can still be measured by the verifier; known low quality can be skipped.
@@ -27,7 +28,7 @@ internal object StreamListingPolicy {
     }
 
     fun isVisible(stream: StreamItem): Boolean =
-        stream.displayResolution() >= minimumWidth && (!stream.isTorrentStream ||
+        stream.isTorrentStream && stream.displayResolution() >= minimumWidth && (
             ((seedCount(stream) ?: -1) >= minimumSeeders && stream.displaySizeBytes() >= minimumTorrentBytes))
 }
 
@@ -43,7 +44,8 @@ internal suspend fun publishEligibleStreams(
     verify: suspend (StreamItem) -> StreamItem?,
     publish: (StreamItem) -> Unit,
 ) = coroutineScope {
-    streams.filter(StreamListingPolicy::beforeVerification).forEach { stream ->
+    streams.filter(StreamListingPolicy::beforeVerification)
+        .sortedByDescending { StreamListingPolicy.seedCount(it) ?: 0 }.forEach { stream ->
         launch {
             verify(stream)?.takeIf(StreamListingPolicy::isVisible)?.let(publish)
         }

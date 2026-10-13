@@ -24,6 +24,7 @@ data class MetaDetails(
     val director: List<String> = emptyList(),
     val writer: List<String> = emptyList(),
     val cast: List<MetaPerson> = emptyList(),
+    val creativeTeam: List<MetaPerson> = emptyList(),
     val productionCompanies: List<MetaCompany> = emptyList(),
     val networks: List<MetaCompany> = emptyList(),
     val country: String? = null,

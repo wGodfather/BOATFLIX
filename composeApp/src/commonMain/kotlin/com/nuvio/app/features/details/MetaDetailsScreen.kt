@@ -2332,7 +2332,7 @@ private fun metaSectionHasContent(
         MetaScreenSectionKey.ACTIONS -> true
         MetaScreenSectionKey.OVERVIEW -> true
         MetaScreenSectionKey.PRODUCTION -> hasProductionSection
-        MetaScreenSectionKey.CAST -> meta.cast.isNotEmpty()
+        MetaScreenSectionKey.CAST -> (meta.cast.isNotEmpty() || meta.creativeTeam.isNotEmpty())
         MetaScreenSectionKey.COMMENTS -> shouldShowComments && (isCommentsLoading || comments.isNotEmpty() || !commentsError.isNullOrBlank())
         MetaScreenSectionKey.TRAILERS -> hasTrailersSection
         MetaScreenSectionKey.EPISODES -> hasEpisodes
@@ -2399,7 +2399,7 @@ private fun ConfiguredMetaSections(
             MetaScreenSectionKey.ACTIONS -> true
             MetaScreenSectionKey.OVERVIEW -> true
             MetaScreenSectionKey.PRODUCTION -> hasProductionSection
-            MetaScreenSectionKey.CAST -> meta.cast.isNotEmpty()
+            MetaScreenSectionKey.CAST -> (meta.cast.isNotEmpty() || meta.creativeTeam.isNotEmpty())
             MetaScreenSectionKey.COMMENTS -> shouldShowComments && (isCommentsLoading || comments.isNotEmpty() || !commentsError.isNullOrBlank())
             MetaScreenSectionKey.TRAILERS -> hasTrailersSection
             MetaScreenSectionKey.EPISODES -> hasEpisodes
@@ -2467,6 +2467,7 @@ private fun ConfiguredMetaSections(
             MetaScreenSectionKey.CAST -> {
                 DetailCastSection(
                     cast = meta.cast,
+                    creativeTeam = meta.creativeTeam,
                     showHeader = showHeader,
                     horizontalScrollPadding = horizontalScrollPadding,
                     onCastClick = onCastClick,

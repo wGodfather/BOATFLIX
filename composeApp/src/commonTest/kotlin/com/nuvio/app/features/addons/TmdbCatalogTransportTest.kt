@@ -101,5 +101,30 @@ class TmdbCatalogTransportTest {
         assertNull(catalogNextSkip("""{"metas":[],"nuvioNextSkip":null}""", 20, 7))
     }
 
+    @Test fun `series preserves interactive cast creators logo and distinct season artwork`() = runBlocking {
+        val client = client { url ->
+            when (url.encodedPath) {
+                "/3/tv/1413" -> """{"id":1413,"name":"Suits","external_ids":{"imdb_id":"tt1632701"},"created_by":[{"id":123,"name":"Aaron Korsh","profile_path":"/creator.jpg"}],"aggregate_credits":{"cast":[{"id":42,"name":"Gabriel Macht","profile_path":"/actor.jpg","roles":[{"character":"Harvey Specter"}]}],"crew":[{"id":55,"name":"Director","profile_path":"/director.jpg","jobs":[{"job":"Director"}]}]},"images":{"logos":[{"file_path":"/english.png","iso_639_1":"en"}]},"seasons":[{"season_number":1,"poster_path":"/s1.jpg"},{"season_number":2,"poster_path":"/s2.jpg"}]}"""
+                else -> """{"episodes":[{"episode_number":1,"name":"Pilot","still_path":"/episode.jpg"}]}"""
+            }
+        }
+        val meta = MetaDetailsParser.parse(client.meta("series", "tmdb:1413").toString())
+        assertEquals(42, meta.cast.single().tmdbId)
+        assertEquals("Harvey Specter", meta.cast.single().role)
+        assertTrue(meta.cast.single().photo!!.endsWith("/actor.jpg"))
+        assertEquals(setOf(55, 123), meta.creativeTeam.map { it.tmdbId }.toSet())
+        assertTrue(meta.logo!!.endsWith("/english.png"))
+        assertNotEquals(meta.seasonPosters[1], meta.seasonPosters[2])
+        assertEquals(2, meta.videos.size)
+        assertNotEquals(meta.videos[0].seasonPoster, meta.videos[1].seasonPoster)
+    }
+
+    @Test fun `logo language preference falls back to English then neutral`() {
+        val images = Json.parseToJsonElement("""{"logos":[{"file_path":"/neutral.png","iso_639_1":null},{"file_path":"/en.png","iso_639_1":"en"},{"file_path":"/tr.png","iso_639_1":"tr"}]}""").jsonObject
+        assertTrue(tmdbLogoMeta(images, "tr-TR")!!.endsWith("/tr.png"))
+        assertTrue(tmdbLogoMeta(images, "fr-FR")!!.endsWith("/en.png"))
+        assertNull(tmdbLogoMeta(null, "tr-TR"))
+    }
+
     private fun client(fetch: (Url) -> String) = TmdbCatalogClient("tr-TR", { "test-key" }) { url, _ -> fetch(Url(url)) }
 }

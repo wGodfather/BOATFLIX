@@ -58,6 +58,7 @@ internal object PluginRuntime {
         episode: Int?,
         scraperId: String,
         respectSearchPause: Boolean = true,
+        onPartialResults: ((List<PluginRuntimeResult>) -> Unit)? = null,
     ): List<PluginRuntimeResult> {
         suspend fun run(): List<PluginRuntimeResult> {
             val scraperSettingsJson = PluginStorage.loadScraperSettings(scraperId) ?: "{}"
@@ -76,6 +77,7 @@ internal object PluginRuntime {
                             episode = episode,
                             scraperId = scraperId,
                             scraperSettings = scraperSettingsMap,
+                            onPartialResults = onPartialResults,
                         )
                     }
                 }
@@ -130,6 +132,7 @@ internal object PluginRuntime {
         episode: Int?,
         scraperId: String,
         scraperSettings: Map<String, JsonElement>,
+        onPartialResults: ((List<PluginRuntimeResult>) -> Unit)?,
     ): List<PluginRuntimeResult> {
         val jsRuntime = JsRuntime()
         val deferred = CompletableDeferred<String>()
@@ -151,6 +154,7 @@ internal object PluginRuntime {
                     scraperSettingsJson = settingsJson,
                     callArgsJson = callArgsJson,
                     onResult = { deferred.complete(it) },
+                    onPartialResults = { onPartialResults?.invoke(parseJsonResults(it)) },
                 ),
             )
             addModule(FetchBridge())

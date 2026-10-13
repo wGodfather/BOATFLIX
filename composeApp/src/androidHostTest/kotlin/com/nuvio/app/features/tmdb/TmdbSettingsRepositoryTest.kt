@@ -36,7 +36,7 @@ class TmdbSettingsRepositoryTest {
 
     @Test
     fun enrichmentCanBeEnabledAndReloadedWithoutAPersonalKey() {
-        assertFalse(TmdbSettingsRepository.snapshot().enabled)
+        assertTrue(TmdbSettingsRepository.snapshot().enabled)
 
         TmdbSettingsRepository.setEnabled(true)
         TmdbSettingsRepository.onProfileChanged()

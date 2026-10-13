@@ -40,5 +40,6 @@ expect object PluginRepository {
         season: Int?,
         episode: Int?,
         respectSearchPause: Boolean = true,
+        onPartialResults: ((List<PluginRuntimeResult>) -> Unit)? = null,
     ): Result<List<PluginRuntimeResult>>
 }

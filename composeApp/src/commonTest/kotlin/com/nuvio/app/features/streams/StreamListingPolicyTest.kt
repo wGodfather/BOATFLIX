@@ -23,9 +23,9 @@ class StreamListingPolicyTest {
         assertFalse(StreamListingPolicy.isVisible(source(width = 1280)))
     }
 
-    @Test fun `direct HLS does not require size or seeders but still requires full HD`() {
-        assertTrue(StreamListingPolicy.isVisible(source(false, null, null)))
-        assertTrue(StreamListingPolicy.isVisible(source(false, null, 10)))
+    @Test fun `direct HLS is excluded from listing and never starts verification`() {
+        assertFalse(StreamListingPolicy.isVisible(source(false, null, null)))
+        assertFalse(StreamListingPolicy.isVisible(source(false, null, 10)))
         assertFalse(StreamListingPolicy.isVisible(source(false, null, null, 1280)))
         assertFalse(StreamListingPolicy.isVisible(source(false).copy(name = "Unknown", verifiedMedia = null)))
     }
@@ -54,19 +54,19 @@ class StreamListingPolicyTest {
         assertEquals(listOf(fourK, big, small, direct), listOf(direct, small, big, fourK).sortedForSourceListing())
     }
 
-    @Test fun `fast direct source is published while same addon torrent is still blocked`() = runBlocking {
+    @Test fun `fast torrent is published while another torrent in the same addon is blocked`() = runBlocking {
         val torrent = source()
-        val direct = source(false)
+        val direct = source().copy(name = "Fast torrent")
         val releaseTorrent = CompletableDeferred<Unit>()
         val directPublished = CompletableDeferred<Unit>()
         val published = mutableListOf<StreamItem>()
         val job = launch {
             publishEligibleStreams(listOf(torrent, direct), verify = {
-                if (it.isTorrentStream) releaseTorrent.await()
+                if (it.name != "Fast torrent") releaseTorrent.await()
                 it
             }, publish = {
                 published += it
-                if (!it.isTorrentStream) directPublished.complete(Unit)
+                if (it.name == "Fast torrent") directPublished.complete(Unit)
             })
         }
         try {
@@ -80,7 +80,7 @@ class StreamListingPolicyTest {
 
     @Test fun `ineligible torrents never start expensive verification`() = runBlocking {
         var checks = 0
-        publishEligibleStreams(listOf(source(seeders = 4), source(seeders = null), source(width = 1280)),
+        publishEligibleStreams(listOf(source(false), source(seeders = 4), source(seeders = null), source(width = 1280)),
             verify = { checks++; it }, publish = { fail("No source should be visible") })
         assertEquals(0, checks)
     }
