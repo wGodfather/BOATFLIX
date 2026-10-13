@@ -36,3 +36,11 @@ Android artifact hazır olunca mevcut `boatflix-tv-qa.yml` branch üzerinden `bu
 Kaynaklar: https://developer.android.com/develop/ui/compose/performance/bestpractices ; https://developer.android.com/reference/android/view/WindowManager.LayoutParams#preferredRefreshRate ; https://github.com/JetBrains/skiko/blob/master/skiko/src/jvmMain/kotlin/org/jetbrains/skiko/SkikoProperties.kt .
 
 İlk Windows/Android çalışmaları intro cache scope içinde DrawScope.center kullanımı nedeniyle derleme hatası verdi. Merkez cache boyutundan açık Offset olarak hesaplanarak düzeltildi; yeni üretim kaynak commit ve yeni run IDs son git/CI durumundan okunmalı. Önceki caab2f6 paket üretmedi; son yayın kaynağı olarak kullanma.
+
+## Son aktif durum (14 Ekim 02:25 civarı)
+
+Üretim kaynak son düzeltmesi `f730d6f`; yeni Windows run `38483756968`, Android run `38483759774`, ikisi aynı kaynaktan devam ediyor. Önceki runları final olarak kullanma. Son test-only b6b85d5 intro sekansından 6 PNG kaydeder; tablet/phone pull helper görüntüleri ve frame-timings.json dosyasını korur. Windows test de intro.png üretir. HEAD f730d6f.
+
+README.md ve RELEASE_NOTES_TR.md 1.38 olarak güncellendi, yeni MOTION_VALIDATION_TR.md raporu sonuç bekliyor (henüz bu üç belge commit edilmedi). `build/assemble_138.py` hazır; mevcut aktif runlar/source f730 ve beklenen 136/115/21 testlerini ve dört timing raporunu zorunlu tutar. Run veya kaynak değişirse helper'ı gerçek final kaynağıyla güncelle. tv-run.json CI device run hazır olunca doldurulacak.
+
+Kullanıcı takılmayı Windows'ta belirgin yaşamadığını, Windows'u 30 FPS gibi hissettiğini; küçük takılma ve düşük FPS'yi TABLETTE gördüğünü söyledi. Tablet model/Android sürümü async soruldu, yanıt gelirse uygula. Asıl ölçüm tablet frame raporuna odaklanmalı. Haze defaultlarını varsayımla değiştirme; önce gerçek sonuçları incele. MainActivity aynı çözünürlük high-Hz tercihi ve common kart geometri cache'i tablet kapsamına dahildir.
