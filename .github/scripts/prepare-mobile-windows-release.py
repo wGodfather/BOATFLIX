@@ -8,6 +8,9 @@ import shutil
 import xml.etree.ElementTree as ET
 
 version = os.environ['RELEASE_VERSION']
+properties = dict(line.strip().split('=', 1) for line in Path('composeApp/Configuration/DesktopVersion.properties').read_text().splitlines() if '=' in line)
+assert version == properties['VERSION_NAME']
+version_code = int(properties['VERSION_CODE'])
 sha = os.environ.get('RELEASE_BUILD_SHA', os.environ['GITHUB_SHA'])
 run_id = os.environ.get('RELEASE_BUILD_RUN_ID', os.environ['GITHUB_RUN_ID'])
 repo = os.environ['GITHUB_REPOSITORY']
@@ -39,7 +42,7 @@ for source in sorted(found):
         manifest = Path(str(source) + '.manifest.txt').read_text()
         assert "name='com.wgodfather.boatflix'" in manifest
         assert f"versionName='{version}'" in manifest
-        assert "versionCode='136'" in manifest
+        assert f"versionCode='{version_code}'" in manifest
         packages.append(dict(name=source.name, sha256=digest, bytes=source.stat().st_size,
                              signing_certificate_sha256=cert[1]))
     else:
@@ -54,9 +57,9 @@ def result(pattern, expected_text):
     assert expected_text in text, text
     return text
 
-win_upgrade = result('BOATFLIX-Windows-QA-*/build/boatflix-msi-qa/result.txt', f'1.33 -> {version}')
+win_upgrade = result('BOATFLIX-Windows-QA-*/build/boatflix-msi-qa/result.txt', f'1.37 -> {version}')
 episode = result('BOATFLIX-Windows-QA-*/build/torrent-pack-qa/result.txt', 'PASS: E08/E09 playback')
-android_upgrade = result('BOATFLIX-Android-QA-*/build/upgrade-qa/result.txt', f'1.33 to {version}')
+android_upgrade = result('BOATFLIX-Android-QA-*/build/upgrade-qa/result.txt', f'1.37 to {version}')
 
 def counts(pattern):
     paths = list(root.glob(pattern))
@@ -72,7 +75,7 @@ checks = dict(windows=counts('BOATFLIX-Windows-QA-*/composeApp/build/test-result
               tablet=counts('BOATFLIX-Android-QA-*/tablet-qa/androidTest-results/connected/**/TEST-*.xml'))
 for label in ['phone', 'tablet']:
     assert checks[label]['tests'] > 0 and checks[label]['skipped'] == 0
-manifest = dict(version=version, version_code=136, source_commit=sha, source_branch='main',
+manifest = dict(version=version, version_code=version_code, source_commit=sha, source_branch='main',
                 publication_commit=os.environ['GITHUB_SHA'],
                 source_url=f'https://github.com/{repo}/tree/{sha}', license='GPL-3.0',
                 workflow_run=f'https://github.com/{repo}/actions/runs/{run_id}',

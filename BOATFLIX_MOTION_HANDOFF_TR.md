@@ -1,10 +1,10 @@
 # BOATFLIX 1.38 — açılış ve akıcılık çalışma durumu
 
-14 Ekim 2026 Europe/Istanbul. Kullanıcı iki geliştirme istedi: premium BOATFLIX açılışı ve daha akıcı 60/120 Hz arayüz. Limit kesilirse 05:30'da devam etme yetkisi var. Bu sohbetin tek seferlik heartbeat otomasyonu `boatflix-a-l-ve-ak-c-l-k-05-30` (tool returned ID `boatflix-a-l-ve-ak-c-l-k-05-30` yazımını automation.toml'dan doğrula). İş tamamlanırsa yeniden çalışma başlatmadan otomasyonu kapat.
+14 Ekim 2026 Europe/Istanbul. Kullanıcı iki geliştirme istedi: premium BOATFLIX açılışı ve daha akıcı 60/120 Hz arayüz. Limit kesilirse 05:30'da devam etme yetkisi var. Bu sohbetin tek seferlik heartbeat otomasyonu `boatflix-a-l-ve-ak-c-l-k-05-30` (automation.toml ile doğrulandı). İş tamamlanırsa yeniden çalışma başlatmadan otomasyonu kapat.
 
 ## Yer ve kaynak
 
-Yalnız `C:/Users/BoB-Opr-01/Documents/cloudstream/BOATFLIX-Interactive-Worktree`, dal `codex/boatflix-intro-smoothness`. Başlangıç `d0bdec7` (1.37 yayın sonrası CI düzeltmesi); üretim kodu `caab2f6`. Son `440b9f8` yalnız test görüntüsü/QA iş akışı. BOATFLIX private kalır. BOAT/BOAT-Source eklentisine bu görevde değişiklik yok. Nuvio/VPN/diğer sohbet checkoutlarına dokunma. Mevcut push/Release yetkisi testler sonrası geçerli; genel izin tekrar isteme. Kullanıcıda fiziksel telefon/TV/ayrı Windows makinesi veya kod imzalama sertifikası yok. Günlük PC'ye kurulum, sistem/ağ değişikliği yapılmaz.
+Yalnız `C:/Users/BoB-Opr-01/Documents/cloudstream/BOATFLIX-Interactive-Worktree`, dal `codex/boatflix-intro-smoothness`. Başlangıç `d0bdec7` (1.37 yayın sonrası CI düzeltmesi); üretim kodu `caab2f6`. Sonraki `440b9f8` ve `b6b85d5` yalnız test görüntüsü/QA iş akışı. BOATFLIX private kalır. BOAT/BOAT-Source eklentisine bu görevde değişiklik yok. Nuvio/VPN/diğer sohbet checkoutlarına dokunma. Mevcut push/Release yetkisi testler sonrası geçerli; genel izin tekrar isteme. Kullanıcıda fiziksel telefon/TV/ayrı Windows makinesi veya kod imzalama sertifikası yok. Günlük PC'ye kurulum, sistem/ağ değişikliği yapılmaz.
 
 ## Kod
 
