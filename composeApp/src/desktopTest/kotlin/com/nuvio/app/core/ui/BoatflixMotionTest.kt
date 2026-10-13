@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -41,7 +42,13 @@ class BoatflixMotionTest {
         compose.onNodeWithTag("boatflix_intro").assertExists()
         val before = compositions.get()
         compose.mainClock.advanceTimeBy(1500)
-        compose.onNodeWithTag("boatflix_intro").captureToImage()
+        val introImage = compose.onNodeWithTag("boatflix_intro").captureToImage()
+        File("build/motion-qa").mkdirs()
+        org.jetbrains.skia.Image.makeFromBitmap(introImage.asSkiaBitmap()).use { image ->
+            image.encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)?.use { data ->
+                File("build/motion-qa/boatflix-intro.png").writeBytes(data.bytes)
+            }
+        }
         assertEquals("Intro progress must invalidate draw only", before, compositions.get())
         compose.mainClock.advanceTimeBy(1200)
         compose.onNodeWithTag("boatflix_intro").assertDoesNotExist()
