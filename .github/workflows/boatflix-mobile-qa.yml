@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       build_run:
-        description: Signed 1.37 Android APK build run
+        description: Signed 1.38 Android APK build run
         required: true
         type: string
 permissions:
@@ -24,7 +24,7 @@ jobs:
         device: [phone, tablet]
     env:
       GH_TOKEN: ${{ github.token }}
-      RELEASE_VERSION: '1.37'
+      RELEASE_VERSION: '1.38'
     steps:
       - uses: actions/checkout@v6
       - name: Space for emulator and native debug build
@@ -40,7 +40,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - uses: actions/download-artifact@v4
         with:
-          name: BOATFLIX-Android-1.37
+          name: BOATFLIX-Android-1.38
           path: dist
           github-token: ${{ github.token }}
           run-id: ${{ inputs.build_run }}
@@ -48,12 +48,12 @@ jobs:
         run: |
           touch local.properties
           chmod +x gradlew
-          mkdir -p build/upgrade-136
-          gh release download 1.36 --repo "$GITHUB_REPOSITORY" --pattern BOATFLIX-Android-universal-1.36.apk --pattern SHA256SUMS.txt --dir build/upgrade-136
+          mkdir -p build/upgrade-137
+          gh release download 1.37 --repo "$GITHUB_REPOSITORY" --pattern BOATFLIX-Android-universal-1.37.apk --pattern SHA256SUMS.txt --dir build/upgrade-137
           python3 - <<'PY'
           from pathlib import Path
           import hashlib
-          p=Path('build/upgrade-136/BOATFLIX-Android-universal-1.36.apk')
+          p=Path('build/upgrade-137/BOATFLIX-Android-universal-1.37.apk')
           expected=next(line.split()[0] for line in (p.parent/'SHA256SUMS.txt').read_text().splitlines() if line.split()[-1]==p.name)
           assert hashlib.sha256(p.read_bytes()).hexdigest()==expected
           PY
@@ -70,7 +70,7 @@ jobs:
           ram-size: 2048M
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          disable-animations: true
+          disable-animations: false
           script: |
             bash .github/scripts/test-boatflix-android-upgrade.sh
             bash .github/scripts/run-android-fork-qa.sh
@@ -85,12 +85,12 @@ jobs:
           ram-size: 2048M
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          disable-animations: true
-          script: ./gradlew :androidApp:connectedFullDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.LibraryDownloadsUiTest,com.nuvio.android.BoatPeopleUiTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true -Pkotlin.compiler.execution.strategy=in-process --max-workers=1 --no-configuration-cache --no-daemon
+          disable-animations: false
+          script: ./gradlew :androidApp:connectedFullDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.LibraryDownloadsUiTest,com.nuvio.android.BoatPeopleUiTest,com.nuvio.android.BoatflixMotionUiTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true -Pkotlin.compiler.execution.strategy=in-process --max-workers=1 --no-configuration-cache --no-daemon
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: BOATFLIX-${{ matrix.device }}-QA-1.37
+          name: BOATFLIX-${{ matrix.device }}-QA-1.38
           path: |
             androidApp/build/outputs/androidTest-results
             androidApp/build/reports/androidTests

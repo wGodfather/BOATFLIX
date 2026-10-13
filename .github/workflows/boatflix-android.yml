@@ -87,12 +87,12 @@ jobs:
             sha256sum "$target" > "$target.sha256"
           done
           test "$(find dist -name '*.apk' | wc -l)" = 5
-          mkdir -p build/upgrade-136
-          gh release download 1.36 --repo "$GITHUB_REPOSITORY" --pattern BOATFLIX-Android-universal-1.36.apk --pattern SHA256SUMS.txt --dir build/upgrade-136
+          mkdir -p build/upgrade-137
+          gh release download 1.37 --repo "$GITHUB_REPOSITORY" --pattern BOATFLIX-Android-universal-1.37.apk --pattern SHA256SUMS.txt --dir build/upgrade-137
           python3 - <<'PY'
           from pathlib import Path
           import hashlib
-          p = Path('build/upgrade-136/BOATFLIX-Android-universal-1.36.apk')
+          p = Path('build/upgrade-137/BOATFLIX-Android-universal-1.37.apk')
           sums = dict((name, digest) for digest, name in (line.split(maxsplit=1) for line in (p.parent/'SHA256SUMS.txt').read_text().splitlines()))
           assert hashlib.sha256(p.read_bytes()).hexdigest() == sums[p.name]
           PY
@@ -116,7 +116,7 @@ jobs:
           ram-size: 2048M
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          disable-animations: true
+          disable-animations: false
           script: |
             bash .github/scripts/test-boatflix-android-upgrade.sh
             bash .github/scripts/run-android-fork-qa.sh
@@ -137,9 +137,9 @@ jobs:
           force-avd-creation: true
           avd-name: boatflix-tablet
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          disable-animations: true
+          disable-animations: false
           script: |
-            ./gradlew :androidApp:connectedFullDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.LibraryDownloadsUiTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true -Pkotlin.compiler.execution.strategy=in-process --max-workers=1 --no-configuration-cache --no-daemon
+            ./gradlew :androidApp:connectedFullDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.LibraryDownloadsUiTest,com.nuvio.android.BoatflixMotionUiTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true -Pkotlin.compiler.execution.strategy=in-process --max-workers=1 --no-configuration-cache --no-daemon
             mkdir -p tablet-qa
             adb pull /sdcard/Android/data/com.wgodfather.boatflix.debug/files/fork-ui-qa/library-downloads.png tablet-qa/
       - name: Preserve tablet device test reports
@@ -160,7 +160,7 @@ jobs:
           force-avd-creation: true
           avd-name: boatflix-tv
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          disable-animations: true
+          disable-animations: false
           script: bash .github/scripts/run-boatflix-tv-qa.sh
       - name: Preserve Android TV device test reports
         if: inputs.run_tv_qa
@@ -180,7 +180,7 @@ jobs:
           force-avd-creation: true
           avd-name: boatflix-google-tv
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          disable-animations: true
+          disable-animations: false
           script: bash .github/scripts/run-boatflix-tv-qa.sh
       - name: Test reports and screenshots
         if: always()

@@ -71,7 +71,10 @@ import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesStorage
 import com.nuvio.app.features.watchprogress.ResumePromptStorage
 import com.nuvio.app.features.watchprogress.WatchProgressStorage
 
+import com.nuvio.app.core.ui.UiRefreshRateController
+
 open class MainActivity : AppCompatActivity() {
+    private var uiRefreshRateController: UiRefreshRateController? = null
     private var pipRemoteActionReceiver: PipRemoteActionReceiver? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,6 +89,7 @@ open class MainActivity : AppCompatActivity() {
         SentrySettingsStorage.initialize(applicationContext)
         SentryInitializer.start(application)
         super.onCreate(savedInstanceState)
+        uiRefreshRateController = UiRefreshRateController(this).also { it.initialize() }
         window.setBackgroundDrawableResource(R.color.nuvio_background)
         pipRemoteActionReceiver = PipRemoteActionReceiver.register(this)
         SyncClientIdentityStorage.initialize(applicationContext)
@@ -169,7 +173,19 @@ open class MainActivity : AppCompatActivity() {
         PlayerPictureInPictureManager.onPictureInPictureModeChanged(this, isInPictureInPictureMode)
     }
 
+    override fun onResume() {
+        super.onResume()
+        uiRefreshRateController?.resume()
+    }
+
+    override fun onPause() {
+        uiRefreshRateController?.pause()
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        uiRefreshRateController?.dispose()
+        uiRefreshRateController = null
         EpisodeReleaseNotificationPlatform.unbindActivity(this)
         val receiver = pipRemoteActionReceiver
         if (receiver != null) {

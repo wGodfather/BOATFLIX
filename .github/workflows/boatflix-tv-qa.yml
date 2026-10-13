@@ -18,7 +18,7 @@ jobs:
       matrix:
         target: [android-tv, google-tv]
     env:
-      RELEASE_VERSION: '1.37'
+      RELEASE_VERSION: '1.38'
       TV_ABI: x86_64
     steps:
       - uses: actions/checkout@v6
@@ -35,7 +35,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - uses: actions/download-artifact@v4
         with:
-          name: BOATFLIX-Android-1.37
+          name: BOATFLIX-Android-1.38
           path: dist
           github-token: ${{ github.token }}
           run-id: ${{ inputs.build_run }}
@@ -56,12 +56,12 @@ jobs:
           ram-size: 3072M
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          disable-animations: true
+          disable-animations: false
           script: bash .github/scripts/run-boatflix-tv-qa.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: BOATFLIX-${{ matrix.target }}-QA-1.37
+          name: BOATFLIX-${{ matrix.target }}-QA-1.38
           path: |
             tv-qa
             androidApp/build/reports/androidTests

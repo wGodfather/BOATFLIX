@@ -22,7 +22,7 @@ pack_tracker=$(python3 -c 'import json; print(json.load(open("android-pack-fixtu
 pack_sha8=$(python3 -c 'import json; print(json.load(open("android-pack-fixture.json"))["episodes"]["8"]["sha256"])')
 pack_sha9=$(python3 -c 'import json; print(json.load(open("android-pack-fixture.json"))["episodes"]["9"]["sha256"])')
 ./gradlew :androidApp:connectedFullDebugAndroidTest \
-  '-Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.ForkAndroidIntegrationTest,com.nuvio.android.LibraryDownloadsUiTest,com.nuvio.android.BoatPeopleUiTest,com.nuvio.android.TorrentEpisodePackIntegrationTest' \
+  '-Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.ForkAndroidIntegrationTest,com.nuvio.android.LibraryDownloadsUiTest,com.nuvio.android.BoatPeopleUiTest,com.nuvio.android.BoatflixMotionUiTest,com.nuvio.android.TorrentEpisodePackIntegrationTest' \
   '-Pandroid.testInstrumentationRunnerArguments.manifest=https://raw.githubusercontent.com/dr-octagon/nuvio/main/manifest.json' \
   "-Pandroid.testInstrumentationRunnerArguments.magnet=$magnet" \
   "-Pandroid.testInstrumentationRunnerArguments.sha256=$sha256" \
@@ -39,3 +39,6 @@ grep -q 'metadata served' android-pack-seed.log
 grep -q 'piece served:' android-pack-seed.log
 mkdir -p android-ui-screenshots
 adb pull /sdcard/Android/data/com.wgodfather.boatflix.debug/files/fork-ui-qa/library-downloads.png android-ui-screenshots/
+
+adb pull /sdcard/Android/data/com.wgodfather.boatflix.debug/files/fork-ui-qa/boatflix-intro.png android-ui-screenshots/
+adb pull /sdcard/Android/data/com.wgodfather.boatflix.debug/files/fork-ui-qa/frame-timings.json android-ui-screenshots/

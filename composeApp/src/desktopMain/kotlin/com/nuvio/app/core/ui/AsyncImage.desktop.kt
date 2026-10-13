@@ -2,6 +2,16 @@ package com.nuvio.app.core.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
@@ -31,6 +41,10 @@ import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.MipmapMode
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+// CPU resampling never runs in DrawScope; only two workers can resample at once.
+private val DesktopResamplingDispatcher = Dispatchers.Default.limitedParallelism(2)
+private val DesktopResamplingScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
 private const val MinCustomDownscaleRatio = 1.08f
 private const val MaxDesktopSourceSizePx = 1536
@@ -157,7 +171,9 @@ private class ScaledBitmapPainter(
     private val image: ImageBitmap,
 ) : Painter() {
     private var cachedSize: IntSize? = null
-    private var cachedBitmap: ImageBitmap? = null
+    private var cachedBitmap: ImageBitmap? by mutableStateOf(null)
+    private var requestedSize: IntSize? = null
+    private var resampleJob: Job? = null
     private var alpha: Float = DefaultAlpha
     private var colorFilter: ColorFilter? = null
 
@@ -181,6 +197,10 @@ private class ScaledBitmapPainter(
         }
 
         val bitmap = scaledBitmap(cacheSize)
+        if (bitmap == null) {
+            drawSource(drawSize)
+            return
+        }
 
         drawImage(
             image = bitmap,
@@ -204,14 +224,27 @@ private class ScaledBitmapPainter(
         return true
     }
 
-    private fun scaledBitmap(size: IntSize): ImageBitmap {
-        cachedBitmap?.let { bitmap ->
-            if (cachedSize == size) return bitmap
+    private fun scaledBitmap(size: IntSize): ImageBitmap? {
+        val ready = cachedBitmap // A completed result invalidates draw, not composition.
+        if (cachedSize == size && ready != null) return ready
+        if (requestedSize != size || resampleJob?.isActive != true) {
+            requestedSize = size
+            resampleJob?.cancel()
+            resampleJob = DesktopResamplingScope.launch {
+                val scaled = try {
+                    withContext(DesktopResamplingDispatcher) { image.scale(size.width, size.height) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null // Keep the original image if optional high-quality scaling fails.
+                }
+                if (requestedSize == size && scaled != null) {
+                    cachedSize = size
+                    cachedBitmap = scaled
+                }
+            }
         }
-        return image.scale(size.width, size.height).also { bitmap ->
-            cachedSize = size
-            cachedBitmap = bitmap
-        }
+        return null
     }
 
     private fun DrawScope.drawSource(drawSize: IntSize) {
