@@ -35,6 +35,8 @@ jobs:
       KEY_PASSWORD: ${{ secrets.BOATFLIX_ANDROID_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v6
+      - name: Space for Android build and emulator
+        run: bash .github/scripts/prepare-android-qa-runner.sh
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

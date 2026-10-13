@@ -1,0 +1,95 @@
+name: BOATFLIX isolated phone and tablet QA
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Signed 1.37 Android APK build run
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [phone, tablet]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_VERSION: '1.37'
+    steps:
+      - uses: actions/checkout@v6
+      - name: Space for emulator and native debug build
+        run: bash .github/scripts/prepare-android-qa-runner.sh
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: BOATFLIX-Android-1.37
+          path: dist
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build_run }}
+      - name: Previous version and emulator acceleration
+        run: |
+          touch local.properties
+          chmod +x gradlew
+          mkdir -p build/upgrade-136
+          gh release download 1.36 --repo "$GITHUB_REPOSITORY" --pattern BOATFLIX-Android-universal-1.36.apk --pattern SHA256SUMS.txt --dir build/upgrade-136
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          p=Path('build/upgrade-136/BOATFLIX-Android-universal-1.36.apk')
+          expected=next(line.split()[0] for line in (p.parent/'SHA256SUMS.txt').read_text().splitlines() if line.split()[-1]==p.name)
+          assert hashlib.sha256(p.read_bytes()).hexdigest()==expected
+          PY
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Phone upgrade and integration tests
+        if: matrix.device == 'phone'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: default
+          arch: x86_64
+          ram-size: 2048M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            bash .github/scripts/test-boatflix-android-upgrade.sh
+            bash .github/scripts/run-android-fork-qa.sh
+      - name: Tablet library and people interaction
+        if: matrix.device == 'tablet'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: default
+          arch: x86_64
+          profile: pixel_c
+          ram-size: 2048M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: ./gradlew :androidApp:connectedFullDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.LibraryDownloadsUiTest,com.nuvio.android.BoatPeopleUiTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true -Pkotlin.compiler.execution.strategy=in-process --max-workers=1 --no-configuration-cache --no-daemon
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: BOATFLIX-${{ matrix.device }}-QA-1.37
+          path: |
+            androidApp/build/outputs/androidTest-results
+            androidApp/build/reports/androidTests
+            build/upgrade-qa
+            android-ui-screenshots
+            android-seed.log
+            android-pack-seed.log
