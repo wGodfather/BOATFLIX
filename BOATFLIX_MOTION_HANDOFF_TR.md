@@ -1,0 +1,36 @@
+# BOATFLIX 1.38 — açılış ve akıcılık çalışma durumu
+
+14 Ekim 2026 Europe/Istanbul. Kullanıcı iki geliştirme istedi: premium BOATFLIX açılışı ve daha akıcı 60/120 Hz arayüz. Limit kesilirse 05:30'da devam etme yetkisi var. Bu sohbetin tek seferlik heartbeat otomasyonu `boatflix-a-l-ve-ak-c-l-k-05-30` (tool returned ID `boatflix-a-l-ve-ak-c-l-k-05-30` yazımını automation.toml'dan doğrula). İş tamamlanırsa yeniden çalışma başlatmadan otomasyonu kapat.
+
+## Yer ve kaynak
+
+Yalnız `C:/Users/BoB-Opr-01/Documents/cloudstream/BOATFLIX-Interactive-Worktree`, dal `codex/boatflix-intro-smoothness`. Başlangıç `d0bdec7` (1.37 yayın sonrası CI düzeltmesi); üretim kodu `caab2f6`. Son `440b9f8` yalnız test görüntüsü/QA iş akışı. BOATFLIX private kalır. BOAT/BOAT-Source eklentisine bu görevde değişiklik yok. Nuvio/VPN/diğer sohbet checkoutlarına dokunma. Mevcut push/Release yetkisi testler sonrası geçerli; genel izin tekrar isteme. Kullanıcıda fiziksel telefon/TV/ayrı Windows makinesi veya kod imzalama sertifikası yok. Günlük PC'ye kurulum, sistem/ağ değişikliği yapılmaz.
+
+## Kod
+
+- `BoatflixIntro.kt`: siyah-altın yerel vektör açılış; BOATFLIX yazısı merkezden açılır, ince yelken çizgileri/ışık geçişi, 2400 ms ve son fade. Dokunma, Enter/Space/Escape/TV merkez ve geri ile atlanır. MotionDurationScale=0 olduğunda statik marka kısa görünür. Metin/gradient/path drawWithCache, ilerleme yalnız draw/layer içinde okunur.
+- `App.kt`: AppGate aynı anda arka planda yüklenir, intro rememberSaveable ile ana uygulama başlangıcında bir kez; bypass/native yardımcı route için açılmaz.
+- `CardDepthEffect.kt`: her karede yapılan outline/path/gradient çizim hazırlığı artık boyut/density/style değişiminde cache yeniler.
+- Windows `AsyncImage.desktop.kt`: mevcut yüksek kaliteli CPU yeniden boyutlandırma çizim thread'inden iki sınırlı arka plan worker'ına taşındı. İlk kare orijinal görüntüyü çizer, sonuç yalnız draw invalidate eder. Boyut değişen eski işi iptal eder. Renderer ve veri konumları korunur; Skiko varsayılan vsync zaten açık, uydurma 120 FPS property eklenmedi.
+- Android `UiRefreshRateController.kt`: yalnız aynı çözünürlükte desteklenen en yüksek <=120 Hz tercih edilir; güç tasarrufunda <=60 Hz. Kalıcı sistem ayarı/resolution değişmez. Pause/destroy'da önceki pencere tercihi geri alınır.
+- Sürüm 1.38 / kod 138. Upgrade testleri 1.37 → 1.38. Beş signed APK ve Windows MSI.
+
+## Devam eden CI
+
+Windows `38482824495` source caab2f6: önceki 134 + 2 motion test = beklenen 136; MSI ve upgrade. Android `38482827266` source caab2f6: 115 host + signed APK ve phone test. Testlerle eşzamanlı başlatıldı, henüz son sonuç yok. Yerel Gradle önceki görevde Windows JDK UnixDomainSocket connect hatasıyla çalışmadı; CI kullan.
+
+Windows motion testi intro draw-only ilerleme, bitiş/skip ve 24 redraw'da outline cache/resize invalidation doğrular. Son test-only 440b9f8 Windows intro görüntüsünü de kaydeder. Android `BoatflixMotionUiTest`: gerçek intro görüntüsü + bitiş/skip, Window.FrameMetrics ile gerçek emülatör frame TOTAL_DURATION p50/p95 ve 16.67/8.33ms sayıları. Bu fiziksel cihaz FPS garantisi değildir; ham raporu yorumsuz tut. Emülatör animations=false değil, yeni QA animations açık.
+
+Android artifact hazır olunca mevcut `boatflix-tv-qa.yml` branch üzerinden `build_run=<signed Android run>` ile çalıştır. İki TV + reusable phone/tablet işini açar. Beklenen phone 7, tablet 4, her TV remote/people/motion 4 + pack 1 = 5; toplam cihaz 21. Motion screenshot/timing phone android-ui-screenshots; tablet helper tüm fork-ui-qa'yı alır; TV tv-qa/screenshots. Son QA source 440b9f8 (veya yalnız test düzeltmesi) üretim koduyla eşit olmalı.
+
+## Kalan
+
+1. CI sonucu/derleme hatasını kontrol et ve gerçek hataları düzelt. Test sonucu uydurma, emülatörde ölçülen FPS'yi kullanıcı PC'sine genelleme.
+2. Görüntüleri view_image ile incele. Intro kareleri okunur ve yerleşim düzgün olmalı. FPS raporunu al; frame cache testi ve IO resampling değişimini doğrula.
+3. Paketleri ve QA'yı `build/release-1.38-final` altına indir. Windows 136 / Android host115 / cihaz21 test sıfır fail/error/skip; upgrade, APK signature/hash/version138 ve MSI aynı UpgradeCode doğrula.
+4. RELEASE_NOTES_TR.md ve README'yi 1.38 yap, ayrı MOTION_VALIDATION_TR.md raporunu tamamla. Mevcut 1.37 raporu ve yayın paketlerini değiştirme.
+5. `.github/scripts/prepare-mobile-windows-release.py` eski kapsam olabilir; önceki `build/assemble_137.py` yalnız referans, yeni source/run/test sayılarıyla 1.38 helper üret. QA_REPORT, LICENSE, RELEASE_MANIFEST, SHA256SUMS + 6 binary = 10 assets. Asset/digest/version tag commit tutarlı olsun. Yalnız doğrulanmış dosyalar.
+6. main güncelse feature kaynaklarını fast-forward push; BOATFLIX private. Release draft 1.38 assets upload/hash sonra public publish (private repo üyelerine görünür) /latest. Yerel ve GitHub digestleri ve authenticated download Windows doğrula. App kaynak/test-only sonra tag farkını manifestte doğru belirt. Diğer kaynak depoları değişmez.
+7. Tamamlandığında otomasyonu API ile pause; kullanıcıya kısa Türkçe Release linki, intro/akıcılık değişimi ve ölçüm sınırını bildir. Bu dosyayı gerçek sonuçlarla güncelle.
+
+Kaynaklar: https://developer.android.com/develop/ui/compose/performance/bestpractices ; https://developer.android.com/reference/android/view/WindowManager.LayoutParams#preferredRefreshRate ; https://github.com/JetBrains/skiko/blob/master/skiko/src/jvmMain/kotlin/org/jetbrains/skiko/SkikoProperties.kt .
