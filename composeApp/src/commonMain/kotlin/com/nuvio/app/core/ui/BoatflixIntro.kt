@@ -88,16 +88,30 @@ fun BoatflixIntro(onFinished: () -> Unit, modifier: Modifier = Modifier) {
                     fontSize = fontSize, fontWeight = FontWeight.Black, letterSpacing = 3.sp,
                 ))
                 val origin = Offset((size.width - title.size.width) / 2f, (size.height - title.size.height) / 2f)
-                val titleBrush = Brush.verticalGradient(listOf(Color(0xFFFFF1CE), IntroGold, Color(0xFFB57B28)), origin.y, origin.y + title.size.height)
+                val titleBrush = Brush.verticalGradient(listOf(Color(0xFFFFF1CE), IntroGold, Color(0xFFB57B28)), 0f, title.size.height.toFloat())
                 val glow = Brush.radialGradient(listOf(IntroGold.copy(alpha = 0.13f), Color.Transparent), center, size.minDimension * 0.65f)
-                val sails = List(3) { index ->
-                    val x = center.x + (index - 1) * 16.dp.toPx()
-                    val y = origin.y - 46.dp.toPx()
+                val emblemY = origin.y - 46.dp.toPx()
+                val unit = 1.dp.toPx()
+                val sails = listOf(
                     Path().apply {
-                        moveTo(x, y + 25.dp.toPx())
-                        cubicTo(x - 7.dp.toPx(), y + 4.dp.toPx(), x + 9.dp.toPx(), y - 13.dp.toPx(), x + 5.dp.toPx(), y - 28.dp.toPx())
-                    }
-                }
+                        moveTo(center.x - 4 * unit, emblemY - 28 * unit)
+                        lineTo(center.x - 27 * unit, emblemY + 13 * unit)
+                        lineTo(center.x - 4 * unit, emblemY + 13 * unit)
+                        close()
+                    },
+                    Path().apply {
+                        moveTo(center.x + 4 * unit, emblemY - 20 * unit)
+                        lineTo(center.x + 25 * unit, emblemY + 13 * unit)
+                        lineTo(center.x + 4 * unit, emblemY + 13 * unit)
+                        close()
+                    },
+                    Path().apply {
+                        moveTo(center.x, emblemY - 32 * unit)
+                        lineTo(center.x, emblemY + 21 * unit)
+                        moveTo(center.x - 34 * unit, emblemY + 20 * unit)
+                        cubicTo(center.x - 18 * unit, emblemY + 37 * unit, center.x + 18 * unit, emblemY + 37 * unit, center.x + 34 * unit, emblemY + 20 * unit)
+                    },
+                )
                 onDrawBehind {
                     val p = progress.value
                     val reveal = introPhase(p, 0.12f, 0.53f)
