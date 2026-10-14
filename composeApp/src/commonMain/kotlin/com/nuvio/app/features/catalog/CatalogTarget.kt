@@ -24,6 +24,10 @@ sealed interface CatalogTarget {
         override val supportsPagination: Boolean = false
     }
 
+    data class TmdbGenre(val genreId: Int, override val contentType: String) : CatalogTarget {
+        override val supportsPagination: Boolean = true
+    }
+
     data class CollectionSource(
         val collectionId: String,
         val folderId: String,

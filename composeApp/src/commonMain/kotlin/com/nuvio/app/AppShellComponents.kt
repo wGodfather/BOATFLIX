@@ -163,6 +163,7 @@ internal data class AppTabRequests(
 )
 
 internal data class AppTabActions(
+    val onPersonClick: (com.nuvio.app.features.search.PersonSearchPreview) -> Unit = {},
     val onCatalogClick: ((HomeCatalogSection) -> Unit)? = null,
     val onPosterClick: ((MetaPreview) -> Unit)? = null,
     val onPosterLongClick: ((MetaPreview) -> Unit)? = null,
@@ -255,6 +256,7 @@ internal fun AppTabHost(
 
             AppScreenTab.Search -> {
                 SearchScreen(
+                    onPersonClick = actions.onPersonClick,
                     modifier = Modifier.fillMaxSize(),
                     topChromePadding = state.topChromePadding,
                     listState = state.searchListState,

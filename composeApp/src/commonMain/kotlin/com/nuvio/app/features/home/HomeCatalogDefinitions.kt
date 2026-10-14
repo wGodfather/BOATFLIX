@@ -21,6 +21,7 @@ data class HomeCatalogDefinition(
     val catalogId: String,
     val supportsPagination: Boolean,
     val descriptorSignature: String,
+    val tmdbGenreId: Int? = null,
 ) {
     val cacheKey: String
         get() = "$key|$descriptorSignature"
@@ -66,7 +67,7 @@ fun buildHomeCatalogDefinitions(addons: List<ManagedAddon>): List<HomeCatalogDef
                     descriptorSignature = buildHomeCatalogDescriptorSignature(addon, manifest, catalog),
                 )
             }
-    }.distinctBy(HomeCatalogDefinition::key)
+    }.distinctBy(HomeCatalogDefinition::key) + builtInGenreCatalogDefinitions()
 
 private fun buildHomeCatalogDescriptorSignature(
     addon: ManagedAddon,

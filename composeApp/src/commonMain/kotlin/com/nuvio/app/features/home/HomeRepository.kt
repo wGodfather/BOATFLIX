@@ -236,7 +236,9 @@ object HomeRepository {
     private suspend fun HomeCatalogDefinition.toSection(forceRefresh: Boolean): HomeCatalogSection {
         CustomPosterUrlRepository.ensureLoaded()
         val pattern = CustomPosterUrlRepository.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.HOME)
-        val page = if (isDesktop) {
+        val page = if (tmdbGenreId != null) {
+            com.nuvio.app.features.tmdb.TmdbMetadataService.fetchGenreCatalog(tmdbGenreId, type)
+        } else if (isDesktop) {
             fetchDesktopHomePreview(forceRefresh)
         } else {
             fetchCatalogPage(
@@ -254,7 +256,7 @@ object HomeRepository {
                 title = defaultTitle,
                 subtitle = addonName,
                 addonName = addonName,
-                target = CatalogTarget.Addon(
+                target = tmdbGenreId?.let { CatalogTarget.TmdbGenre(it, type) } ?: CatalogTarget.Addon(
                     manifestUrl = manifestUrl,
                     contentType = type,
                     catalogId = catalogId,
@@ -271,7 +273,7 @@ object HomeRepository {
             title = defaultTitle,
             subtitle = addonName,
             addonName = addonName,
-            target = CatalogTarget.Addon(
+            target = tmdbGenreId?.let { CatalogTarget.TmdbGenre(it, type) } ?: CatalogTarget.Addon(
                 manifestUrl = manifestUrl,
                 contentType = type,
                 catalogId = catalogId,

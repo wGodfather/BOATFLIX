@@ -1125,7 +1125,7 @@
     <string name="settings_trakt_features">ÖZELLİKLER</string>
     <string name="settings_trakt_finish_sign_in">Trakt girişini tarayıcında tamamla</string>
     <string name="settings_trakt_intro_description">Ne izlediğini takip et, izleme listene veya özel listelerine kaydet ve kitaplığını Trakt ile eşitle.</string>
-    <string name="settings_trakt_missing_credentials">local.properties içinde Trakt bilgileri eksik (TRAKT_CLIENT_ID / TRAKT_CLIENT_SECRET).</string>
+    <string name="settings_trakt_missing_credentials">Bu sürümde Trakt hesap bağlantısı henüz yapılandırılmamış.</string>
     <string name="settings_trakt_open_login">Trakt girişini aç</string>
     <string name="settings_trakt_save_actions_description">Kaydet işlemlerin artık Trakt izleme listesine ve kişisel listelere gidebilir.</string>
     <string name="settings_trakt_sign_in_description">Liste bazlı kaydetmeyi ve Trakt kitaplığı modunu açmak için Trakt ile giriş yap.</string>
@@ -2187,4 +2187,13 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
     <string name="downloads_received_total">Alınan veri: %1$s</string>
     <string name="downloads_byte_progress">%1$s / %2$s</string>
     <string name="downloads_size_pending">Dosya boyutu belirleniyor</string>
+    <string name="boat_download_cancel">İndirmeyi iptal et</string>
+    <string name="boat_download_delete">Dosyayı sil</string>
+    <string name="boat_download_remove_description">İndirme kaydı ve indirilen dosyalar silinecek. İndirilen kısmı korumak için duraklatmayı kullan.</string>
+    <string name="boat_download_keep">İndirmeyi koru</string>
+    <string name="boat_search_people">Oyuncular &amp; yönetmenler</string>
+    <string name="boat_search_people_failed">Kişi bilgileri yüklenemedi.</string>
+    <string name="boat_person_actor">Oyuncu</string>
+    <string name="boat_person_director">Yönetmen</string>
+    <string name="boat_trakt_unconfigured">Bu sürümde Trakt hesap bağlantısı henüz yapılandırılmamış.</string>
 </resources>

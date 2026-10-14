@@ -5,6 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -131,7 +133,11 @@ fun LibraryScreen(
     }.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
     var observedOfflineState by remember { mutableStateOf(false) }
-    var sourceModeName by rememberSaveable { mutableStateOf(LibraryViewMode.Saved.name) }
+    var sourceModeName by rememberSaveable { mutableStateOf(
+        if (AppFeaturePolicy.downloadsEnabled) LibraryViewMode.Downloads.name else LibraryViewMode.Saved.name) }
+    ScreenActivityEffect(Unit) { active ->
+        if (active && AppFeaturePolicy.downloadsEnabled) sourceModeName = LibraryViewMode.Downloads.name
+    }
     val sourceMode = remember(sourceModeName) {
         runCatching { LibraryViewMode.valueOf(sourceModeName) }.getOrDefault(LibraryViewMode.Saved)
     }
@@ -242,6 +248,7 @@ fun LibraryScreen(
     ScreenActivityEffect(scrollToTopRequests) { screenActive ->
         if (!screenActive) return@ScreenActivityEffect
         scrollToTopRequests.collect {
+            if (AppFeaturePolicy.downloadsEnabled) sourceModeName = LibraryViewMode.Downloads.name
             listState.animateScrollToItem(0)
         }
     }
@@ -831,7 +838,7 @@ private fun LibraryChip(
     Surface(
         modifier = Modifier
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
         shape = RoundedCornerShape(18.dp),
         color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerLow,
         border = if (selected) BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.45f)) else null,

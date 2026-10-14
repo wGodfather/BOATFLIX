@@ -814,6 +814,7 @@ private fun MobileSettingsScreen(
                     uiState = metaScreenSettingsUiState,
                 )
                 SettingsPage.Integrations -> integrationsContent(
+                    onTraktClick = { onPageChange(SettingsPage.TraktAuthentication) },
                     isTablet = false,
                     onTmdbClick = { onPageChange(SettingsPage.TmdbEnrichment) },
                     onMdbListClick = { onPageChange(SettingsPage.MdbListRatings) },
@@ -1278,6 +1279,7 @@ private fun TabletSettingsScreen(
                                 uiState = metaScreenSettingsUiState,
                             )
                             SettingsPage.Integrations -> integrationsContent(
+                                onTraktClick = { onPageChange(SettingsPage.TraktAuthentication) },
                                 isTablet = true,
                                 onTmdbClick = { onPageChange(SettingsPage.TmdbEnrichment) },
                                 onMdbListClick = { onPageChange(SettingsPage.MdbListRatings) },

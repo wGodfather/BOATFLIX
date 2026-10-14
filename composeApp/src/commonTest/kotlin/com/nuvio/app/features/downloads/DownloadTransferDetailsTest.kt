@@ -45,6 +45,15 @@ class DownloadTransferDetailsTest {
         assertNull(item.copy(status = DownloadStatus.Paused).etaSeconds(1_000))
         assertNull(item.etaSeconds(0))
     }
+    @Test fun stalledTransfersShowZeroWithoutReturningToTheInitialMeasurementPhase() {
+        val item = download().copy(totalBytes = 10_000, downloadedBytes = 5_000,
+            downloadSpeedBytesPerSecond = 1_000, speedUpdatedAtEpochMs = 10_000)
+        assertEquals(1_000L, item.currentSpeed(15_000))
+        assertEquals(0L, item.currentSpeed(15_001))
+        assertNull(item.etaSeconds(item.currentSpeed(15_001)))
+        assertNull(item.copy(status = DownloadStatus.Paused).currentSpeed(16_000))
+        assertNull(item.currentSpeed(9_999))
+    }
     @Test fun sourceAndSelectedFileSurviveSerializationButSpeedDoesNot() {
         val item = download().copy(sourceKey = source().downloadSourceKey(), selectedTorrentFilename = "Reacher.S03E06.mkv",
             torrentPackBytes = 80_000_000, downloadSpeedBytesPerSecond = 1_000, speedUpdatedAtEpochMs = 10_000)

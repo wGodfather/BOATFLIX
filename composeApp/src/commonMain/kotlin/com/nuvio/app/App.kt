@@ -56,7 +56,7 @@ fun App(
     var introVisible by rememberSaveable { mutableStateOf(ownsAppRuntime && !bypassAppGate && initialRoute == TabsRoute) }
     AppEnvironment {
         Box(Modifier.fillMaxSize()) {
-        AppGate(
+        if (!introVisible || !isDesktop) AppGate(
             initialTab = initialTab,
             initialRoute = initialRoute,
             useNativeNavigation = useNativeNavigation,
@@ -65,6 +65,7 @@ fun App(
             ownsAppRuntime = ownsAppRuntime,
             bypassAppGate = bypassAppGate,
             renderMainContent = true,
+            showLaunchOverlay = !isDesktop,
             onNavigate = onNavigate,
             onGoBack = onGoBack,
             onReplace = onReplace,

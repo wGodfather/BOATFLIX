@@ -39,7 +39,7 @@ class BoatflixMotionTest {
         }
         compose.onNodeWithTag("boatflix_intro").assertExists()
         val before = compositions.get()
-        compose.mainClock.advanceTimeBy(1500)
+        compose.mainClock.advanceTimeBy(650)
         val introImage = compose.onNodeWithTag("boatflix_intro").captureToImage()
         File("build/motion-qa").mkdirs()
         org.jetbrains.skia.Image.makeFromBitmap(introImage.asSkiaBitmap()).use { image ->
@@ -48,7 +48,7 @@ class BoatflixMotionTest {
             }
         }
         assertEquals("Intro progress must invalidate draw only", before, compositions.get())
-        compose.mainClock.advanceTimeBy(1200)
+        compose.mainClock.advanceTimeBy(BoatflixIntroDurationMillis + 350L)
         compose.onNodeWithTag("boatflix_intro").assertDoesNotExist()
         compose.runOnIdle { done.value = false }
         compose.mainClock.advanceTimeByFrame()

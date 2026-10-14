@@ -5,6 +5,8 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.awt.SwingWindow
 import androidx.compose.ui.configureSwingGlobalsForCompose
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -17,6 +19,9 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import androidx.compose.ui.window.LocalWindowExceptionHandlerFactory
+import androidx.compose.ui.window.WindowExceptionHandler
+import androidx.compose.ui.window.WindowExceptionHandlerFactory
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.deeplink.handleAppUrl
 import com.nuvio.app.core.diagnostics.SentryInitializer
@@ -41,6 +46,8 @@ import com.nuvio.app.features.settings.AppIconRepository
 import com.nuvio.app.features.settings.applyDesktopRendererPreference
 import com.nuvio.app.features.settings.transparentPreviewResource
 import java.awt.Desktop
+import java.io.File
+import java.time.Instant
 import javax.imageio.ImageIO
 import java.awt.Color as AwtColor
 import javax.swing.JComponent
@@ -120,6 +127,7 @@ fun main(args: Array<String>) {
         )
         val fullscreenController = remember { DesktopAppFullscreenController() }
 
+        LocalReviewWindowDiagnostics {
         SwingWindow(
             onCloseRequest = {
                 P2pStreamingEngine.shutdown()
@@ -127,7 +135,8 @@ fun main(args: Array<String>) {
                 SentryInitializer.close()
                 exitApplication()
             },
-            title = if (smokePlayerUrl == null) "BOATFLIX" else "BOATFLIX Player Smoke",
+            title = if (smokePlayerUrl != null) "BOATFLIX Player Smoke"
+                else if (System.getProperty("boatflix.local.review") == "true") "BOATFLIX — Yerel önizleme" else "BOATFLIX",
             state = windowState,
             icon = painterResource(appIconState.selected.transparentPreviewResource),
             init = ::configureMacosWindowBeforePeer,
@@ -228,7 +237,31 @@ fun main(args: Array<String>) {
                 }
             }
         }
+        }
     }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun LocalReviewWindowDiagnostics(content: @Composable () -> Unit) {
+    val original = LocalWindowExceptionHandlerFactory.current
+    val path = remember { System.getProperty("boatflix.local.error.log") }
+    val factory = remember(original, path) {
+        if (System.getProperty("boatflix.local.review") != "true" || path.isNullOrBlank()) original
+        else object : WindowExceptionHandlerFactory {
+            override fun exceptionHandler(window: java.awt.Window): WindowExceptionHandler {
+                val delegate = original.exceptionHandler(window)
+                return WindowExceptionHandler { error ->
+                    runCatching {
+                        File(path).appendText("\n${Instant.now()}\n${error.stackTraceToString()}\n")
+                    }
+                    // Record the real failure; retain the normal fatal-error behavior.
+                    delegate.onException(error)
+                }
+            }
+        }
+    }
+    CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides factory, content = content)
 }
 
 private fun configureDesktopChrome() {

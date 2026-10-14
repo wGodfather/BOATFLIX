@@ -48,8 +48,13 @@ internal class DownloadRateEstimator {
     }
 }
 
-internal fun DownloadItem.currentSpeed(now: Long): Long? = downloadSpeedBytesPerSecond?.takeIf {
-    status == DownloadStatus.Downloading && speedUpdatedAtEpochMs?.let { at -> now - at in 0..5_000 } == true
+internal fun DownloadItem.currentSpeed(now: Long): Long? {
+    if (status != DownloadStatus.Downloading) return null
+    val rate = downloadSpeedBytesPerSecond ?: return null
+    val at = speedUpdatedAtEpochMs ?: return null
+    if (now < at) return null
+    // A stalled transfer has zero current throughput, not a new "measuring" phase.
+    return if (now - at > 5_000) 0L else rate
 }
 
 internal fun DownloadItem.etaSeconds(speed: Long?): Long? {

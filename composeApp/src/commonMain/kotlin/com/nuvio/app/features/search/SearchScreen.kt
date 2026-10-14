@@ -96,6 +96,7 @@ fun SearchScreen(
     topChromePadding: Dp? = null,
     listState: LazyListState = rememberLazyListState(),
     onPosterClick: ((MetaPreview) -> Unit)? = null,
+    onPersonClick: (PersonSearchPreview) -> Unit = {},
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
     searchFocusRequestCount: Int = 0,
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
@@ -125,6 +126,7 @@ fun SearchScreen(
 
     val addonsUiState by AddonRepository.uiState.collectAsStateWithLifecycle()
     val uiState by SearchRepository.uiState.collectAsStateWithLifecycle()
+    val peopleState by PersonSearchRepository.uiState.collectAsStateWithLifecycle()
     val discoverUiState by SearchRepository.discoverUiState.collectAsStateWithLifecycle()
     val homeCatalogSettingsUiState by remember {
         HomeCatalogSettingsRepository.snapshot()
@@ -166,9 +168,11 @@ fun SearchScreen(
         if (normalizedQuery.isBlank()) {
             lastRequestedQuery = null
             SearchRepository.clear()
+            PersonSearchRepository.clear()
         } else {
             delay(350)
             lastRequestedQuery = normalizedQuery
+            PersonSearchRepository.search(normalizedQuery)
             SearchRepository.search(
                 query = normalizedQuery,
                 addons = addonsUiState.addons,
@@ -361,7 +365,8 @@ fun SearchScreen(
                         }
                     }
 
-                    (uiState.isLoading || addonManifestsLoading) && uiState.sections.isEmpty() -> {
+                    (uiState.isLoading || addonManifestsLoading) && uiState.sections.isEmpty() &&
+                        (peopleState.query != normalizedQuery || (peopleState.people.isEmpty() && !peopleState.failed)) -> {
                         items(2) {
                             HomeSkeletonRow(
                                 horizontalPadding = homeSectionPadding,
@@ -369,7 +374,8 @@ fun SearchScreen(
                         }
                     }
 
-                    uiState.sections.isEmpty() -> {
+                    uiState.sections.isEmpty() && (peopleState.query != normalizedQuery ||
+                        (peopleState.people.isEmpty() && !peopleState.loading && !peopleState.failed)) -> {
                         item {
                             SearchEmptyStateCard(
                                 reason = uiState.emptyStateReason,
@@ -395,10 +401,10 @@ fun SearchScreen(
                     }
 
                     else -> {
-                        items(
-                            items = uiState.sections.withDuplicateSafeLazyKeys { section -> section.key },
-                            key = { section -> section.lazyKey },
-                        ) { keyedSection ->
+                        val anchor = uiState.sections.indexOfFirst { it.title.contains("trend", ignoreCase = true) }
+                            .coerceAtLeast(0)
+                        uiState.sections.withDuplicateSafeLazyKeys { section -> section.key }.forEachIndexed { index, keyedSection ->
+                        item(key = keyedSection.lazyKey) {
                             val section = keyedSection.value
                             HomeCatalogRowSection(
                                 section = section,
@@ -408,6 +414,15 @@ fun SearchScreen(
                                 onPosterClick = onPosterClick,
                                 onPosterLongClick = onPosterLongClick,
                             )
+                        }
+                        if (index == anchor && peopleState.query == normalizedQuery) item(key = "search_people") {
+                            SearchPeopleRow(peopleState, homeSectionPadding, onPersonClick,
+                                onRetry = { PersonSearchRepository.search(normalizedQuery, force = true) })
+                        }
+                        }
+                        if (uiState.sections.isEmpty() && peopleState.query == normalizedQuery) item(key = "search_people") {
+                            SearchPeopleRow(peopleState, homeSectionPadding, onPersonClick,
+                                onRetry = { PersonSearchRepository.search(normalizedQuery, force = true) })
                         }
                         if (uiState.isLoading) {
                             item(key = "search_loading_more") {

@@ -69,7 +69,7 @@ jobs:
           git lfs pull --include="composeApp/src/full/**,composeApp/src/androidMain/**,composeApp/src/androidFull/**" --exclude=""
       - name: Fork regression tests and signed mobile / TV APKs
         run: |
-          ./gradlew :composeApp:testAndroidHostTest --tests '*DownloadTransferDetailsTest*' --tests '*TorrentFileSelectionTest*' --tests '*AndroidTorrentDownloadTest*' --tests '*AndroidDownloadTransferTest*' --tests '*P2pStreamingEngineAndroidTest*' --tests '*TmdbSettingsRepositoryTest*' --tests '*TmdbCatalogTransportTest*' --tests '*TmdbMetadataServiceTest*' --tests '*MetaDetailsParserTest*' --tests '*SearchRequestStateTest*' --tests '*CatalogPaginationStateTest*' --tests '*StreamParserTest*' --tests '*StreamListingPolicyTest*' --tests '*StreamDownloadButtonTest*' --tests '*StreamSourceVerificationTest*' :androidApp:assembleFullRelease -Pkotlin.compiler.execution.strategy=in-process -PreleaseMinifyEnabled=false --max-workers=1 --no-configuration-cache --no-daemon
+          ./gradlew :composeApp:testAndroidHostTest --tests '*TraktDeviceProtocolTest*' --tests '*TraktAuthRepositoryTest*' --tests '*GenreCatalogDefinitionsTest*' --tests '*PersonSearchTest*' --tests '*DownloadTransferDetailsTest*' --tests '*TorrentFileSelectionTest*' --tests '*AndroidTorrentDownloadTest*' --tests '*AndroidDownloadTransferTest*' --tests '*P2pStreamingEngineAndroidTest*' --tests '*TmdbSettingsRepositoryTest*' --tests '*TmdbCatalogTransportTest*' --tests '*TmdbMetadataServiceTest*' --tests '*MetaDetailsParserTest*' --tests '*SearchRequestStateTest*' --tests '*CatalogPaginationStateTest*' --tests '*StreamParserTest*' --tests '*StreamListingPolicyTest*' --tests '*StreamDownloadButtonTest*' --tests '*StreamSourceVerificationTest*' :androidApp:assembleFullRelease -Pkotlin.compiler.execution.strategy=in-process -PreleaseMinifyEnabled=false --max-workers=1 --no-configuration-cache --no-daemon
           mkdir -p dist
           build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           for apk in androidApp/build/outputs/apk/full/release/*.apk; do
@@ -87,12 +87,12 @@ jobs:
             sha256sum "$target" > "$target.sha256"
           done
           test "$(find dist -name '*.apk' | wc -l)" = 5
-          mkdir -p build/upgrade-138
-          gh release download 1.38 --repo "$GITHUB_REPOSITORY" --pattern BOATFLIX-Android-universal-1.38.apk --pattern SHA256SUMS.txt --dir build/upgrade-138
+          mkdir -p build/upgrade-139
+          gh release download 1.39 --repo "$GITHUB_REPOSITORY" --pattern BOATFLIX-Android-universal-1.39.apk --pattern SHA256SUMS.txt --dir build/upgrade-139
           python3 - <<'PY'
           from pathlib import Path
           import hashlib
-          p = Path('build/upgrade-138/BOATFLIX-Android-universal-1.38.apk')
+          p = Path('build/upgrade-139/BOATFLIX-Android-universal-1.39.apk')
           sums = dict((name, digest) for digest, name in (line.split(maxsplit=1) for line in (p.parent/'SHA256SUMS.txt').read_text().splitlines()))
           assert hashlib.sha256(p.read_bytes()).hexdigest() == sums[p.name]
           PY

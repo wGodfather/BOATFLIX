@@ -56,7 +56,7 @@ class BoatflixMotionUiTest {
             File(output, name).outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
             bitmap.recycle()
         }
-        compose.mainClock.advanceTimeBy(500)
+        compose.mainClock.advanceTimeBy(1200)
         compose.onNodeWithTag("boatflix_intro").assertDoesNotExist()
         compose.runOnIdle { finished.value = false }
         compose.mainClock.advanceTimeByFrame()

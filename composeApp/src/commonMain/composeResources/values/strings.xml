@@ -1325,7 +1325,7 @@
     <string name="settings_trakt_features">FEATURES</string>
     <string name="settings_trakt_finish_sign_in">Finish connection approval</string>
     <string name="settings_trakt_intro_description">Sync your watchlist, watch progress, continue watching, scrobbles, and personal lists with Trakt.</string>
-    <string name="settings_trakt_missing_credentials">Missing Trakt credentials in local.properties (TRAKT_CLIENT_ID / TRAKT_CLIENT_SECRET).</string>
+    <string name="settings_trakt_missing_credentials">Trakt account connection is not configured in this build.</string>
     <string name="settings_trakt_open_activation">Open Trakt Activate</string>
     <string name="settings_trakt_open_login">Open Trakt Login</string>
     <string name="settings_trakt_save_actions_description">Sync your watchlist, watch progress, continue watching, scrobbles, and personal lists with Trakt.</string>
@@ -2465,4 +2465,13 @@
     <string name="downloads_received_total">Received: %1$s</string>
     <string name="downloads_byte_progress">%1$s / %2$s</string>
     <string name="downloads_size_pending">File size is being resolved</string>
+    <string name="boat_download_cancel">Cancel download</string>
+    <string name="boat_download_delete">Delete file</string>
+    <string name="boat_download_remove_description">The download record and its downloaded files will be removed. Pause to keep the partial download.</string>
+    <string name="boat_download_keep">Keep download</string>
+    <string name="boat_search_people">Actors &amp; directors</string>
+    <string name="boat_search_people_failed">People could not be loaded.</string>
+    <string name="boat_person_actor">Actor</string>
+    <string name="boat_person_director">Director</string>
+    <string name="boat_trakt_unconfigured">Trakt account connection is not configured in this build yet.</string>
 </resources>

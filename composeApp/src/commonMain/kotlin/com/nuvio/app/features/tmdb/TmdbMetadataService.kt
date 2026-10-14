@@ -13,6 +13,7 @@ import com.nuvio.app.features.details.MoreLikeThisSource
 import com.nuvio.app.features.details.PersonDetail
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
+import com.nuvio.app.features.search.toPeople
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -71,6 +72,35 @@ object TmdbMetadataService {
                 }
                 backdrop
             }
+        }
+
+    suspend fun searchPeople(query: String): List<com.nuvio.app.features.search.PersonSearchPreview>? =
+        withContext(Dispatchers.Default) {
+            val language = normalizeTmdbLanguage(TmdbSettingsRepository.snapshot().language)
+            fetch<com.nuvio.app.features.search.TmdbPeopleSearchResponse>("search/person",
+                mapOf("query" to query.trim(), "language" to language, "include_adult" to "false"))
+                ?.toPeople()
+        }
+
+    suspend fun fetchGenreCatalog(genreId: Int, type: String, page: Int = 1): com.nuvio.app.features.catalog.CatalogPage =
+        withContext(Dispatchers.Default) {
+            val mediaType = if (type == "movie") "movie" else "tv"
+            val language = normalizeTmdbLanguage(TmdbSettingsRepository.snapshot().language)
+            val response = fetch<TmdbDiscoverResponse>("discover/$mediaType", mapOf(
+                "with_genres" to genreId.toString(), "page" to page.coerceAtLeast(1).toString(),
+                "language" to language, "include_adult" to "false", "sort_by" to "popularity.desc",
+                "vote_count.gte" to "50")) ?: error(getString(Res.string.catalog_load_failed))
+            val items = response.results.mapNotNull { result ->
+                val name = (result.title ?: result.name ?: result.originalTitle ?: result.originalName)
+                    ?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                MetaPreview("tmdb:${result.id}", if (mediaType == "tv") "series" else "movie", name,
+                    poster = buildImageUrl(result.posterPath, "w500"),
+                    banner = buildImageUrl(result.backdropPath, "w1280"), description = result.overview,
+                    releaseInfo = (result.releaseDate ?: result.firstAirDate)?.take(4),
+                    rawReleaseDate = result.releaseDate ?: result.firstAirDate)
+            }
+            com.nuvio.app.features.catalog.CatalogPage(items, response.results.size,
+                if (page < (response.totalPages ?: page) && items.isNotEmpty()) page + 1 else null)
         }
 
     suspend fun fetchPersonDetail(

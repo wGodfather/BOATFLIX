@@ -57,9 +57,9 @@ def result(pattern, expected_text):
     assert expected_text in text, text
     return text
 
-win_upgrade = result('BOATFLIX-Windows-QA-*/build/boatflix-msi-qa/result.txt', f'1.38 -> {version}')
+win_upgrade = result('BOATFLIX-Windows-QA-*/build/boatflix-msi-qa/result.txt', f'1.39 -> {version}')
 episode = result('BOATFLIX-Windows-QA-*/build/torrent-pack-qa/result.txt', 'PASS: E08/E09 playback')
-android_upgrade = result('BOATFLIX-Android-QA-*/build/upgrade-qa/result.txt', f'1.38 to {version}')
+android_upgrade = result('BOATFLIX-Android-QA-*/build/upgrade-qa/result.txt', f'1.39 to {version}')
 
 def counts(pattern):
     paths = list(root.glob(pattern))

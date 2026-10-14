@@ -251,6 +251,8 @@ fun StreamsScreen(
 
     val downloadsState by DownloadsRepository.uiState.collectAsStateWithLifecycle()
     var preparingDownload by remember(videoId) { mutableStateOf<String?>(null) }
+    var preparationJob by remember(videoId) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var preparationGeneration by remember(videoId) { mutableStateOf(0L) }
     val existingDownload = downloadsState.items.firstOrNull {
         it.parentMetaId == parentMetaId && it.seasonNumber == seasonNumber && it.episodeNumber == episodeNumber
     }
@@ -266,7 +268,8 @@ fun StreamsScreen(
             !stream.supportsDownloadButton() -> NuvioToastController.show(unsupportedDownloadText)
             else -> {
                 preparingDownload = stream.downloadSourceKey()
-                downloadScope.launch {
+                val generation = ++preparationGeneration
+                preparationJob = downloadScope.launch {
                     try {
                         val resolvedStream = if (DirectDebridPlaybackResolver.shouldResolveToPlayableStream(stream)) {
                             when (val result = DirectDebridPlaybackResolver.resolveToPlayableStream(stream, seasonNumber, episodeNumber)) {
@@ -301,7 +304,7 @@ fun StreamsScreen(
                     } catch (_: Exception) {
                         NuvioToastController.show(unsupportedDownloadText)
                     } finally {
-                        preparingDownload = null
+                        if (preparationGeneration == generation) preparingDownload = null
                     }
                 }
             }
@@ -311,7 +314,8 @@ fun StreamsScreen(
     if (showLoadingScreen) return
 
     CompositionLocalProvider(LocalStreamDownloadAction provides if (AppFeaturePolicy.downloadsEnabled) {
-        StreamDownloadAction(requestDownload, preparingDownload, existingDownload)
+        StreamDownloadAction(requestDownload, preparingDownload, existingDownload,
+            onCancelPreparation = { preparationGeneration++; preparationJob?.cancel(); preparingDownload = null })
     } else null) {
 
         BoxWithConstraints(

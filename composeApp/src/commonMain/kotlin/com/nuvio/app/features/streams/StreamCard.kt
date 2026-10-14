@@ -31,11 +31,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.PlainTooltip
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -44,6 +39,8 @@ import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.features.downloads.DownloadStatus
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadProgressRing
+import com.nuvio.app.features.downloads.DownloadSourceControls
+import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.downloads.downloadSourceKey
 import com.nuvio.app.features.downloads.matchesSource
 import com.nuvio.app.features.downloads.rememberDownloadNow
@@ -79,6 +76,10 @@ internal data class StreamDownloadAction(
     val onDownload: (StreamItem) -> Unit,
     val preparingSourceKey: String?,
     val existingDownload: DownloadItem?,
+    val onPause: (String) -> Unit = DownloadsRepository::pauseDownload,
+    val onResume: (String) -> Unit = DownloadsRepository::resumeDownload,
+    val onRemove: (String) -> Unit = DownloadsRepository::cancelDownload,
+    val onCancelPreparation: () -> Unit = {},
 )
 
 internal val LocalStreamDownloadAction = staticCompositionLocalOf<StreamDownloadAction?> { null }
@@ -92,7 +93,6 @@ internal fun StreamItem.supportsDownloadButton(supportsHls: Boolean = isDesktop)
     return supportsHls || !(direct.contains(".m3u8", true) || streamType == "hls")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun StreamCard(
     stream: StreamItem,
@@ -247,23 +247,22 @@ internal fun StreamCard(
                 // This hit target consumes taps so progress cannot accidentally start playback.
                 Column(Modifier.width(132.dp).clickable { }, horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp)) {
-                    DownloadProgressRing(selected, preparing, size = 64.dp)
-                    if (preparing) Text(stringResource(Res.string.downloads_preparing), style = MaterialTheme.typography.labelSmall)
+                    DownloadProgressRing(selected, preparing, size = 51.2.dp)
+                    if (preparing) Text(stringResource(Res.string.downloads_preparing), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                     else if (selected != null) {
                         val now = rememberDownloadNow(selected)
-                        Text(downloadSpeedLabel(selected, now), style = MaterialTheme.typography.labelSmall,
+                        Text(downloadSpeedLabel(selected, now), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         if (selected.status == DownloadStatus.Downloading) Text(downloadEtaLabel(selected, now),
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
+                    DownloadSourceControls(selected, preparing, action.onPause, action.onResume,
+                        action.onRemove, action.onCancelPreparation)
                 }
             } else {
-            TooltipBox(
-                positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                tooltip = { PlainTooltip { Text(label) } },
-                state = rememberTooltipState(),
-            ) {
+                // Keep this action in the source card's scene. A separate tooltip
+                // scene can be disposed while the click replaces it with progress.
                 Box(Modifier.size(48.dp).clickable { /* Consume taps on a disabled download button, too. */ }) {
                     IconButton(
                         onClick = { action.onDownload(stream) },
@@ -280,7 +279,6 @@ internal fun StreamCard(
                             )
                     }
                 }
-            }
             }
         }
     }

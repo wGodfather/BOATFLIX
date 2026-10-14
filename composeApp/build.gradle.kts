@@ -31,6 +31,9 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     @get:InputFile
     abstract val localPropertiesFile: RegularFileProperty
 
+    @get:InputFile
+    abstract val traktPublicConfigFile: RegularFileProperty
+
     @get:Input
     abstract val appVersionName: Property<String>
 
@@ -68,6 +71,9 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     fun generate() {
         val props = Properties()
         localPropertiesFile.asFile.orNull?.takeIf { it.exists() }?.inputStream()?.use { props.load(it) }
+        val traktPublic = Properties().apply {
+            traktPublicConfigFile.get().asFile.inputStream().use { load(it) }
+        }
 
         val outDir = outputDir.get().asFile
         outDir.resolve("com/nuvio/app/core/network").apply {
@@ -120,9 +126,8 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.features.trakt
                 |
                 |object TraktConfig {
-                |    const val CLIENT_ID = "${props.getProperty("TRAKT_CLIENT_ID", "")}" 
-                |    const val CLIENT_SECRET = "${props.getProperty("TRAKT_CLIENT_SECRET", "")}" 
-                |    const val REDIRECT_URI = "${props.getProperty("TRAKT_REDIRECT_URI", "boatflix://auth/trakt")}" 
+                |    const val CLIENT_ID = "${props.getProperty("TRAKT_CLIENT_ID", traktPublic.getProperty("TRAKT_CLIENT_ID", ""))}"
+                |    const val REDIRECT_URI = "${props.getProperty("TRAKT_REDIRECT_URI", traktPublic.getProperty("TRAKT_REDIRECT_URI", ""))}"
                 |}
                 """.trimMargin()
             )
@@ -609,6 +614,7 @@ fun runtimeConfigBoolean(key: String, default: Boolean): Boolean =
 val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generateRuntimeConfigs") {
     outputDir.set(generatedRuntimeConfigDir)
     localPropertiesFile.set(rootProject.layout.projectDirectory.file("local.properties"))
+    traktPublicConfigFile.set(layout.projectDirectory.file("Configuration/TraktPublic.properties"))
     appVersionName.set(releaseAppVersionName)
     appVersionCode.set(releaseAppVersionCode)
     desktopAppVersionName.set(desktopReleaseVersionName)
