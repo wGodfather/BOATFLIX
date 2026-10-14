@@ -14,8 +14,8 @@ version_code = int(properties['VERSION_CODE'])
 sha = os.environ.get('RELEASE_BUILD_SHA', os.environ['GITHUB_SHA'])
 run_id = os.environ.get('RELEASE_BUILD_RUN_ID', os.environ['GITHUB_RUN_ID'])
 repo = os.environ['GITHUB_REPOSITORY']
-root = Path('release-input')
-out = Path('release-dist')
+root = Path(os.environ.get('RELEASE_INPUT_DIR', 'release-input'))
+out = Path(os.environ.get('RELEASE_OUTPUT_DIR', 'release-dist'))
 out.mkdir(exist_ok=True)
 expected = [f'BOATFLIX-Windows-x64-{version}.msi'] + [
     f'BOATFLIX-Android-{abi}-{version}.apk'
@@ -58,7 +58,28 @@ def result(pattern, expected_text):
     return text
 
 win_upgrade = result('BOATFLIX-Windows-QA-*/build/boatflix-msi-qa/result.txt', f'1.39 -> {version}')
-episode = result('BOATFLIX-Windows-QA-*/build/torrent-pack-qa/result.txt', 'PASS: E08/E09 playback')
+episode_reports = list(root.glob('BOATFLIX-Windows-QA-*/build/torrent-pack-qa/result.txt'))
+episode_cached = False
+if episode_reports:
+    episode = result('BOATFLIX-Windows-QA-*/build/torrent-pack-qa/result.txt', 'PASS: E08/E09 playback')
+else:
+    # Gradle restores its declared XML outputs on a cache hit, but not the
+    # fixture's repository-level summary. Accept the actual passing XML only
+    # with independently verified CI provenance; never manufacture a fresh run.
+    proofs = list(root.glob('BOATFLIX-Windows-QA-*/gradle-cache-proof.json'))
+    assert len(proofs) == 1, 'Missing verified Gradle cache provenance'
+    proof = json.loads(proofs[0].read_text())
+    assert proof['source_commit'] == sha and str(proof['run_id']) == str(run_id)
+    assert proof['desktop_test_from_cache'] is True
+    reports = list(root.glob('BOATFLIX-Windows-QA-*/composeApp/build/test-results/desktopTest/TEST-*DesktopTorrentEpisodePackTest.xml'))
+    assert len(reports) == 1, 'Missing/ambiguous episode-pack test report'
+    suite = ET.parse(reports[0]).getroot()
+    assert int(suite.attrib['tests']) == 1
+    assert all(int(suite.attrib.get(key, 0)) == 0 for key in ['failures', 'errors', 'skipped'])
+    cases = suite.findall('testcase')
+    assert len(cases) == 1 and cases[0].attrib['name'].startswith('samePackStreamsAndDownloadsTheRequestedEpisodeDespiteStaleHints')
+    episode_cached = True
+    episode = f'PASS: E08/E09 playback and concurrent downloads; Gradle cached passing test report from {suite.attrib["timestamp"]}'
 android_upgrade = result('BOATFLIX-Android-QA-*/build/upgrade-qa/result.txt', f'1.39 to {version}')
 
 def counts(pattern):
@@ -81,7 +102,8 @@ manifest = dict(version=version, version_code=version_code, source_commit=sha, s
                 workflow_run=f'https://github.com/{repo}/actions/runs/{run_id}',
                 publication_workflow_run=f'https://github.com/{repo}/actions/runs/{os.environ["GITHUB_RUN_ID"]}',
                 release_channel='preview', fps_target_validated=False, platforms=['Windows x64', 'Android phone/tablet'], packages=packages, tests=checks,
-                windows_upgrade=win_upgrade, android_upgrade=android_upgrade, episode_pack=episode)
+                windows_upgrade=win_upgrade, android_upgrade=android_upgrade, episode_pack=episode,
+                windows_episode_pack_cached=episode_cached)
 (out / 'RELEASE_MANIFEST.json').write_text(json.dumps(manifest, indent=2) + '\n')
 shutil.copy2('LICENSE', out / 'LICENSE.txt')
 (out / 'QA_REPORT.md').write_text(

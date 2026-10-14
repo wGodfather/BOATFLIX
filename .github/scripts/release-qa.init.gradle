@@ -1,0 +1,10 @@
+// Live fixture summaries are outside Gradle's declared test outputs. Run these
+// release checks afresh so both the XML and the fixture evidence are uploaded.
+allprojects {
+    tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+        if (name == 'desktopTest') {
+            outputs.cacheIf { false }
+            outputs.upToDateWhen { false }
+        }
+    }
+}
