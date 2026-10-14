@@ -37,8 +37,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.imageResource
 import org.jetbrains.compose.resources.stringResource
 import nuvio.composeapp.generated.resources.Res
@@ -58,6 +60,7 @@ fun BoatflixIntro(onFinished: () -> Unit, modifier: Modifier = Modifier) {
     val finish = rememberUpdatedState(onFinished)
     val focus = remember { FocusRequester() }
     val sound = LocalIntroSoundPlayer.current ?: rememberPlatformIntroSoundPlayer()
+    val audioReady = remember(sound) { CompletableDeferred<Unit>() }
     val lifecycleOwner = LocalLifecycleOwner.current
     var finished by remember { mutableStateOf(false) }
     fun finishOnce() { if (!finished) { finished = true; sound.close(); finish.value() } }
@@ -77,6 +80,8 @@ fun BoatflixIntro(onFinished: () -> Unit, modifier: Modifier = Modifier) {
         } catch (error: Exception) {
             // An unavailable sound device must never block the launch animation.
             Logger.withTag("BoatflixIntroAudio").w { "Intro sound unavailable: ${error::class.simpleName}" }
+        } finally {
+            audioReady.complete(Unit)
         }
     }
     PlatformBackHandler(enabled = true) { finishOnce() }
@@ -86,6 +91,10 @@ fun BoatflixIntro(onFinished: () -> Unit, modifier: Modifier = Modifier) {
             progress.snapTo(1f)
             delay(180)
         } else {
+            // play() returns after playback starts. Count the reveal from that point so
+            // resource loading or audio-device preparation cannot truncate the sound.
+            // A stalled device must still allow the application to open.
+            if (withTimeoutOrNull(1500) { audioReady.await() } == null) sound.close()
             progress.animateTo(1f, tween(BoatflixIntroDurationMillis, easing = LinearEasing))
             opacity.animateTo(0f, tween(180, delayMillis = 80))
         }

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CompletableDeferred
 import nuvio.composeapp.generated.resources.Res
 import org.junit.Rule
 import org.junit.Test
@@ -71,5 +72,36 @@ class IntroSoundLifecycleTest {
         val sound = DesktopIntroSoundPlayer()
         sound.close()
         sound.play(byteArrayOf()) // Must return before touching any sound device.
+    }
+
+    @Test fun delayedAudioPreparationDoesNotConsumeThePlaybackDuration() {
+        val ready = CompletableDeferred<Unit>()
+        val entered = AtomicInteger()
+        val started = AtomicInteger()
+        val closes = AtomicInteger()
+        val sound = object : IntroSoundPlayer {
+            override suspend fun play(wav: ByteArray) {
+                entered.incrementAndGet()
+                ready.await()
+                started.incrementAndGet()
+            }
+            override fun close() { closes.incrementAndGet() }
+        }
+        val finished = mutableStateOf(false)
+        compose.mainClock.autoAdvance = false
+        compose.setContent { CompositionLocalProvider(LocalIntroSoundPlayer provides sound) {
+            if (!finished.value) BoatflixIntro({ finished.value = true })
+        } }
+        compose.waitUntil(5000) { entered.get() == 1 }
+        compose.mainClock.advanceTimeBy(400)
+        assertEquals(0, started.get())
+        ready.complete(Unit)
+        compose.waitUntil(5000) { started.get() == 1 }
+        compose.mainClock.advanceTimeBy(2600)
+        compose.onNodeWithTag("boatflix_intro").assertExists()
+        assertEquals(0, closes.get(), "Preparation must not shorten the full sound")
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithTag("boatflix_intro").assertDoesNotExist()
+        assertTrue(closes.get() >= 1)
     }
 }
