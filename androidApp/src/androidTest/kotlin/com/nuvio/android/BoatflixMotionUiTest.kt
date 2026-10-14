@@ -56,7 +56,12 @@ class BoatflixMotionUiTest {
             File(output, name).outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
             bitmap.recycle()
         }
-        compose.mainClock.advanceTimeBy(1200)
+        // The reveal starts after asynchronous audio preparation, which is bounded
+        // at 1.5 s. The test clock can run ahead of real MediaPlayer preparation.
+        // From the initial 2.2 s, allow the remaining preparation + full reveal,
+        // and stop advancing as soon as the actual completion callback arrives.
+        compose.mainClock.advanceTimeUntil(timeoutMillis = 2300) { finished.value }
+        compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithTag("boatflix_intro").assertDoesNotExist()
         compose.runOnIdle { finished.value = false }
         compose.mainClock.advanceTimeByFrame()
