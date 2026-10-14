@@ -15,7 +15,7 @@ for attempt in {1..90}; do
 done
 test "$ready" = 1
 ./gradlew :androidApp:connectedFullDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.BoatflixTvRemoteTest,com.nuvio.android.BoatPeopleUiTest,com.nuvio.android.BoatflixMotionUiTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.BoatflixTvRemoteTest,com.nuvio.android.BoatPeopleUiTest,com.nuvio.android.BoatflixMotionUiTest,com.nuvio.android.BoatflixFrameTimingTest \
   -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
   -Pkotlin.compiler.execution.strategy=in-process --max-workers=1 --no-configuration-cache --no-daemon
 mkdir -p tv-qa/remote-tests
