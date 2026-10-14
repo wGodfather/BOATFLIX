@@ -142,12 +142,13 @@ jobs:
             ./gradlew :androidApp:connectedFullDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.LibraryDownloadsUiTest,com.nuvio.android.BoatflixMotionUiTest,com.nuvio.android.DownloadDetailsUiTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true -Pkotlin.compiler.execution.strategy=in-process --max-workers=1 --no-configuration-cache --no-daemon
             mkdir -p tablet-qa
             adb pull /sdcard/Android/data/com.wgodfather.boatflix.debug/files/fork-ui-qa/library-downloads.png tablet-qa/
+            adb pull /sdcard/Android/data/com.wgodfather.boatflix.debug/files/fork-ui-qa/. tablet-qa/
+            adb pull /sdcard/Android/data/com.wgodfather.boatflix.debug/files/download-details-qa/. tablet-qa/download-details/
       - name: Preserve tablet device test reports
         if: inputs.run_tablet_qa
         run: |
           mkdir -p tablet-qa
           cp -a androidApp/build/outputs/androidTest-results tablet-qa/
-          adb pull /sdcard/Android/data/com.wgodfather.boatflix.debug/files/fork-ui-qa/. tablet-qa/
       - name: Android TV launcher and remote navigation
         if: inputs.run_tv_qa
         uses: reactivecircus/android-emulator-runner@v2

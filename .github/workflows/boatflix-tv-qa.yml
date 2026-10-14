@@ -6,6 +6,10 @@ on:
         description: Signed Android APK build run ID
         required: true
         type: string
+      include_mobile_qa:
+        description: Repeat phone/tablet checks when they have not already passed
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -68,6 +72,7 @@ jobs:
             androidApp/build/outputs/androidTest-results
 
   phone-tablet:
+    if: inputs.include_mobile_qa
     uses: ./.github/workflows/boatflix-mobile-qa.yml
     with:
       build_run: ${{ inputs.build_run }}
