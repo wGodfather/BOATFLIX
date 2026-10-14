@@ -1,26 +1,20 @@
-# BOATFLIX 1.37 — İnteraktif içerik ve torrent kaynakları
+# BOATFLIX 1.38 — Marka açılışı ve akıcılık (deneme sürümü)
 
-- Oyuncu ve yönetmen kartlarına TMDB fotoğrafı, rolü ve kişi kimliği gelir. Kartlar biyografi ve film/dizi filmografisini açar; filmografideki bir içeriğe geçilebilir.
-- Aynı isimdeki farklı kişiler kimlikleriyle ayrılır. Otomatik zenginleştirme tercihi korunur; kişi kartına yapılan açık tıklama profil bilgilerini isteyebilir.
-- İçerik başlığı, varsa TMDB'deki orijinal logo görseliyle gösterilir. Görsel yoksa veya yüklenemezse okunabilir başlık kullanılır.
-- Sezonların ayrı kapakları sezon kartlarında gösterilir. Bölüm küçük resimleri korunur.
-- “Diğer kaynaklar” kaldırıldı. İçerik kaynak ekranında ve oynatıcıdaki kaynak panelinde yalnız torrent kaynakları gösterilir.
-- BOAT 1.11.0 Torrentio, TorrentsDB ve ThePirateBay+ isteklerini paralel çalıştırır; hazır sonuçları diğer sağlayıcıları beklemeden iletir. Bilinen IMDb kimliğinde ek TMDB/Wikidata kimlik sorguları ve HLS servis çağrıları yapılmaz.
-- Doğru sezon/bölüm dosyası seçimi, indirme kimliği, mevcut kaynak kontrolleri ve kullanıcı verilerinin konumu korunur. Bu güncelleme VPN eklemez.
+- BOATFLIX yazısı siyah-altın bir açılış animasyonuyla belirir: ince yelken çizgileri, altın ışık geçişi ve yumuşak kapanış. Açılış 2,4 saniyedir; dokunma, Enter/Space/Escape, TV merkez tuşu veya geri ile atlanabilir.
+- Açılış sırasında uygulama arka planda yüklenir. Ekran geçişlerinde tekrar oynatılmaz. Sistem animasyonları kapalıysa kısa, sabit marka görünümü kullanılır.
+- Windows'ta kapakların yüksek kaliteli yeniden boyutlandırması çizim thread'inden sınırlı arka plan işlerine taşındı. İlk kare orijinal resmi gösterir; yüksek kaliteli sonuç hazır olduğunda çizim yenilenir.
+- Kartların ışık/derinlik efektleri aynı şekil ve gradient'i her karede yeniden hazırlamaz. Boyut, yoğunluk veya stil değişince önbellek yenilenir. Açılış ilerlemesi de ekran ağacını her karede yeniden oluşturmaz.
+- Android'de mevcut çözünürlükte desteklenen en yüksek 120 Hz'e kadar yenileme tercih edilir. Güç tasarrufunda üst sınır 60 Hz olur; arka plana geçerken önceki pencere tercihi geri alınır. İşletim sistemi ve donanım son kararı verir; kalıcı ekran ayarı değiştirilmez.
+- TMDB oyuncu/yönetmen profilleri, logo/sezon kapakları, torrent araması, doğru bölüm seçimi ve indirmeler korunur. Kullanıcı verilerinin yeri, Android imzası ve Windows yükseltme kimliği aynıdır.
+
+**Bu bir ön sürümdür.** İşlev ve yükseltme kontrolleri geçti; yazılım GPU kullanan emülatörlerde 60/120 FPS bütçeleri karşılanmadı. Fiziksel MatePad 11.5 üzerinde sabit FPS doğrulanmadı. Son kararlı yayın 1.37 olarak kalır.
 
 ## Kurulum
 
-| Cihaz | Dosya |
-|---|---|
-| Windows x64 | `BOATFLIX-Windows-x64-1.37.msi` |
-| Android telefon / tablet | `BOATFLIX-Android-universal-1.37.apk` |
-| Android TV / Google TV | `BOATFLIX-Android-universal-1.37.apk` |
+Windows x64: `BOATFLIX-Windows-x64-1.38.msi`.
+Android telefon/tablet ve Android TV/Google TV: `BOATFLIX-Android-universal-1.38.apk`.
+Mimariye özel `arm64-v8a`, `armeabi-v7a`, `x86` ve `x86_64` APK'ları da bulunur.
 
-Android için `arm64-v8a`, `armeabi-v7a`, `x86` ve `x86_64` paketleri de bulunur.
-Güncellemeden sonra uygulamada **BOAT eklenti deposunu yenileyin**; eklenti sürümü **1.11.0** olmalıdır.
-Eklenti adresi: `https://raw.githubusercontent.com/wGodfather/BOAT/main/manifest.json`.
-
-`QA_REPORT.md` doğrulama sonuçlarını, `RELEASE_MANIFEST.json` kaynak ve paket kimliklerini, `SHA256SUMS.txt` dosya bütünlüğünü içerir.
-Kaynak bulunma/oynatma süresi sağlayıcı ve peer durumuna da bağlıdır. Biyografi/görseller TMDB'de mevcut oldukları ölçüde gösterilir.
-Fiziksel telefon/TV testleri yapılmadı; cihaz arayüzü kontrolleri emülatörlerde çalıştırıldı.
-NuvioDesktop tabanlıdır; GPL-3.0 ve üst proje atıfları korunur.
+Bu sürüm BOAT eklentisine yeni bir değişiklik getirmez; 1.11.0 güncel sürümdür.
+`QA_REPORT.md`, `RELEASE_MANIFEST.json`, `SHA256SUMS.txt` ve lisans dosyası yayına dahildir.
+60/120 FPS her cihazda garanti edilmez: ekran yenilemesi, GPU/CPU, renderer ve güç koşulları sonucu etkiler. Fiziksel telefon/TV bulunmadığından arayüz ve kare süresi kontrolleri emülatörlerde yapılır; ölçüm kapsamı QA raporunda açıklanır.
