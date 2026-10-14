@@ -92,6 +92,7 @@ class DesktopTorrentEpisodePackTest {
             P2pStreamingEngine.stopStream()
             val results = listOf(8, 9).map { episode ->
                 val complete = CompletableDeferred<String>()
+                val selection = CompletableDeferred<TorrentDownloadSelection>()
                 val item = DownloadItem(
                     id = "pack-$episode", contentType = "series", parentMetaId = "pack-qa", parentMetaType = "series",
                     videoId = "pack-qa:2:$episode", title = "Generated season pack", seasonNumber = 2, episodeNumber = episode,
@@ -99,16 +100,23 @@ class DesktopTorrentEpisodePackTest {
                     fileName = "pack-qa-S02E$episode.mp4", status = DownloadStatus.Downloading, createdAtEpochMs = 1, updatedAtEpochMs = 1,
                     p2pInfoHash = hash, p2pFileIdx = 1, p2pFilename = "Suits.S02E08.mp4", p2pTrackers = listOf(tracker),
                 )
-                handles += DownloadsPlatformDownloader.start(DownloadPlatformRequest(item), onProgress = { _, _ -> },
+                handles += DownloadsPlatformDownloader.start(DownloadPlatformRequest(item,
+                    onTorrentFileSelected = { selection.complete(it) }), onProgress = { _, _ -> },
                     onSuccess = { uri, _ -> complete.complete(uri) },
                     onFailure = { complete.completeExceptionally(IllegalStateException(it)) },
                     onPaused = { complete.completeExceptionally(IllegalStateException("Download paused")) })
-                episode to complete
+                Triple(episode, complete, selection)
             }
             val hashes = mutableListOf<String>()
             withTimeout(180_000) {
-                for ((episode, complete) in results) {
-                    val actual = sha(File(URI(complete.await())).readBytes())
+                for ((episode, complete, selection) in results) {
+                    val saved = File(URI(complete.await()))
+                    val selected = selection.await()
+                    assertTrue(selected.filename.contains("E${episode.toString().padStart(2, '0')}"))
+                    assertEquals(if (episode == 8) 1 else 2, selected.fileIndex)
+                    assertEquals(saved.length(), selected.fileBytes)
+                    assertTrue(selected.packBytes!! > selected.fileBytes)
+                    val actual = sha(saved.readBytes())
                     assertEquals(expected.getValue("$episode").jsonObject.getValue("sha256").jsonPrimitive.content, actual)
                     hashes += actual
                 }

@@ -1,20 +1,19 @@
-# BOATFLIX 1.38 — Marka açılışı ve akıcılık (deneme sürümü)
+# BOATFLIX 1.39 — Kaynağa özel indirme ilerlemesi (ön sürüm)
 
-- BOATFLIX yazısı siyah-altın bir açılış animasyonuyla belirir: ince yelken çizgileri, altın ışık geçişi ve yumuşak kapanış. Açılış 2,4 saniyedir; dokunma, Enter/Space/Escape, TV merkez tuşu veya geri ile atlanabilir.
-- Açılış sırasında uygulama arka planda yüklenir. Ekran geçişlerinde tekrar oynatılmaz. Sistem animasyonları kapalıysa kısa, sabit marka görünümü kullanılır.
-- Windows'ta kapakların yüksek kaliteli yeniden boyutlandırması çizim thread'inden sınırlı arka plan işlerine taşındı. İlk kare orijinal resmi gösterir; yüksek kaliteli sonuç hazır olduğunda çizim yenilenir.
-- Kartların ışık/derinlik efektleri aynı şekil ve gradient'i her karede yeniden hazırlamaz. Boyut, yoğunluk veya stil değişince önbellek yenilenir. Açılış ilerlemesi de ekran ağacını her karede yeniden oluşturmaz.
-- Android'de mevcut çözünürlükte desteklenen en yüksek 120 Hz'e kadar yenileme tercih edilir. Güç tasarrufunda üst sınır 60 Hz olur; arka plana geçerken önceki pencere tercihi geri alınır. İşletim sistemi ve donanım son kararı verir; kalıcı ekran ayarı değiştirilmez.
-- TMDB oyuncu/yönetmen profilleri, logo/sezon kapakları, torrent araması, doğru bölüm seçimi ve indirmeler korunur. Kullanıcı verilerinin yeri, Android imzası ve Windows yükseltme kimliği aynıdır.
-
-**Bu bir ön sürümdür.** İşlev ve yükseltme kontrolleri geçti; yazılım GPU kullanan emülatörlerde 60/120 FPS bütçeleri karşılanmadı. Fiziksel MatePad 11.5 üzerinde sabit FPS doğrulanmadı. Son kararlı yayın 1.37 olarak kalır.
+- Kaynak listesinde indirme halkası yalnız seçtiğiniz kaynakta görünür. Başka kaynaklar aynı bölüm için yanlışlıkla indiriliyormuş gibi gösterilmez.
+- Büyük yüzde halkası, dosyaya yazılan baytlardan ölçülen hız ve tahmini kalan süre eklendi. Duraklama veya güncel hız ölçümü yokken eski hız ve süre gösterilmez.
+- Kitaplık → İndirilenler ekranında durum özeti, alınan/toplam/kalan boyut, hız, süre, kaynak, eklenti, seçilen torrent dosyası ve hedef dosya adı bulunur. Duraklatma, devam etme, yeniden deneme ve oynatma kontrolleri korunur.
+- Torrent paketinin toplamı ile seçilen bölüm dosyasının boyutu ayrı gösterilir. Seçilen dosyanın metadata boyutu ve gelen/kaydedilen bayt sayısı karşılaştırılır.
+- Eski indirme kayıtları ve kullanıcı verileri korunur. Yeni ölçülen hız diskten geri yüklenmez.
 
 ## Kurulum
 
-Windows x64: `BOATFLIX-Windows-x64-1.38.msi`.
-Android telefon/tablet ve Android TV/Google TV: `BOATFLIX-Android-universal-1.38.apk`.
-Mimariye özel `arm64-v8a`, `armeabi-v7a`, `x86` ve `x86_64` APK'ları da bulunur.
+Windows: `BOATFLIX-Windows-x64-1.39.msi` dosyasını indirip BOATFLIX kapalıyken mevcut kurulumun üzerine kurun.
+Telefon/tablet ve Android TV/Google TV: `BOATFLIX-Android-universal-1.39.apk` dosyasını mevcut uygulamanın üzerine kurun. Mimariye özel APK seçenekleri de bulunur.
 
-Bu sürüm BOAT eklentisine yeni bir değişiklik getirmez; 1.11.0 güncel sürümdür.
-`QA_REPORT.md`, `RELEASE_MANIFEST.json`, `SHA256SUMS.txt` ve lisans dosyası yayına dahildir.
-60/120 FPS her cihazda garanti edilmez: ekran yenilemesi, GPU/CPU, renderer ve güç koşulları sonucu etkiler. Fiziksel telefon/TV bulunmadığından arayüz ve kare süresi kontrolleri emülatörlerde yapılır; ölçüm kapsamı QA raporunda açıklanır.
+Yeni görünüm için Kitaplık → İndirilenler'i açın veya içerikte bir torrent kaynağını indirmeye başlayın. Tamamlanmış indirmelerde hız ve kalan süre gösterilmez; yeni metadata alanları eski kayıtlar için mevcutsa görünür.
+
+İncelenen Reacher S3B6 dosyası yalnız o bölümdür: 48 dakika 18 saniye, 4K HEVC ve 24 ses parçası içerir; 9,7 GiB boyutu bu bölüm dosyasına aittir. Tüm sezonun indirildiği saptanmadı. Ayrıntılı inceleme `QA_REPORT.md` içinde bulunur.
+
+Bu yayın 1.38 açılış ve çizim iyileştirmelerini de içerir. Fiziksel MatePad 11.5 üzerinde 60/120 FPS henüz doğrulanmadığından ön sürüm olarak sunulur; son kararlı sürüm 1.37 kalır.
+BOAT eklentisi 1.11.0 değişmez. Sağlama değerleri, kaynak commit'i, test kapsamı ve lisans yayına dahildir.

@@ -3,6 +3,7 @@ package com.nuvio.app.features.downloads
 internal data class DownloadPlatformRequest(
     val item: DownloadItem,
     val refreshHlsSource: (suspend () -> DownloadPlatformRequest?)? = null,
+    val onTorrentFileSelected: (TorrentDownloadSelection) -> Unit = {},
 ) {
     val sourceUrl: String get() = item.sourceUrl
     val sourceHeaders: Map<String, String> get() = item.sourceHeaders

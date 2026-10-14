@@ -57,9 +57,9 @@ def result(pattern, expected_text):
     assert expected_text in text, text
     return text
 
-win_upgrade = result('BOATFLIX-Windows-QA-*/build/boatflix-msi-qa/result.txt', f'1.37 -> {version}')
+win_upgrade = result('BOATFLIX-Windows-QA-*/build/boatflix-msi-qa/result.txt', f'1.38 -> {version}')
 episode = result('BOATFLIX-Windows-QA-*/build/torrent-pack-qa/result.txt', 'PASS: E08/E09 playback')
-android_upgrade = result('BOATFLIX-Android-QA-*/build/upgrade-qa/result.txt', f'1.37 to {version}')
+android_upgrade = result('BOATFLIX-Android-QA-*/build/upgrade-qa/result.txt', f'1.38 to {version}')
 
 def counts(pattern):
     paths = list(root.glob(pattern))
@@ -80,7 +80,7 @@ manifest = dict(version=version, version_code=version_code, source_commit=sha, s
                 source_url=f'https://github.com/{repo}/tree/{sha}', license='GPL-3.0',
                 workflow_run=f'https://github.com/{repo}/actions/runs/{run_id}',
                 publication_workflow_run=f'https://github.com/{repo}/actions/runs/{os.environ["GITHUB_RUN_ID"]}',
-                platforms=['Windows x64', 'Android phone/tablet'], packages=packages, tests=checks,
+                release_channel='preview', fps_target_validated=False, platforms=['Windows x64', 'Android phone/tablet'], packages=packages, tests=checks,
                 windows_upgrade=win_upgrade, android_upgrade=android_upgrade, episode_pack=episode)
 (out / 'RELEASE_MANIFEST.json').write_text(json.dumps(manifest, indent=2) + '\n')
 shutil.copy2('LICENSE', out / 'LICENSE.txt')

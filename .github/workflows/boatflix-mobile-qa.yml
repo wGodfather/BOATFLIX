@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       build_run:
-        description: Signed 1.38 Android APK build run
+        description: Signed 1.39 Android APK build run
         required: true
         type: string
 permissions:
@@ -24,7 +24,7 @@ jobs:
         device: [phone, tablet]
     env:
       GH_TOKEN: ${{ github.token }}
-      RELEASE_VERSION: '1.38'
+      RELEASE_VERSION: '1.39'
     steps:
       - uses: actions/checkout@v6
       - name: Space for emulator and native debug build
@@ -40,7 +40,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - uses: actions/download-artifact@v4
         with:
-          name: BOATFLIX-Android-1.38
+          name: BOATFLIX-Android-1.39
           path: dist
           github-token: ${{ github.token }}
           run-id: ${{ inputs.build_run }}
@@ -48,12 +48,12 @@ jobs:
         run: |
           touch local.properties
           chmod +x gradlew
-          mkdir -p build/upgrade-137
-          gh release download 1.37 --repo "$GITHUB_REPOSITORY" --pattern BOATFLIX-Android-universal-1.37.apk --pattern SHA256SUMS.txt --dir build/upgrade-137
+          mkdir -p build/upgrade-138
+          gh release download 1.38 --repo "$GITHUB_REPOSITORY" --pattern BOATFLIX-Android-universal-1.38.apk --pattern SHA256SUMS.txt --dir build/upgrade-138
           python3 - <<'PY'
           from pathlib import Path
           import hashlib
-          p=Path('build/upgrade-137/BOATFLIX-Android-universal-1.37.apk')
+          p=Path('build/upgrade-138/BOATFLIX-Android-universal-1.38.apk')
           expected=next(line.split()[0] for line in (p.parent/'SHA256SUMS.txt').read_text().splitlines() if line.split()[-1]==p.name)
           assert hashlib.sha256(p.read_bytes()).hexdigest()==expected
           PY
@@ -90,7 +90,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: BOATFLIX-${{ matrix.device }}-QA-1.38
+          name: BOATFLIX-${{ matrix.device }}-QA-1.39
           path: |
             androidApp/build/outputs/androidTest-results
             androidApp/build/reports/androidTests

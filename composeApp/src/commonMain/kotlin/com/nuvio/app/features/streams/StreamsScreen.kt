@@ -87,6 +87,7 @@ import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import com.nuvio.app.features.downloads.DownloadsRepository
+import com.nuvio.app.features.downloads.downloadSourceKey
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -249,7 +250,7 @@ fun StreamsScreen(
     }
 
     val downloadsState by DownloadsRepository.uiState.collectAsStateWithLifecycle()
-    var preparingDownload by remember(videoId) { mutableStateOf(false) }
+    var preparingDownload by remember(videoId) { mutableStateOf<String?>(null) }
     val existingDownload = downloadsState.items.firstOrNull {
         it.parentMetaId == parentMetaId && it.seasonNumber == seasonNumber && it.episodeNumber == episodeNumber
     }
@@ -261,10 +262,10 @@ fun StreamsScreen(
         }
         when {
             existing -> NuvioToastController.show(inLibraryText)
-            preparingDownload -> Unit
+            preparingDownload != null -> Unit
             !stream.supportsDownloadButton() -> NuvioToastController.show(unsupportedDownloadText)
             else -> {
-                preparingDownload = true
+                preparingDownload = stream.downloadSourceKey()
                 downloadScope.launch {
                     try {
                         val resolvedStream = if (DirectDebridPlaybackResolver.shouldResolveToPlayableStream(stream)) {
@@ -292,6 +293,7 @@ fun StreamsScreen(
                             parentMetaType = parentMetaType, title = title, logo = logo, poster = poster,
                             background = background, seasonNumber = seasonNumber, episodeNumber = episodeNumber,
                             episodeTitle = episodeTitle, episodeThumbnail = episodeThumbnail, stream = resolvedStream,
+                            originalSource = stream,
                         )
                         NuvioToastController.show(result.toastMessage())
                     } catch (error: kotlinx.coroutines.CancellationException) {
@@ -299,7 +301,7 @@ fun StreamsScreen(
                     } catch (_: Exception) {
                         NuvioToastController.show(unsupportedDownloadText)
                     } finally {
-                        preparingDownload = false
+                        preparingDownload = null
                     }
                 }
             }
@@ -309,7 +311,7 @@ fun StreamsScreen(
     if (showLoadingScreen) return
 
     CompositionLocalProvider(LocalStreamDownloadAction provides if (AppFeaturePolicy.downloadsEnabled) {
-        StreamDownloadAction(requestDownload, preparingDownload, existingDownload?.status)
+        StreamDownloadAction(requestDownload, preparingDownload, existingDownload)
     } else null) {
 
         BoxWithConstraints(

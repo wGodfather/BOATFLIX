@@ -57,6 +57,12 @@ data class DownloadItem(
     val p2pTrackers: List<String> = emptyList(),
     val p2pFilename: String? = null,
     val isHlsDownload: Boolean = false,
+    val sourceKey: String? = null,
+    val selectedTorrentFilename: String? = null,
+    val selectedTorrentFileIndex: Int? = null,
+    val torrentPackBytes: Long? = null,
+    @kotlinx.serialization.Transient val downloadSpeedBytesPerSecond: Long? = null,
+    @kotlinx.serialization.Transient val speedUpdatedAtEpochMs: Long? = null,
 ) {
     val isEpisode: Boolean
         get() = seasonNumber != null && episodeNumber != null

@@ -45,11 +45,20 @@ internal actual object DownloadsPlatformDownloader {
         val scheduler = checkNotNull(downloadScheduler) { "Downloads are not initialized" }
         val transfer = scheduler.enqueue(request.item)
         val observer = observerScope.launch {
+            var lastSelection: TorrentDownloadSelection? = null
             scheduler.store.transfers.map { it[request.destinationFileName] }
                 .distinctUntilChanged()
                 .takeWhile { current ->
                     if (current == null || current.generation != transfer.generation) return@takeWhile false
                     val item = current.item
+                    item.selectedTorrentFilename?.let { filename ->
+                        val selection = TorrentDownloadSelection(filename, item.selectedTorrentFileIndex ?: 0,
+                            item.totalBytes ?: 0, item.torrentPackBytes)
+                        if (selection != lastSelection) {
+                            request.onTorrentFileSelected(selection)
+                            lastSelection = selection
+                        }
+                    }
                     when (item.status) {
                         DownloadStatus.Downloading -> onProgress(item.downloadedBytes, item.totalBytes)
                         DownloadStatus.Completed -> onSuccess(checkNotNull(item.localFileUri), item.totalBytes)

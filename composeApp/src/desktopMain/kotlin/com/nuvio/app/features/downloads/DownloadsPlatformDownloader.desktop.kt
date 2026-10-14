@@ -170,6 +170,11 @@ internal actual object DownloadsPlatformDownloader {
             )
 
             val streamUrl = P2pStreamingEngine.getTorrentStreamUrl(torrentHash, fileIdx)
+            val files = P2pStreamingEngine.torrentFiles(torrentHash)
+            val selected = files.singleOrNull { it.id == fileIdx }
+                ?: error("Selected torrent file disappeared from metadata")
+            request.onTorrentFileSelected(TorrentDownloadSelection(selected.path, fileIdx - 1, selected.length,
+                files.sumOf { it.length }.takeIf { it > 0 }))
             bindTorrentDownloadPartial(tempFile,
                 "v1:$torrentHash:$fileIdx:${request.item.seasonNumber}:${request.item.episodeNumber}")
 
@@ -178,8 +183,17 @@ internal actual object DownloadsPlatformDownloader {
                 headers = emptyMap(),
                 tempFile = tempFile,
                 destination = destination,
-                onProgress = onProgress,
-                onSuccess = onSuccess,
+                onProgress = { bytes, total ->
+                    check(total == null || selected.length <= 0 || total == selected.length) {
+                        "Torrent response size does not match the selected episode file"
+                    }
+                    check(selected.length <= 0 || bytes <= selected.length) { "Torrent response exceeds the selected file" }
+                    onProgress(bytes, total ?: selected.length.takeIf { it > 0 })
+                },
+                onSuccess = { uri, total ->
+                    check(selected.length <= 0 || total == selected.length) { "Selected torrent file is incomplete" }
+                    onSuccess(uri, total)
+                },
             )
         } finally {
             withContext(NonCancellable) {

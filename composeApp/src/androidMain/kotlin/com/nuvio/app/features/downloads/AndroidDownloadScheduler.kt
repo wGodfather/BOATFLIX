@@ -179,6 +179,14 @@ internal class AndroidDownloadScheduler(val context: Context) {
                     session = NuvioEngineDownloadSession(context),
                     onHeaders = onHeaders,
                     onProgress = progress,
+                    onFileSelected = { selected ->
+                        updateActive(transfer) { current -> current.copy(item = current.item.copy(
+                            selectedTorrentFilename = selected.filename,
+                            selectedTorrentFileIndex = selected.fileIndex,
+                            torrentPackBytes = selected.packBytes,
+                            totalBytes = selected.fileBytes.takeIf { it > 0 } ?: current.item.totalBytes,
+                        )) }
+                    },
                 )
             } else transferAndroidDownload(
                 item = transfer.item,

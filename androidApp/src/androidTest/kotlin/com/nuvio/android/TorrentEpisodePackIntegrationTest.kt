@@ -72,6 +72,8 @@ class TorrentEpisodePackIntegrationTest {
                 assertEquals(2, items.size)
                 for (item in items) {
                     assertEquals(item.errorMessage, DownloadStatus.Completed, item.status)
+                    assertTrue(item.selectedTorrentFilename?.contains("S02E0${item.episodeNumber}") == true)
+                    assertTrue((item.torrentPackBytes ?: 0) > requireNotNull(item.totalBytes))
                     assertEquals("Wrong downloaded episode ${item.episodeNumber}", expected[item.episodeNumber],
                         sha(File(URI(requireNotNull(item.localFileUri))).readBytes()))
                 }

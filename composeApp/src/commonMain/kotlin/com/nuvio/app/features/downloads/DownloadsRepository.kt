@@ -126,6 +126,7 @@ object DownloadsRepository {
         episodeTitle: String?,
         episodeThumbnail: String?,
         stream: StreamItem,
+        originalSource: StreamItem = stream,
     ): DownloadEnqueueResult {
         ensureLoaded()
 
@@ -221,6 +222,7 @@ object DownloadsRepository {
             p2pTrackers = if (isTorrent) stream.p2pTrackers else emptyList(),
             p2pFilename = if (isTorrent) stream.behaviorHints.filename else null,
             isHlsDownload = isHls,
+            sourceKey = originalSource.downloadSourceKey(),
         )
 
         currentItems.add(0, item)
@@ -332,22 +334,37 @@ object DownloadsRepository {
     }
 
     private fun startDownload(item: DownloadItem, attempt: Int = 1) {
+        val rate = DownloadRateEstimator()
         val request = DownloadPlatformRequest(
             item = item,
             refreshHlsSource = if (item.isHlsDownload) ({ refreshHlsRequest(item) }) else null,
+            onTorrentFileSelected = { selected ->
+                mutateItem(item.id) { current ->
+                    if (current.status != DownloadStatus.Downloading) current else current.copy(
+                        selectedTorrentFilename = selected.filename,
+                        selectedTorrentFileIndex = selected.fileIndex,
+                        torrentPackBytes = selected.packBytes,
+                        totalBytes = selected.fileBytes.takeIf { it > 0 } ?: current.totalBytes,
+                    )
+                }
+            },
         )
 
         val handle = DownloadsPlatformDownloader.start(
             request = request,
             onProgress = { downloadedBytes, totalBytes ->
+                val now = DownloadsClock.nowEpochMs()
+                val speed = rate.sample(downloadedBytes, now)
                 mutateItem(item.id) { current ->
                     if (current.status != DownloadStatus.Downloading) {
                         current
                     } else {
                         current.copy(
                             downloadedBytes = downloadedBytes.coerceAtLeast(0L),
-                            totalBytes = totalBytes?.takeIf { it > 0L },
-                            updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                            totalBytes = totalBytes?.takeIf { it > 0L } ?: current.totalBytes,
+                            updatedAtEpochMs = now,
+                            downloadSpeedBytesPerSecond = speed,
+                            speedUpdatedAtEpochMs = now,
                             errorMessage = null,
                         )
                     }

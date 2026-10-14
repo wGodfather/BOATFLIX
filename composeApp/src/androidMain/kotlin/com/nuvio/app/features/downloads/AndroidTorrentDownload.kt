@@ -15,7 +15,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 
-internal data class AndroidTorrentDownloadRoute(val url: String, val fileSize: Long, val fileIndex: Int = 0)
+internal data class AndroidTorrentDownloadRoute(val url: String, val fileSize: Long, val fileIndex: Int = 0,
+    val filename: String? = null, val packBytes: Long? = null)
 
 internal interface AndroidTorrentDownloadSession {
     suspend fun prepare(item: DownloadItem): AndroidTorrentDownloadRoute
@@ -55,7 +56,10 @@ internal class NuvioEngineDownloadSession(private val context: Context) : Androi
             episode = item.episodeNumber,
         )
         streamId = stream.id
-        AndroidTorrentDownloadRoute(stream.url, stream.fileSize, stream.fileIndex)
+        val files = activeEngine.files(torrentId)
+        AndroidTorrentDownloadRoute(stream.url, stream.fileSize, stream.fileIndex,
+            files.singleOrNull { it.index == stream.fileIndex }?.path,
+            files.sumOf { it.size }.takeIf { it > 0 })
     }
 
     override suspend fun close() {
@@ -78,9 +82,11 @@ internal suspend fun transferAndroidTorrentDownload(
     client: OkHttpClient = downloadHttpClient,
     onHeaders: (Long?, String?) -> Unit,
     onProgress: (Long, Long?) -> Unit,
+    onFileSelected: (TorrentDownloadSelection) -> Unit = {},
 ): File {
     try {
         val route = session.prepare(item)
+        route.filename?.let { onFileSelected(TorrentDownloadSelection(it, route.fileIndex, route.fileSize, route.packBytes)) }
         val url = route.url.toHttpUrl()
         require(url.host in setOf("127.0.0.1", "localhost", "::1")) { "Torrent engine returned a non-local route" }
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create downloads directory" }
@@ -101,8 +107,13 @@ internal suspend fun transferAndroidTorrentDownload(
                 }
                 onHeaders(total ?: route.fileSize.takeIf { it > 0L }, responseValidator)
             },
-            onProgress = onProgress,
-        )
+            onProgress = { bytes, total ->
+                check(route.fileSize <= 0 || bytes <= route.fileSize) { "Torrent response exceeds the selected file" }
+                onProgress(bytes, total ?: route.fileSize.takeIf { it > 0 })
+            },
+        ).also { file ->
+            check(route.fileSize <= 0 || file.length() == route.fileSize) { "Selected torrent file is incomplete" }
+        }
     } finally {
         withContext(NonCancellable + Dispatchers.IO) { session.close() }
     }

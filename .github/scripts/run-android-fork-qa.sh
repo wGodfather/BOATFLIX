@@ -22,7 +22,7 @@ pack_tracker=$(python3 -c 'import json; print(json.load(open("android-pack-fixtu
 pack_sha8=$(python3 -c 'import json; print(json.load(open("android-pack-fixture.json"))["episodes"]["8"]["sha256"])')
 pack_sha9=$(python3 -c 'import json; print(json.load(open("android-pack-fixture.json"))["episodes"]["9"]["sha256"])')
 ./gradlew :androidApp:connectedFullDebugAndroidTest \
-  '-Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.ForkAndroidIntegrationTest,com.nuvio.android.LibraryDownloadsUiTest,com.nuvio.android.BoatPeopleUiTest,com.nuvio.android.BoatflixMotionUiTest,com.nuvio.android.BoatflixFrameTimingTest,com.nuvio.android.TorrentEpisodePackIntegrationTest' \
+  '-Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.ForkAndroidIntegrationTest,com.nuvio.android.LibraryDownloadsUiTest,com.nuvio.android.BoatPeopleUiTest,com.nuvio.android.BoatflixMotionUiTest,com.nuvio.android.DownloadDetailsUiTest,com.nuvio.android.TorrentEpisodePackIntegrationTest' \
   '-Pandroid.testInstrumentationRunnerArguments.manifest=https://raw.githubusercontent.com/dr-octagon/nuvio/main/manifest.json' \
   "-Pandroid.testInstrumentationRunnerArguments.magnet=$magnet" \
   "-Pandroid.testInstrumentationRunnerArguments.sha256=$sha256" \

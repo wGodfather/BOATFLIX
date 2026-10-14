@@ -42,6 +42,13 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.features.downloads.DownloadStatus
+import com.nuvio.app.features.downloads.DownloadItem
+import com.nuvio.app.features.downloads.DownloadProgressRing
+import com.nuvio.app.features.downloads.downloadSourceKey
+import com.nuvio.app.features.downloads.matchesSource
+import com.nuvio.app.features.downloads.rememberDownloadNow
+import com.nuvio.app.features.downloads.downloadSpeedLabel
+import com.nuvio.app.features.downloads.downloadEtaLabel
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.runtime.Composable
@@ -70,8 +77,8 @@ import com.nuvio.app.isDesktop
 
 internal data class StreamDownloadAction(
     val onDownload: (StreamItem) -> Unit,
-    val preparing: Boolean,
-    val existingStatus: DownloadStatus?,
+    val preparingSourceKey: String?,
+    val existingDownload: DownloadItem?,
 )
 
 internal val LocalStreamDownloadAction = staticCompositionLocalOf<StreamDownloadAction?> { null }
@@ -228,12 +235,30 @@ internal fun StreamCard(
         }
         LocalStreamDownloadAction.current?.let { action ->
             val supported = stream.supportsDownloadButton()
+            val selected = action.existingDownload?.takeIf { it.matchesSource(stream) }
+            val preparing = action.preparingSourceKey == stream.downloadSourceKey()
             val label = when {
                 !supported -> stringResource(Res.string.downloads_enqueue_unsupported_format)
-                action.existingStatus != null -> stringResource(Res.string.streams_download_in_library)
+                action.existingDownload != null -> stringResource(Res.string.streams_download_in_library)
                 else -> stringResource(Res.string.streams_download_file)
             }
             Spacer(Modifier.width(8.dp))
+            if (preparing || selected != null) {
+                // This hit target consumes taps so progress cannot accidentally start playback.
+                Column(Modifier.width(132.dp).clickable { }, horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp)) {
+                    DownloadProgressRing(selected, preparing, size = 64.dp)
+                    if (preparing) Text(stringResource(Res.string.downloads_preparing), style = MaterialTheme.typography.labelSmall)
+                    else if (selected != null) {
+                        val now = rememberDownloadNow(selected)
+                        Text(downloadSpeedLabel(selected, now), style = MaterialTheme.typography.labelSmall,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        if (selected.status == DownloadStatus.Downloading) Text(downloadEtaLabel(selected, now),
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                }
+            } else {
             TooltipBox(
                 positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
                 tooltip = { PlainTooltip { Text(label) } },
@@ -242,23 +267,20 @@ internal fun StreamCard(
                 Box(Modifier.size(48.dp).clickable { /* Consume taps on a disabled download button, too. */ }) {
                     IconButton(
                         onClick = { action.onDownload(stream) },
-                        enabled = supported && !action.preparing && action.existingStatus == null,
+                        enabled = supported && action.preparingSourceKey == null && action.existingDownload == null,
                         modifier = Modifier.size(48.dp),
                         colors = IconButtonDefaults.iconButtonColors(
                             contentColor = MaterialTheme.colorScheme.onSurface,
                             disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
                         ),
                     ) {
-                        if (action.preparing || action.existingStatus == DownloadStatus.Downloading) {
-                            NuvioLoadingIndicator(modifier = Modifier.size(20.dp))
-                        } else {
                             Icon(
-                                if (action.existingStatus == DownloadStatus.Completed) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
+                                Icons.Rounded.Download,
                                 contentDescription = label,
                             )
-                        }
                     }
                 }
+            }
             }
         }
     }

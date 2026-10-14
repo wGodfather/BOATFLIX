@@ -83,7 +83,7 @@ jobs:
           gh release create "$RELEASE_VERSION" release-dist/* --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --draft --title "BOATFLIX $RELEASE_VERSION — Windows ve Mobil" \
             --notes-file RELEASE_NOTES_TR.md
-          gh release edit "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
+          gh release edit "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=true --latest=false
       - uses: actions/upload-artifact@v4
         with:
           name: BOATFLIX-Release-Manifest-${{ env.RELEASE_VERSION }}
