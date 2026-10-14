@@ -45,7 +45,7 @@ Kaynak listesindeki `existingDownload` yalnız içerik/sezon/bölüm üzerinden 
 
 Oynatıcıdaki torrent genel sayaçlarının dosya boyutundan ayrı yorumlanması gerekir; bunlar aynı hash altında başka oturum/önbellek verilerini de kapsayabilir. Bu rapor mevcut Reacher dosyasının seçimini ve indirme arayüzünü doğrular; bütün kaynaklar için tam ağ trafiği ölçümü yapıldığı iddia edilmez.
 
-## Doğrulama ve teslim durumu
+## İlk yerel doğrulama (1.38 temelindeki geliştirme)
 
 Hedefli 29 kontrol geçti; başarısızlık veya atlama yok:
 
@@ -55,3 +55,8 @@ Hedefli 29 kontrol geçti; başarısızlık veya atlama yok:
 - Windows kaynak derlemesi başarılı. Android debug uygulama ve instrumentation paketi başarıyla oluşturuldu. Yeni Windows MSI / imzalı dağıtım APK'sı yayımlanmadı.
 
 Ham kayıtlar `build/local-android-qa/download-details-validation-final.log`, `download-details-visual-fix-build.log`, `download-details-final/` altında korunuyor. Bunlar sentetik dosyalarla işlev kontrolüdür; fiziksel cihaz FPS veya yeni bir stable Release doğrulaması değildir. Geliştirme 1.38 temelindeki BOATFLIX kaynağındadır; yayımlanmış 1.38 paketleri değiştirilmemiştir. Kullanıcının günlük Windows uygulamasına yeni MSI kurulmadı.
+
+
+## 1.39 paket teslimi
+
+Bu ilk yerel incelemenin ardından 1.39 / 139 paketleri oluşturuldu. Windows, telefon, tablet, Android TV ve Google TV için son 282 kontrol ve 1.38 yükseltme sonuçları [yayın doğrulama raporunda](BOATFLIX_DOWNLOAD_RELEASE_VALIDATION_TR.md) kayıtlıdır. Yayımlanmış 1.38 dosyaları korunur; yeni özellikler 1.39 paketlerinde bulunur.
