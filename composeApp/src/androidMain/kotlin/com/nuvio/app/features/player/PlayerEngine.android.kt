@@ -392,7 +392,7 @@ private fun ExoPlayerSurface(
             .setBackBuffer(30_000, true)
             .setBufferDurationsMs(
                 DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-                70_000,
+                if (com.nuvio.app.features.p2p.isLowRamDevice(context)) 70_000 else 120_000,
                 DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
                 DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
             )

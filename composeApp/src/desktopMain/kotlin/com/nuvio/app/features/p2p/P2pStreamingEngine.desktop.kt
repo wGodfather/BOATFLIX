@@ -174,9 +174,13 @@ actual object P2pStreamingEngine {
         _cacheState.value = _cacheState.value.copy(isClearing = true)
         try {
             stopStreamNow(stopBinary = true)
+            // Disk caches live under torrserver/instances/<port>/cache (see TorrServerSettings.kt).
+            val reclaimed = DesktopStorage.rootDir.resolve("torrserver/instances").toFile()
+                .listFiles().orEmpty().map { it.resolve("cache") }.filter { it.isDirectory }
+                .sumOf { cache -> cache.walkBottomUp().sumOf { if (it.isFile) it.length() else 0L }.also { cache.deleteRecursively() } }
             _cacheState.value = P2pCacheUiState(hasMeasurement = true)
             P2pCacheClearResult(
-                reclaimedBytes = 0L,
+                reclaimedBytes = reclaimed,
                 remainingBytes = 0L,
                 protectedBytes = 0L,
             )
@@ -383,11 +387,11 @@ actual object P2pStreamingEngine {
             // must also have different databases, including an old server still
             // running directly in the storage root after an application upgrade.
             val configDir = configDirectory.resolve("instances/$port").also { it.mkdirs() }
-            val settings = configDir.resolve("settings.json")
-            val previousSettings = configDirectory.resolve("settings.json")
-            if (!settings.exists() && previousSettings.isFile) {
-                previousSettings.copyTo(settings)
-            }
+            // Written on every launch: the user's P2P cache size and a higher peer limit (see TorrServerSettings.kt).
+            P2pSettingsRepository.ensureLoaded()
+            configDir.resolve("settings.json").writeText(
+                torrServerSettingsJson(P2pSettingsRepository.uiState.value.cacheSize, configDir.resolve("cache")),
+            )
             val processBuilder = ProcessBuilder(
                 binaryFile.absolutePath,
                 "--port",

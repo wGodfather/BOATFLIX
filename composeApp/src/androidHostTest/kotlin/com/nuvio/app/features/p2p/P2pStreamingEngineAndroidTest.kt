@@ -29,6 +29,8 @@ class P2pStreamingEngineAndroidTest {
         )
 
         assertEquals(0, uploading.streamInactivityTimeoutMilliseconds)
+        assertEquals(256L * 1024 * 1024, uploading.memoryCacheCapacityBytes)
+        assertEquals(128L * 1024 * 1024, engineMemoryCacheBytes(lowRam = true))
         assertEquals(NuvioUploadMode.Unlimited, uploading.uploadMode)
         assertEquals(NuvioTorrentProfile.Fast, uploading.torrentProfile)
         assertEquals(P2pCacheSize.GB_5.bytes, uploading.diskCacheCapacityBytes)
