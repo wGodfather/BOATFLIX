@@ -75,7 +75,12 @@ internal object AppUpdaterRepository {
             body = "",
         )
         currentCoroutineContext().ensureActive()
-        if (response.status == 404) throw NoChannelReleaseException()
+        // A release list only answers 404 when the repository itself is unreachable (private or
+        // renamed); an empty channel returns 200 with []. Only `releases/latest` legitimately 404s.
+        if (response.status == 404) {
+            if (channel == UpdateChannel.STABLE) throw NoChannelReleaseException()
+            error(getString(Res.string.updates_source_unreachable, response.status))
+        }
         if (response.status !in 200..299) {
             error(getString(Res.string.updates_github_api_error, response.status))
         }
