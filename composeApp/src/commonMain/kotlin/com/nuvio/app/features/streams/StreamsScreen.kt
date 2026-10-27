@@ -313,7 +313,10 @@ fun StreamsScreen(
 
     if (showLoadingScreen) return
 
-    CompositionLocalProvider(LocalStreamDownloadAction provides if (AppFeaturePolicy.downloadsEnabled) {
+    CompositionLocalProvider(
+        LocalStreamEpisodeContext provides if (seasonNumber != null && episodeNumber != null)
+            StreamEpisodeContext(title, seasonNumber, episodeNumber) else null,
+        LocalStreamDownloadAction provides if (AppFeaturePolicy.downloadsEnabled) {
         StreamDownloadAction(requestDownload, preparingDownload, existingDownload,
             onCancelPreparation = { preparationGeneration++; preparationJob?.cancel(); preparingDownload = null })
     } else null) {

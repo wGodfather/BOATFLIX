@@ -32,6 +32,7 @@ data class StreamItem(
     val badges: List<StreamBadge> = emptyList(),
     val verifiedMedia: VerifiedStreamMedia? = null,
     val seeders: Int? = null,
+    val torrentSourceDetails: TorrentSourceDetails? = null,
 ) {
     val streamLabel: String
         get() = name?.takeIf { it.isNotBlank() } ?: "Stream"

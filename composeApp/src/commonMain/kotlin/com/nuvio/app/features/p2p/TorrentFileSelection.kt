@@ -10,7 +10,7 @@ private val seasonFolder = Regex("(?i)(?:^|[ ._\\-])(?:s|season[ ._\\-]*|sezon[ 
 private val shortEpisode = Regex("(?i)^(?:e|episode[ ._\\-]*|bölüm[ ._\\-]*)?(\\d{1,3})(?=$|[ ._\\-])")
 
 private fun String.normalizedPath(): String = trim().replace('\\', '/').lowercase()
-private fun TorrentSelectionFile.isVideo(): Boolean {
+internal fun TorrentSelectionFile.isVideo(): Boolean {
     if (path.substringAfterLast('.', "").lowercase() !in videoExtensions) return false
     val normalized = path.normalizedPath()
     if (normalized.substringBeforeLast('/', "").split('/').any { it in setOf("sample", "samples", "trailer", "trailers") }) return false

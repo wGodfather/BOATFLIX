@@ -1744,6 +1744,7 @@
     <string name="tracking_removal_impact_history_and_rating">watched history and rating</string>
     <string name="updates_asset_line">%1$s • %2$s</string>
     <string name="updates_check_failed">Update check failed</string>
+    <string name="updates_source_unreachable">The update source could not be reached (HTTP %1$d). Download releases manually from GitHub.</string>
     <string name="updates_download_failed">Download failed</string>
     <string name="updates_download_empty_body">Empty download body</string>
     <string name="updates_download_file_missing">Downloaded update file is missing.</string>
@@ -2474,4 +2475,23 @@
     <string name="boat_person_actor">Actor</string>
     <string name="boat_person_director">Director</string>
     <string name="boat_trakt_unconfigured">Trakt account connection is not configured in this build yet.</string>
+    <string name="streams_selected_episode">Selected episode</string>
+    <string name="streams_torrent_name">Torrent</string>
+    <string name="streams_episode_file_size">Episode size</string>
+    <string name="streams_torrent_package_size">Package size</string>
+    <string name="streams_provider_reported_size">Provider-reported size</string>
+    <string name="streams_file_not_resolved">Not determined yet</string>
+    <string name="streams_package_single">Single episode file</string>
+    <string name="streams_package_season">Season package</string>
+    <string name="streams_package_multi_season">Multiple seasons</string>
+    <string name="streams_package_other">Torrent package</string>
+    <string name="streams_file_lookup">Get file details</string>
+    <string name="streams_file_details_show">Show file details</string>
+    <string name="streams_file_details_hide">Hide file details</string>
+    <string name="streams_file_sizes_compact">Episode: %1$s | Package: %2$s</string>
+    <string name="streams_provider_size_compact">Reported size: %1$s</string>
+    <string name="streams_file_lookup_cancel">Cancel lookup</string>
+    <string name="streams_file_lookup_loading">Reading the torrent file list…</string>
+    <string name="streams_file_lookup_explanation">Connects to the torrent network to check its file list.</string>
+    <string name="streams_file_lookup_failed">Could not determine the episode file. Try again or choose another source.</string>
 </resources>

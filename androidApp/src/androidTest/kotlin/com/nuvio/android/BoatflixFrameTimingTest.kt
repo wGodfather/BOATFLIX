@@ -25,6 +25,7 @@ import java.io.File
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
@@ -38,12 +39,18 @@ class BoatflixFrameTimingTest {
         val samples = Collections.synchronizedList(mutableListOf<LongArray>())
         val finished = CountDownLatch(1)
         val metricsThread = HandlerThread("boatflix-qa-frame-metrics").apply { start() }
+        val droppedReports = AtomicLong(0)
         val fields = linkedMapOf("total" to FrameMetrics.TOTAL_DURATION,
             "draw" to FrameMetrics.DRAW_DURATION, "layout" to FrameMetrics.LAYOUT_MEASURE_DURATION,
             "animation" to FrameMetrics.ANIMATION_DURATION, "sync" to FrameMetrics.SYNC_DURATION,
             "commands" to FrameMetrics.COMMAND_ISSUE_DURATION, "swap" to FrameMetrics.SWAP_BUFFERS_DURATION)
-        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
-            samples.add(fields.values.map { metrics.getMetric(it) }.toLongArray())
+        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, dropped ->
+            droppedReports.addAndGet(dropped.toLong())
+            samples.add((fields.values.map { metrics.getMetric(it) } + listOf(
+                metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP),
+                metrics.getMetric(FrameMetrics.VSYNC_TIMESTAMP),
+                if (android.os.Build.VERSION.SDK_INT >= 31) metrics.getMetric(FrameMetrics.DEADLINE) else -1L,
+            )).toLongArray())
         }
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -61,6 +68,7 @@ class BoatflixFrameTimingTest {
                         LaunchedEffect(Unit) {
                             delay(700) // Warm up the real surface before recording steady scroll.
                             samples.clear()
+                            droppedReports.set(0)
                             repeat(8) { state.animateScrollToItem(if (it % 2 == 0) 45 else 0) }
                             finished.countDown()
                         }
@@ -77,6 +85,20 @@ class BoatflixFrameTimingTest {
                         put("scope", "Normal Android Choreographer clock, emulator debug instrumentation; not physical-device FPS")
                         put("samples", values.size)
                         put("displayHz", hz)
+                        put("droppedMetricReports", droppedReports.get())
+                        // Pipeline duration is not an inverse-FPS measurement. Keep
+                        // frame-start cadence separate from TOTAL_DURATION.
+                        val timestamps = rows.map { it[fields.size + 1] }.filter { it > 0 }.distinct().sorted()
+                        val intervals = timestamps.zipWithNext { a, b -> b - a }.filter { it > 0 }.sorted()
+                        if (intervals.isNotEmpty()) {
+                            put("p50VsyncIntervalMs", intervals[intervals.size / 2] / 1_000_000.0)
+                            put("p95VsyncIntervalMs", intervals[(intervals.size * .95).toInt().coerceAtMost(intervals.lastIndex)] / 1_000_000.0)
+                            put("observedFrameStartRate", (timestamps.size - 1) * 1_000_000_000.0 / (timestamps.last() - timestamps.first()))
+                            put("cadenceScope", "App frame-start timestamps; not compositor presentation or physical-device FPS")
+                        }
+                        val withDeadline = rows.filter { it[fields.size + 2] > 0 }
+                        put("framesWithDeadline", withDeadline.size)
+                        put("framesOverReportedDeadline", withDeadline.count { it[0] >= it[fields.size + 2] })
                         put("p50TotalFrameMs", values[values.size / 2] / 1_000_000.0)
                         put("p95TotalFrameMs", values[(values.size * 0.95).toInt().coerceAtMost(values.lastIndex)] / 1_000_000.0)
                         put("framesOver16_67ms", values.count { it > 16_666_667 })
@@ -88,6 +110,10 @@ class BoatflixFrameTimingTest {
                     }
                     val output = File(activity.getExternalFilesDir(null), "fork-ui-qa").apply { mkdirs() }
                     File(output, "frame-timings.json").writeText(report.toString(2))
+                    File(output, "frame-samples.json").writeText(JSONObject().apply {
+                        put("columns", org.json.JSONArray(fields.keys.toList() + listOf("intendedVsync", "vsync", "deadline")))
+                        put("rows", org.json.JSONArray(rows.map { org.json.JSONArray(it.toList()) }))
+                    }.toString())
                 }
             }
         } finally { metricsThread.quitSafely() }

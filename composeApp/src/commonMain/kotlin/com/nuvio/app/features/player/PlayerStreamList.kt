@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.streams.LocalStreamSizeLabelFormat
+import com.nuvio.app.features.streams.LocalStreamEpisodeContext
+import com.nuvio.app.features.streams.StreamEpisodeContext
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamCard
 import com.nuvio.app.features.streams.StreamItem
@@ -44,6 +46,7 @@ internal fun PlayerStreamList(
     currentStreamUrl: String? = null,
     currentStreamName: String? = null,
     currentLabel: String? = null,
+    episodeContext: StreamEpisodeContext? = null,
 ) {
     val debridSettings by remember {
         DebridSettingsRepository.ensureLoaded()
@@ -80,7 +83,8 @@ internal fun PlayerStreamList(
         else -> {
             val streamKeys = remember(streams) { streams.stablePlayerKeys() }
             val formatStreamSize = rememberStreamSizeLabelFormat()
-            CompositionLocalProvider(LocalStreamSizeLabelFormat provides formatStreamSize) {
+            CompositionLocalProvider(LocalStreamSizeLabelFormat provides formatStreamSize,
+                LocalStreamEpisodeContext provides episodeContext) {
             LazyColumn(
                 modifier = modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

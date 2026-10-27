@@ -55,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -109,8 +110,10 @@ internal fun StreamCard(
     currentLabel: String? = null,
 ) {
     val cardShape = RoundedCornerShape(12.dp)
+    val episode = LocalStreamEpisodeContext.current?.takeIf { stream.isTorrentStream }
+    val showLegacySize = showFileSizeBadges && episode == null
     val badgeImages = stream.badges.filter { it.imageURL.isNotBlank() }
-    val hasBadges = badgeImages.isNotEmpty() || (showFileSizeBadges && stream.behaviorHints.videoSize != null)
+    val hasBadges = badgeImages.isNotEmpty() || (showLegacySize && stream.behaviorHints.videoSize != null)
     var cardPositionInRoot by remember { mutableStateOf(Offset.Zero) }
     Row(
         modifier = modifier
@@ -170,32 +173,48 @@ internal fun StreamCard(
                 StreamCardBadgeRow(
                     badgeImages = badgeImages,
                     stream = stream,
-                    showFileSizeBadges = showFileSizeBadges,
+                    showFileSizeBadges = showLegacySize,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
             }
 
-            StreamNameWithInstantService(
-                stream = stream,
-                appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
-            ) {
-                if (isCurrent && !currentLabel.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    CurrentStreamBadge(label = currentLabel)
+            if (episode != null) {
+                EpisodeTorrentSourceContent(stream, episode, LocalStreamDownloadAction.current?.existingDownload)
+                // Keep the provider line (seeders, language, size label) that the compact layout replaced.
+                val providerLine = stream.streamSubtitle
+                if (!providerLine.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = providerLine,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 18.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("source-provider-line"),
+                    )
                 }
-            }
+                if (isCurrent && !currentLabel.isNullOrBlank()) CurrentStreamBadge(currentLabel)
+            } else {
+                StreamNameWithInstantService(
+                    stream = stream,
+                    appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
+                ) {
+                    if (isCurrent && !currentLabel.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        CurrentStreamBadge(label = currentLabel)
+                    }
+                }
 
-            val subtitle = stream.streamSubtitle
-            if (!subtitle.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                val subtitle = stream.streamSubtitle
+                if (!subtitle.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             if (hasBadges && badgePlacement == StreamBadgePlacement.BOTTOM) {
@@ -203,7 +222,7 @@ internal fun StreamCard(
                 StreamCardBadgeRow(
                     badgeImages = badgeImages,
                     stream = stream,
-                    showFileSizeBadges = showFileSizeBadges,
+                    showFileSizeBadges = showLegacySize,
                 )
             }
         }

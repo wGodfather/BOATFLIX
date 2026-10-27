@@ -46,6 +46,7 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.StreamEpisodeContext
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
@@ -84,6 +85,7 @@ fun PlayerEpisodesPanel(
     onReloadEpisodeStreams: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    contentTitle: String = "",
 ) {
     PlayerSidePanel(
         visible = visible,
@@ -113,6 +115,7 @@ fun PlayerEpisodesPanel(
             if (episodeStreamsState.showStreams) {
                 EpisodeStreamsPanelContent(
                     state = episodeStreamsState,
+                    contentTitle = contentTitle,
                     onFilterSelected = onEpisodeStreamFilterSelected,
                     onStreamSelected = onEpisodeStreamSelected,
                     onBack = onBackToEpisodes,
@@ -433,6 +436,7 @@ private fun EpisodeRow(
 @Composable
 private fun EpisodeStreamsPanelContent(
     state: EpisodeStreamsPanelState,
+    contentTitle: String,
     onFilterSelected: (String?) -> Unit,
     onStreamSelected: (StreamItem, MetaVideo) -> Unit,
     onBack: () -> Unit,
@@ -495,6 +499,8 @@ private fun EpisodeStreamsPanelContent(
             onStreamSelected = { stream -> onStreamSelected(stream, episode) },
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
+            episodeContext = if (episode.season != null && episode.episode != null)
+                StreamEpisodeContext(contentTitle, episode.season, episode.episode) else null,
         )
     }
 }

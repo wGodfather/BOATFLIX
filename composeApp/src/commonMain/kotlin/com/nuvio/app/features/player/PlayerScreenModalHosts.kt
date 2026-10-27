@@ -172,6 +172,7 @@ internal fun PlayerScreenModalHosts(
     if (isSeries) {
         PlayerEpisodesPanel(
             visible = showEpisodesPanel,
+            contentTitle = contentTitle,
             episodes = allEpisodes,
             parentMetaType = parentMetaType,
             parentMetaId = parentMetaId,

@@ -13,6 +13,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.StreamEpisodeContext
 import com.nuvio.app.features.streams.StreamsUiState
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_close
@@ -100,6 +101,8 @@ fun PlayerSourcesPanel(
                 currentStreamUrl = currentStreamUrl,
                 currentStreamName = currentStreamName,
                 currentLabel = stringResource(Res.string.compose_player_playing),
+                episodeContext = if (currentSeason != null && currentEpisode != null)
+                    StreamEpisodeContext(contentTitle, currentSeason, currentEpisode) else null,
             )
         }
     }
