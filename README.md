@@ -7,26 +7,17 @@ Uygulama, eklediğiniz kaynaklarla film ve dizileri keşfetmenizi, kitaplık olu
 
 ## İndir
 
-[BOATFLIX 1.39 deneme sürümü — Windows, Android ve TV](https://github.com/wGodfather/BOATFLIX/releases/tag/1.39)
-
-**Son kararlı sürüm: [1.37](https://github.com/wGodfather/BOATFLIX/releases/tag/1.37).** 1.39, gerçek MatePad üzerinde 60/120 FPS doğrulanmadığından ön sürümdür.
-
-1.39, yalnız seçilen kaynağa bağlı yüzde halkası, hız/kalan süre ve ayrıntılı İndirilenler ekranını ekler. Önceki BOATFLIX marka açılışını ve arayüz çizim optimizasyonlarını korur. Windows kapak yeniden boyutlandırması çizim sırasında ana thread'i bekletmez; kart efektleri önbellek kullanır. Android uygun cihazlarda aynı çözünürlükte 120 Hz'e kadar yenileme tercih eder, güç tasarrufunda 60 Hz ile sınırlar. Önceki TMDB kişi profilleri, logo/sezon kapakları ve yalnız torrent kaynakları korunur.
-Uygulamayı güncelledikten sonra BOAT eklenti deposunu yenileyin.
-Önceden yanlış tamamlanmış bölümleri güncellemeden sonra yeniden indirin.
+İndirmeler [Sürümler sayfasında](https://github.com/wGodfather/BOATFLIX/releases) yayımlanır. En üstteki sürüm en yeni ön sürümdür; **"Latest" etiketli sürüm son kararlı sürümdür.** Her sürümün notları, SHA-256 değerleri ve doğrulama raporu sürüm sayfasındadır.
 
 | Cihaz | Dosya |
 |---|---|
-| Windows x64 | [MSI](https://github.com/wGodfather/BOATFLIX/releases/download/1.39/BOATFLIX-Windows-x64-1.39.msi) |
-| Linux x86_64 (1.33) | [AppImage](https://github.com/wGodfather/BOATFLIX/releases/download/1.33/BOATFLIX-Linux-x86_64-1.33.AppImage) · [DEB](https://github.com/wGodfather/BOATFLIX/releases/download/1.33/BOATFLIX-Linux-x86_64-1.33.deb) · [RPM](https://github.com/wGodfather/BOATFLIX/releases/download/1.33/BOATFLIX-Linux-x86_64-1.33.rpm) · [Flatpak](https://github.com/wGodfather/BOATFLIX/releases/download/1.33/BOATFLIX-Linux-x86_64-1.33.flatpak) |
-| Android telefon / tablet | [Evrensel APK](https://github.com/wGodfather/BOATFLIX/releases/download/1.39/BOATFLIX-Android-universal-1.39.apk) |
-| Android TV / Google TV | [Evrensel APK](https://github.com/wGodfather/BOATFLIX/releases/download/1.39/BOATFLIX-Android-universal-1.39.apk) |
+| Windows x64 | `BOATFLIX-Windows-x64-<sürüm>.msi` |
+| Android telefon / tablet | `BOATFLIX-Android-universal-<sürüm>.apk` (daha küçük indirme için `arm64-v8a`) |
+| Android TV / Google TV | `BOATFLIX-Android-universal-<sürüm>.apk` (32 bit kutular için `armeabi-v7a`) |
+| Linux x86_64 | Son Linux paketleri [1.33](https://github.com/wGodfather/BOATFLIX/releases/tag/1.33) sürümündedir (AppImage, DEB, RPM, Flatpak) |
 
-1.39 yayını Windows, Android telefon/tablet, Android TV ve Google TV içindir. Linux indirmeleri önceki 1.33 sürümündedir. Android paket kimliği ve imzası korunur.
-Daha küçük indirmeler için sürüm sayfasında `arm64-v8a`, `armeabi-v7a`, `x86` ve `x86_64` APK'ları da bulunur.
-32 bit ARM TV kutuları için `armeabi-v7a`, 64 bit Android cihazlar için `arm64-v8a` seçilebilir;
-mimariden emin değilseniz evrensel APK'yı kullanın. Android 7.0 veya üstü gerekir.
-Linux paketleri x86_64 içindir; ARM Linux bu sürümde yoktur.
+Android 7.0 veya üstü gerekir; mimariden emin değilseniz evrensel APK'yı kullanın. Linux paketleri x86_64 içindir; ARM Linux yoktur. Android paket kimliği ve imzası sürümler arasında korunur.
+Uygulamayı güncelledikten sonra BOAT eklenti deposunu yenileyin.
 
 [Sürümler ve güncellemeler](https://github.com/wGodfather/BOATFLIX/releases)
 

@@ -2,7 +2,7 @@
 
 Ana depo: https://github.com/wGodfather/BOATFLIX. Ana dal: `main`.
 Sürüm `composeApp/Configuration/DesktopVersion.properties` içinde tanımlanır.
-Güncel sürüm `1.36`, derleme kodu `136` olur. Sonraki sürümlerde sürüm ve kod birlikte artırılır.
+Sürüm adı `N.NN` biçimindedir ve derleme kodu `major*100+minor` olur (örnek: `1.40` → `140`); CI bu kuralı denetler. Sonraki sürümlerde ikisi birlikte artırılır.
 
 ## Bağımsız kimlik
 
