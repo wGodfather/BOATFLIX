@@ -60,12 +60,15 @@ internal fun ProviderFilterRow(
     },
 ) {
     val addonGroups = groups.filter { it.streams.isNotEmpty() || it.isLoading }
-    LaunchedEffect(addonGroups, selectedFilter) {
-        if (selectedFilter != null && addonGroups.none { it.addonId == selectedFilter }) {
+    // A filter only makes sense between two or more providers; with a single provider the
+    // "All" / provider chips would both show the same list, so only the refresh action remains.
+    val showProviderChips = addonGroups.size > 1
+    LaunchedEffect(addonGroups, selectedFilter, showProviderChips) {
+        if (selectedFilter != null && (!showProviderChips || addonGroups.none { it.addonId == selectedFilter })) {
             onFilterSelected(null)
         }
     }
-    if (addonGroups.isEmpty() && onRefresh == null) return
+    if (!showProviderChips && onRefresh == null) return
 
     val scrollState = rememberScrollState()
     Row(
@@ -84,9 +87,11 @@ internal fun ProviderFilterRow(
                 onClick = onRefresh,
             )
         }
-        filterChip(null, selectedFilter == null) { onFilterSelected(null) }
-        addonGroups.forEach { group ->
-            filterChip(group, selectedFilter == group.addonId) { onFilterSelected(group.addonId) }
+        if (showProviderChips) {
+            filterChip(null, selectedFilter == null) { onFilterSelected(null) }
+            addonGroups.forEach { group ->
+                filterChip(group, selectedFilter == group.addonId) { onFilterSelected(group.addonId) }
+            }
         }
     }
 }
