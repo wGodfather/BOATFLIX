@@ -36,16 +36,12 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
-import com.nuvio.app.features.downloads.DownloadStatus
 import com.nuvio.app.features.downloads.DownloadItem
-import com.nuvio.app.features.downloads.DownloadProgressRing
-import com.nuvio.app.features.downloads.DownloadSourceControls
+import com.nuvio.app.features.downloads.DownloadSourcePanel
+import com.nuvio.app.features.downloads.DownloadSourceSlotWidth
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.downloads.downloadSourceKey
 import com.nuvio.app.features.downloads.matchesSource
-import com.nuvio.app.features.downloads.rememberDownloadNow
-import com.nuvio.app.features.downloads.downloadSpeedLabel
-import com.nuvio.app.features.downloads.downloadEtaLabel
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.runtime.Composable
@@ -263,26 +259,14 @@ internal fun StreamCard(
             }
             Spacer(Modifier.width(8.dp))
             if (preparing || selected != null) {
-                // This hit target consumes taps so progress cannot accidentally start playback.
-                Column(Modifier.width(132.dp).clickable { }, horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp)) {
-                    DownloadProgressRing(selected, preparing, size = 51.2.dp)
-                    if (preparing) Text(stringResource(Res.string.downloads_preparing), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                    else if (selected != null) {
-                        val now = rememberDownloadNow(selected)
-                        Text(downloadSpeedLabel(selected, now), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        if (selected.status == DownloadStatus.Downloading) Text(downloadEtaLabel(selected, now),
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
-                    DownloadSourceControls(selected, preparing, action.onPause, action.onResume,
-                        action.onRemove, action.onCancelPreparation)
-                }
+                DownloadSourcePanel(selected, preparing, action.onPause, action.onResume,
+                    action.onRemove, action.onCancelPreparation)
             } else {
                 // Keep this action in the source card's scene. A separate tooltip
                 // scene can be disposed while the click replaces it with progress.
-                Box(Modifier.size(48.dp).clickable { /* Consume taps on a disabled download button, too. */ }) {
+                // The slot shares the progress panel's width so the card does not reflow when a download starts.
+                Box(Modifier.width(DownloadSourceSlotWidth).height(48.dp)
+                    .clickable { /* Consume taps on a disabled download button, too. */ }, contentAlignment = Alignment.Center) {
                     IconButton(
                         onClick = { action.onDownload(stream) },
                         enabled = supported && action.preparingSourceKey == null && action.existingDownload == null,

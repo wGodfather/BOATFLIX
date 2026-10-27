@@ -75,8 +75,14 @@ class DownloadSourceControlsTest {
                 }
             }
         } }
-        compose.onNodeWithTag("download-progress-ring", useUnmergedTree = true).assertWidthIsEqualTo(51.2.dp)
+        compose.onNodeWithTag("download-progress-ring", useUnmergedTree = true).assertWidthIsEqualTo(44.dp)
         compose.onNodeWithText("50%", useUnmergedTree = true).assertExists()
+        // The pill keeps the whole readout on single lines: a compact speed and a duration-only ETA.
+        compose.onNodeWithTag("download-source-panel", useUnmergedTree = true).assertWidthIsEqualTo(DownloadSourceSlotWidth)
+        compose.onNodeWithTag("download-source-speed", useUnmergedTree = true).assertTextContains("1.0", substring = true)
+        compose.onNodeWithTag("download-source-eta", useUnmergedTree = true).assertTextContains("50", substring = true)
+        compose.onNodeWithTag("download-source-pause", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("download-source-cancel", useUnmergedTree = true).assertExists()
         val image = compose.onNodeWithTag("source-preview").captureToImage()
         File("build/local-review-1.40").mkdirs()
         org.jetbrains.skia.Image.makeFromBitmap(image.asSkiaBitmap()).use { bitmap ->

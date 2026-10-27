@@ -10,6 +10,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -26,8 +27,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -44,6 +48,16 @@ import kotlin.math.roundToInt
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
+/**
+ * True when the platform asks for reduced motion (the composition
+ * [MotionDurationScale] is zero). Progress then snaps instead of animating.
+ */
+@Composable
+internal fun rememberDownloadReduceMotion(): Boolean {
+    val scope = rememberCoroutineScope()
+    return (scope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) == 0f
+}
+
 @Composable
 internal fun DownloadProgressRing(item: DownloadItem? = null, preparing: Boolean = false, size: Dp = 64.dp) {
     val status = item?.status
@@ -51,19 +65,21 @@ internal fun DownloadProgressRing(item: DownloadItem? = null, preparing: Boolean
     val known = item?.totalBytes?.let { it > 0 } == true
     val color = if (status == DownloadStatus.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val foreground = MaterialTheme.colorScheme.onSurface
-    val animatedProgress = animateFloatAsState(
-        if (status == DownloadStatus.Completed) 1f else item?.progressFraction ?: 0f,
-        animationSpec = tween(240, easing = FastOutSlowInEasing), label = "download_progress")
-    val track = foreground.copy(alpha = .14f)
+    val reduceMotion = rememberDownloadReduceMotion()
+    val target = if (status == DownloadStatus.Completed) 1f else item?.progressFraction ?: 0f
+    val animatedProgress: State<Float> = if (reduceMotion) rememberUpdatedState(target) else animateFloatAsState(
+        target, animationSpec = tween(240, easing = FastOutSlowInEasing), label = "download_progress")
+    val track = foreground.copy(alpha = .12f)
     val ringScale = size.value / 64f
-    val pulse = if (status == DownloadStatus.Downloading && known)
+    val pulse = if (!reduceMotion && status == DownloadStatus.Downloading && known)
         rememberInfiniteTransition(label = "download_activity").animateFloat(.45f, 1f,
             infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "download_glow") else null
     Box(Modifier.size(size).testTag("download-progress-ring")
         .semantics { contentDescription = caption }
         .background(foreground.copy(alpha = .025f), CircleShape)
         .drawWithCache {
-            val strokeWidth = 3.dp.toPx() * ringScale
+            // Compact rings keep a full 3dp stroke so the track stays visible on dark surfaces.
+            val strokeWidth = 3.dp.toPx() * ringScale.coerceAtLeast(1f)
             val offset = Offset(strokeWidth / 2, strokeWidth / 2)
             val arcSize = Size(this.size.width - strokeWidth, this.size.height - strokeWidth)
             val stroke = Stroke(strokeWidth, cap = StrokeCap.Round)
@@ -89,7 +105,7 @@ internal fun DownloadProgressRing(item: DownloadItem? = null, preparing: Boolean
             status == DownloadStatus.Paused && !known -> Icon(Icons.Rounded.Pause, null, tint = foreground)
             known -> Text("${(item!!.progressFraction * 100).roundToInt()}%", color = foreground,
                 style = if (ringScale < .9f) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold)
+                fontWeight = if (ringScale < .9f) FontWeight.Bold else FontWeight.SemiBold)
         }
     }
 }
@@ -122,11 +138,26 @@ internal fun downloadSpeedLabel(item: DownloadItem, now: Long): String {
     else "—"
 }
 
+/** Narrow-column speed (`143 KB/s` rather than `143.2 KB/s`); the state label when not downloading. */
+@Composable
+internal fun downloadSpeedCompactLabel(item: DownloadItem, now: Long): String {
+    if (item.status != DownloadStatus.Downloading) return downloadStateLabel(item.status)
+    val rate = item.currentSpeed(now) ?: return "—"
+    return stringResource(Res.string.downloads_speed_value, formatDownloadBytes(rate, compact = true))
+}
+
 @Composable
 internal fun downloadEtaLabel(item: DownloadItem, now: Long): String {
     val seconds = item.etaSeconds(item.currentSpeed(now)) ?: return "—"
     return if (seconds == 0L) stringResource(Res.string.downloads_finishing)
     else stringResource(Res.string.downloads_eta_value, downloadDuration(seconds))
+}
+
+/** Duration only (`12 h 41 min`) without the "About … remaining" prose; null when there is no estimate. */
+@Composable
+internal fun downloadEtaCompactLabel(item: DownloadItem, now: Long): String? {
+    val seconds = item.etaSeconds(item.currentSpeed(now)) ?: return null
+    return if (seconds == 0L) stringResource(Res.string.downloads_finishing) else downloadDuration(seconds)
 }
 
 @Composable
@@ -136,7 +167,7 @@ internal fun downloadDuration(seconds: Long): String = when {
     else -> stringResource(Res.string.downloads_duration_seconds, seconds)
 }
 
-internal fun formatDownloadBytes(bytes: Long): String {
+internal fun formatDownloadBytes(bytes: Long, compact: Boolean = false): String {
     val value = bytes.coerceAtLeast(0).toDouble()
     val (number, unit) = when {
         value >= 1073741824 -> value / 1073741824 to "GB"
@@ -144,5 +175,11 @@ internal fun formatDownloadBytes(bytes: Long): String {
         value >= 1024 -> value / 1024 to "KB"
         else -> value to "B"
     }
-    return "${if (unit == "B") bytes.coerceAtLeast(0).toString() else (round(number * 10) / 10).toString()} ${localizedByteUnit(unit)}"
+    val text = when {
+        unit == "B" -> bytes.coerceAtLeast(0).toString()
+        // Compact readouts drop the decimal once it stops carrying information (143 KB, 1.4 MB).
+        compact && number >= 10 -> number.roundToInt().toString()
+        else -> (round(number * 10) / 10).toString()
+    }
+    return "$text ${localizedByteUnit(unit)}"
 }
