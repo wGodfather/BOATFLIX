@@ -1,6 +1,7 @@
 package com.nuvio.app.features.p2p
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.diagnostics.DesktopDiagnosticsLog
 import com.nuvio.app.core.i18n.localizedP2pMetadataUnavailable
 import com.nuvio.app.core.i18n.localizedP2pUnknownTorrentError
 import com.nuvio.app.core.storage.DesktopStorage
@@ -407,6 +408,7 @@ actual object P2pStreamingEngine {
                 try {
                     proc.inputStream.bufferedReader().forEachLine { line ->
                         log.d { "[server] $line" }
+                        DesktopDiagnosticsLog.append("torrserver.log", line)
                     }
                 } catch (_: Exception) {
                 }

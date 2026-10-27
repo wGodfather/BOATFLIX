@@ -249,8 +249,11 @@ private fun NativePlayerSurface(
     }
 
     LaunchedEffect(controller) {
+        val diagnostics = PlaybackDiagnostics()
         while (true) {
-            onSnapshot(controller.snapshot())
+            val snapshot = controller.snapshot()
+            diagnostics.record(snapshot)
+            onSnapshot(snapshot)
             delay(500L)
         }
     }
