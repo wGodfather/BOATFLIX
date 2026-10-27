@@ -32,8 +32,7 @@ macOS ve iOS kurulum paketleri bu sürüme dahil değildir.
 
 ## Kaynak proje ve lisans
 
-BOATFLIX, [NuvioMedia/NuvioDesktop](https://github.com/NuvioMedia/NuvioDesktop)
-ve [wGodfather/NuvioDesktop](https://github.com/wGodfather/NuvioDesktop) kaynaklarından türetilmiştir.
+BOATFLIX, [NuvioMedia/NuvioDesktop](https://github.com/NuvioMedia/NuvioDesktop) kaynağından türetilmiştir.
 Başlangıç kaynak sürümü: `027683a` (BOATFLIX marka değişikliği), `f3e2502` (Türkiye fork tabanı).
 Özgün proje yazarlarının telif hakları ve atıfları korunur.
 Kaynak kod [GPL-3.0](LICENSE) ile sunulur. Özgün proje belgesi [UPSTREAM_README.md](UPSTREAM_README.md) içindedir.
