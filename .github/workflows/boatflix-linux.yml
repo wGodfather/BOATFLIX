@@ -92,6 +92,7 @@ jobs:
       - name: Upload reusable app bundle
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: boatflix-linux-app
           path: ${{ runner.temp }}/boatflix-linux-app.tar.gz
           if-no-files-found: error
@@ -137,6 +138,7 @@ jobs:
           dbus-run-session -- xvfb-run -a bash .github/scripts/smoke-linux-package.sh flatpak-qa flatpak run --env=JAVA_TOOL_OPTIONS=-Dskiko.renderApi=SOFTWARE com.wgodfather.boatflix.desktop
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: BOATFLIX-Flatpak-${{ env.RELEASE_VERSION }}
           path: dist/*
           if-no-files-found: error

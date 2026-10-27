@@ -86,6 +86,7 @@ jobs:
           gh release edit "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=true --latest=false
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: BOATFLIX-Release-Manifest-${{ env.RELEASE_VERSION }}
           path: |
             release-dist/QA_REPORT.md

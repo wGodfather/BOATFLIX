@@ -95,6 +95,7 @@ jobs:
           (Get-FileHash $msi -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content "$msi.sha256" -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: BOATFLIX-Windows-${{ env.RELEASE_VERSION }}
           overwrite: true
           path: composeApp/build/compose/release-msis/*
