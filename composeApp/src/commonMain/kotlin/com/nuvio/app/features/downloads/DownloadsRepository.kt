@@ -4,8 +4,6 @@ import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.player.addonSubtitleRequests
 import com.nuvio.app.features.streams.StreamItem
-import kotlinx.atomicfu.locks.SynchronizedObject
-import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,9 +29,8 @@ object DownloadsRepository {
     private val _uiState = MutableStateFlow(DownloadsUiState())
     val uiState: StateFlow<DownloadsUiState> = _uiState.asStateFlow()
 
-    // Touched from the UI thread and from downloader callbacks on IO threads; always go through handlesLock.
-    private val handlesLock = SynchronizedObject()
-    private val activeHandles = mutableMapOf<String, DownloadsTaskHandle>()
+    // Touched from the UI thread and from downloader callbacks on IO threads; the registry locks internally.
+    private val attempts = DownloadAttemptRegistry()
     private var hasLoaded = false
     private var nextDownloadOrdinal = 0L
 
@@ -47,10 +44,7 @@ object DownloadsRepository {
     }
 
     fun clearLocalState() {
-        val handles = synchronized(handlesLock) {
-            activeHandles.values.toList().also { activeHandles.clear() }
-        }
-        handles.forEach(DownloadsTaskHandle::cancel)
+        attempts.detachAll().forEach(DownloadsTaskHandle::cancel)
         hasLoaded = false
         _uiState.value = DownloadsUiState()
         notifyLiveStatusPlatform()
@@ -250,7 +244,7 @@ object DownloadsRepository {
 
         detachHandle(downloadId)?.cancel()
         mutateItem(downloadId) { current ->
-            current.copy(
+            current.withoutSpeedSample().copy(
                 status = DownloadStatus.Paused,
                 updatedAtEpochMs = DownloadsClock.nowEpochMs(),
                 errorMessage = null,
@@ -271,7 +265,7 @@ object DownloadsRepository {
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
         if (item.status != DownloadStatus.Paused && item.status != DownloadStatus.Failed) return
 
-        val reset = item.copy(
+        val reset = item.withoutSpeedSample().copy(
             status = DownloadStatus.Downloading,
             errorMessage = null,
             localFileUri = null,
@@ -335,34 +329,32 @@ object DownloadsRepository {
         if (shouldPersistNormalized) {
             persist()
         }
-        val alreadyActive = synchronized(handlesLock) { activeHandles.keys.toSet() }
+        val alreadyActive = attempts.currentIds()
         normalized.filter { it.status == DownloadStatus.Downloading && it.id !in alreadyActive }
             .forEach(::startDownload)
     }
 
-    private fun detachHandle(downloadId: String): DownloadsTaskHandle? =
-        synchronized(handlesLock) { activeHandles.remove(downloadId) }
+    private fun detachHandle(downloadId: String): DownloadsTaskHandle? = attempts.detach(downloadId)
+
+    /** Starts the attempt that waited for a cancelled one to unwind, unless the item changed meanwhile. */
+    private fun startQueuedDownload(queued: DownloadItem) {
+        val current = _uiState.value.items.firstOrNull { it.id == queued.id } ?: return
+        if (current.status == DownloadStatus.Downloading) startDownload(current)
+    }
 
     private fun startDownload(item: DownloadItem, attempt: Int = 1) {
+        // Downloader callbacks run on IO threads, possibly before start() returns and possibly long
+        // after the attempt was cancelled: a torrent read blocks until the next piece arrives, and
+        // pausing cannot interrupt the finally block that drops the torrent. Every callback is fenced
+        // by the attempt token, and a resume that arrives while the paused attempt is still unwinding
+        // is queued behind it instead of appending to the same partial file from two threads.
+        val token = attempts.reserve(item) ?: return
         val rate = DownloadRateEstimator()
-        // Downloader callbacks may run on IO threads, possibly before start() returns. Track this
-        // attempt's own handle so a synchronous failure never leaves a stale handle registered and a
-        // late callback never evicts a newer handle registered for the same download id.
-        var ownHandle: DownloadsTaskHandle? = null
-        var finished = false
-        fun releaseOwnHandle() {
-            synchronized(handlesLock) {
-                finished = true
-                val handle = ownHandle
-                if (handle != null && activeHandles[item.id] === handle) {
-                    activeHandles.remove(item.id)
-                }
-            }
-        }
         val request = DownloadPlatformRequest(
             item = item,
             refreshHlsSource = if (item.isHlsDownload) ({ refreshHlsRequest(item) }) else null,
-            onTorrentFileSelected = { selected ->
+            onTorrentFileSelected = fileSelected@{ selected ->
+                if (!attempts.isCurrent(token)) return@fileSelected
                 mutateItem(item.id) { current ->
                     if (current.status != DownloadStatus.Downloading) current else current.copy(
                         selectedTorrentFilename = selected.filename,
@@ -376,7 +368,8 @@ object DownloadsRepository {
 
         val handle = DownloadsPlatformDownloader.start(
             request = request,
-            onProgress = { downloadedBytes, totalBytes ->
+            onProgress = progress@{ downloadedBytes, totalBytes ->
+                if (!attempts.isCurrent(token)) return@progress
                 val now = DownloadsClock.nowEpochMs()
                 val speed = rate.sample(downloadedBytes, now)
                 mutateItem(item.id) { current ->
@@ -395,10 +388,14 @@ object DownloadsRepository {
                 }
             },
             onSuccess = { localFileUri, totalBytes ->
-                releaseOwnHandle()
+                val completion = attempts.finish(token)
+                // The file is complete even when the pause arrived during the last bytes: no other
+                // attempt can be running (a queued one only starts below, and sees Completed).
                 mutateItem(item.id) { current ->
-                    if (current.status != DownloadStatus.Downloading) return@mutateItem current
-                    current.copy(
+                    if (current.status != DownloadStatus.Downloading && current.status != DownloadStatus.Paused) {
+                        return@mutateItem current
+                    }
+                    current.withoutSpeedSample().copy(
                         status = DownloadStatus.Completed,
                         localFileUri = localFileUri,
                         downloadedBytes = if (totalBytes != null && totalBytes > 0L) {
@@ -416,9 +413,16 @@ object DownloadsRepository {
                         DownloadSubtitles.prepare(item, localFileUri)
                     }
                 }
+                completion.next?.let(::startQueuedDownload)
             },
-            onFailure = onFailure@ { message ->
-                releaseOwnHandle()
+            onFailure = onFailure@{ message ->
+                val completion = attempts.finish(token)
+                if (!completion.wasCurrent) {
+                    // A paused or replaced attempt failing while it unwinds is not this item's failure,
+                    // and must not spawn a retry next to the attempt the user resumed.
+                    completion.next?.let(::startQueuedDownload)
+                    return@onFailure
+                }
                 val current = _uiState.value.items.firstOrNull { it.id == item.id }
                 if (current?.status == DownloadStatus.Downloading && attempt < MaxDownloadAttempts) {
                     startDownload(current, attempt + 1)
@@ -428,27 +432,30 @@ object DownloadsRepository {
                     if (current.status != DownloadStatus.Downloading) {
                         current
                     } else {
-                        current.copy(
+                        current.withoutSpeedSample().copy(
                             status = DownloadStatus.Failed,
                             errorMessage = message.ifBlank { runBlocking { getString(Res.string.download_failed) } },
                             updatedAtEpochMs = DownloadsClock.nowEpochMs(),
                         )
                     }
                 }
+                completion.next?.let(::startQueuedDownload)
             },
             onPaused = {
-                releaseOwnHandle()
-                mutateItem(item.id) { current ->
-                    if (current.status != DownloadStatus.Downloading) return@mutateItem current
-                    current.copy(status = DownloadStatus.Paused, errorMessage = null)
+                val completion = attempts.finish(token)
+                if (completion.wasCurrent) {
+                    mutateItem(item.id) { current ->
+                        if (current.status != DownloadStatus.Downloading) return@mutateItem current
+                        current.withoutSpeedSample().copy(status = DownloadStatus.Paused, errorMessage = null)
+                    }
                 }
+                // An attempt the user paused reports here after it unwound; the item is Paused already,
+                // or Downloading again because a resume is waiting for exactly this moment.
+                completion.next?.let(::startQueuedDownload)
             },
         )
 
-        synchronized(handlesLock) {
-            ownHandle = handle
-            if (!finished) activeHandles[item.id] = handle
-        }
+        if (attempts.register(token, handle)) handle.cancel()
     }
 
     private suspend fun refreshHlsRequest(item: DownloadItem): DownloadPlatformRequest? {

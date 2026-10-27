@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import java.awt.Desktop
@@ -91,6 +92,11 @@ internal actual object DownloadsPlatformDownloader {
                 onPaused()
                 throw error
             } catch (error: Throwable) {
+                if (!isActive) {
+                    // The pause interrupted a blocking read; the IOException it raised is not a failure.
+                    onPaused()
+                    throw CancellationException("Download paused").apply { initCause(error) }
+                }
                 onFailure(error.message ?: "Download failed")
             }
         }
@@ -233,14 +239,14 @@ internal actual object DownloadsPlatformDownloader {
     ) {
         var resumeFromBytes = tempFile.takeIf { it.exists() }?.length()?.coerceAtLeast(0L) ?: 0L
         var attemptedRangeRequest = resumeFromBytes > 0L
-        var response = sendDownloadRequestDirect(url, headers, if (attemptedRangeRequest) resumeFromBytes else null)
+        var response = sendDownloadRequest(url, headers, if (attemptedRangeRequest) resumeFromBytes else null)
 
         if (attemptedRangeRequest && response.statusCode() == 416) {
             response.body().close()
             tempFile.delete()
             resumeFromBytes = 0L
             attemptedRangeRequest = false
-            response = sendDownloadRequestDirect(url, headers, null)
+            response = sendDownloadRequest(url, headers, null)
         }
 
         if (response.statusCode() !in 200..299) {
@@ -270,7 +276,15 @@ internal actual object DownloadsPlatformDownloader {
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
                     ensureActive()
-                    val read = input.read(buffer)
+                    // A torrent stream delivers whole pieces, so this read can block for minutes.
+                    // Pausing interrupts it instead of waiting for the next piece; the closed-stream
+                    // IOException that follows is the cancellation, not a failure.
+                    val read = try {
+                        runInterruptible { input.read(buffer) }
+                    } catch (error: IOException) {
+                        ensureActive()
+                        throw error
+                    }
                     if (read <= 0) break
                     output.write(buffer, 0, read)
                     downloadedBytes += read.toLong()
@@ -428,6 +442,15 @@ internal actual object DownloadsPlatformDownloader {
 
         val finalSize = destination.length()
         onSuccess(destination.toURI().toString(), finalSize)
+    }
+
+    /** TorrServer answers only once the first piece is in; a pause must not wait for that (or 120 s). */
+    private suspend fun sendDownloadRequest(
+        url: String,
+        headers: Map<String, String>,
+        rangeStart: Long?,
+    ): HttpResponse<java.io.InputStream> = runInterruptible(Dispatchers.IO) {
+        sendDownloadRequestDirect(url, headers, rangeStart)
     }
 
     private fun sendDownloadRequestDirect(
