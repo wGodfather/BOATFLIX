@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import co.touchlab.kermit.Logger
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import com.nuvio.app.core.storage.DesktopStorage
@@ -30,6 +31,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +50,10 @@ import org.jetbrains.skia.Rect
 import org.jetbrains.skia.SamplingMode
 
 private const val MAX_FRAME_DIMENSION = 512
+
+// Consecutive frame decode failures after which the animation loop gives up instead of spinning every frame.
+private const val MAX_CONSECUTIVE_FRAME_FAILURES = 3
+private val animatedImageLog = Logger.withTag("CollectionCardRemoteImage")
 
 // How many decoded gif bytes we're willing to keep on disk between app runs.
 private const val MAX_DISK_CACHE_FILES = 200
@@ -292,6 +298,7 @@ internal actual fun CollectionCardRemoteImage(
 
             if (singleBitmap != null) {
                 LaunchedEffect(imageUrl, currentHolder, singleBitmap, fullBitmap) {
+                    var consecutiveFailures = 0
                     while (true) {
                         try {
                             if (currentHolder.needsScale && fullBitmap != null) {
@@ -313,7 +320,18 @@ internal actual fun CollectionCardRemoteImage(
                                 currentHolder.codec.readPixels(singleBitmap, frameIndex)
                             }
                             composeBitmap = singleBitmap.asComposeImageBitmap()
-                        } catch (_: Exception) {}
+                            consecutiveFailures = 0
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            consecutiveFailures += 1
+                            if (consecutiveFailures >= MAX_CONSECUTIVE_FRAME_FAILURES) {
+                                animatedImageLog.w(error) {
+                                    "Stopping animation after $consecutiveFailures consecutive frame decode failures for $imageUrl"
+                                }
+                                break
+                            }
+                        }
 
                         val delayMs = currentHolder.frameDelaysMs.getOrElse(frameIndex) { 100L }
                         delay(delayMs)

@@ -158,6 +158,7 @@ import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.isDesktop
 import com.kmpalette.rememberDominantColorState
 import com.kmpalette.extensions.painter.rememberPainterDominantColorState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
@@ -165,6 +166,7 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 private val watchedMarkerDiagnosticLog = Logger.withTag("WatchedMarkerDiag")
+private val commentsLog = Logger.withTag("MetaDetailsComments")
 private const val DetailScrolledBackgroundDefaultMaxAlpha = 0.86f
 private const val DetailScrolledBackgroundCinematicMaxAlpha = 0.36f
 private const val DetailScrolledBackgroundFadeHeroFraction = 0.75f
@@ -1279,7 +1281,11 @@ fun MetaDetailsScreen(
                                                 comments = comments + newComments
                                                 commentsCurrentPage = result.currentPage
                                                 commentsPageCount = result.pageCount
-                                            } catch (_: Exception) { }
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (error: Exception) {
+                                                commentsLog.w(error) { "Failed to load more Trakt comments" }
+                                            }
                                             isCommentsLoadingMore = false
                                         }
                                     },
@@ -1405,7 +1411,11 @@ fun MetaDetailsScreen(
                                                 comments = comments + newComments
                                                 commentsCurrentPage = result.currentPage
                                                 commentsPageCount = result.pageCount
-                                            } catch (_: Exception) { }
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (error: Exception) {
+                                                commentsLog.w(error) { "Failed to load more Trakt comments" }
+                                            }
                                             isCommentsLoadingMore = false
                                         }
                                     },
@@ -1760,7 +1770,11 @@ fun MetaDetailsScreen(
                                                 comments = comments + newComments
                                                 commentsCurrentPage = result.currentPage
                                                 commentsPageCount = result.pageCount
-                                            } catch (_: Exception) { }
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (error: Exception) {
+                                                commentsLog.w(error) { "Failed to load more Trakt comments" }
+                                            }
                                             isCommentsLoadingMore = false
                                         }
                                     }

@@ -4,6 +4,8 @@ import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.player.addonSubtitleRequests
 import com.nuvio.app.features.streams.StreamItem
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,6 +31,8 @@ object DownloadsRepository {
     private val _uiState = MutableStateFlow(DownloadsUiState())
     val uiState: StateFlow<DownloadsUiState> = _uiState.asStateFlow()
 
+    // Touched from the UI thread and from downloader callbacks on IO threads; always go through handlesLock.
+    private val handlesLock = SynchronizedObject()
     private val activeHandles = mutableMapOf<String, DownloadsTaskHandle>()
     private var hasLoaded = false
     private var nextDownloadOrdinal = 0L
@@ -43,8 +47,10 @@ object DownloadsRepository {
     }
 
     fun clearLocalState() {
-        activeHandles.values.forEach(DownloadsTaskHandle::cancel)
-        activeHandles.clear()
+        val handles = synchronized(handlesLock) {
+            activeHandles.values.toList().also { activeHandles.clear() }
+        }
+        handles.forEach(DownloadsTaskHandle::cancel)
         hasLoaded = false
         _uiState.value = DownloadsUiState()
         notifyLiveStatusPlatform()
@@ -166,7 +172,7 @@ object DownloadsRepository {
         val existing = currentItems.firstOrNull { it.logicalContentKey == logicalKey }
         if (existing != null) {
             replacedExisting = true
-            activeHandles.remove(existing.id)?.cancel()
+            detachHandle(existing.id)?.cancel()
             DownloadsPlatformDownloader.removeFile(playableLocalFileUri(existing) ?: existing.localFileUri)
             DownloadsPlatformDownloader.removePartialFile(existing.fileName)
             currentItems.removeAll { it.id == existing.id }
@@ -242,7 +248,7 @@ object DownloadsRepository {
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
         if (item.status != DownloadStatus.Downloading) return
 
-        activeHandles.remove(downloadId)?.cancel()
+        detachHandle(downloadId)?.cancel()
         mutateItem(downloadId) { current ->
             current.copy(
                 status = DownloadStatus.Paused,
@@ -284,7 +290,7 @@ object DownloadsRepository {
     internal fun reattachBackgroundDownload(downloadId: String) {
         if (!hasLoaded) return
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
-        activeHandles.remove(downloadId)?.cancel()
+        detachHandle(downloadId)?.cancel()
         val restored = DownloadsPlatformDownloader.restoreItem(item)
         replaceItem(restored)
         persist()
@@ -295,7 +301,7 @@ object DownloadsRepository {
         ensureLoaded()
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
 
-        activeHandles.remove(downloadId)?.cancel()
+        detachHandle(downloadId)?.cancel()
         DownloadsPlatformDownloader.removeFile(playableLocalFileUri(item) ?: item.localFileUri)
         DownloadsPlatformDownloader.removePartialFile(item.fileName)
 
@@ -329,12 +335,30 @@ object DownloadsRepository {
         if (shouldPersistNormalized) {
             persist()
         }
-        normalized.filter { it.status == DownloadStatus.Downloading && it.id !in activeHandles }
+        val alreadyActive = synchronized(handlesLock) { activeHandles.keys.toSet() }
+        normalized.filter { it.status == DownloadStatus.Downloading && it.id !in alreadyActive }
             .forEach(::startDownload)
     }
 
+    private fun detachHandle(downloadId: String): DownloadsTaskHandle? =
+        synchronized(handlesLock) { activeHandles.remove(downloadId) }
+
     private fun startDownload(item: DownloadItem, attempt: Int = 1) {
         val rate = DownloadRateEstimator()
+        // Downloader callbacks may run on IO threads, possibly before start() returns. Track this
+        // attempt's own handle so a synchronous failure never leaves a stale handle registered and a
+        // late callback never evicts a newer handle registered for the same download id.
+        var ownHandle: DownloadsTaskHandle? = null
+        var finished = false
+        fun releaseOwnHandle() {
+            synchronized(handlesLock) {
+                finished = true
+                val handle = ownHandle
+                if (handle != null && activeHandles[item.id] === handle) {
+                    activeHandles.remove(item.id)
+                }
+            }
+        }
         val request = DownloadPlatformRequest(
             item = item,
             refreshHlsSource = if (item.isHlsDownload) ({ refreshHlsRequest(item) }) else null,
@@ -371,7 +395,7 @@ object DownloadsRepository {
                 }
             },
             onSuccess = { localFileUri, totalBytes ->
-                activeHandles.remove(item.id)
+                releaseOwnHandle()
                 mutateItem(item.id) { current ->
                     if (current.status != DownloadStatus.Downloading) return@mutateItem current
                     current.copy(
@@ -394,7 +418,7 @@ object DownloadsRepository {
                 }
             },
             onFailure = onFailure@ { message ->
-                activeHandles.remove(item.id)
+                releaseOwnHandle()
                 val current = _uiState.value.items.firstOrNull { it.id == item.id }
                 if (current?.status == DownloadStatus.Downloading && attempt < MaxDownloadAttempts) {
                     startDownload(current, attempt + 1)
@@ -413,7 +437,7 @@ object DownloadsRepository {
                 }
             },
             onPaused = {
-                activeHandles.remove(item.id)
+                releaseOwnHandle()
                 mutateItem(item.id) { current ->
                     if (current.status != DownloadStatus.Downloading) return@mutateItem current
                     current.copy(status = DownloadStatus.Paused, errorMessage = null)
@@ -421,7 +445,10 @@ object DownloadsRepository {
             },
         )
 
-        activeHandles[item.id] = handle
+        synchronized(handlesLock) {
+            ownHandle = handle
+            if (!finished) activeHandles[item.id] = handle
+        }
     }
 
     private suspend fun refreshHlsRequest(item: DownloadItem): DownloadPlatformRequest? {
