@@ -18,6 +18,9 @@ data class VerifiedStreamMedia(
     val sizeBytes: Long? = null,
     val durationSeconds: Double? = null,
     val contentTitle: String? = null,
+    /** Normalised ISO 639-2 language tags of the probed audio / subtitle streams, in stream order. */
+    val audioLanguages: List<String> = emptyList(),
+    val subtitleLanguages: List<String> = emptyList(),
 )
 
 internal expect object StreamSourceVerifier {

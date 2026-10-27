@@ -159,8 +159,11 @@ internal actual object StreamSourceVerifier {
                 ?: return rejected(stream, context, "Torrent video probe failed")
             if (!durationMatches(media, context)) return rejected(stream, context, "Torrent video duration did not match the requested content")
             val detailFiles = files.map { com.nuvio.app.features.p2p.TorrentSelectionFile(it.id - 1, it.path, it.length) }
+            val probedLanguages = media.audioLanguages.isNotEmpty() || media.subtitleLanguages.isNotEmpty()
             val selection = torrentSourceDetails(detailFiles,
-                detailFiles.single { it.index == file.id - 1 }, context.season, context.episode)
+                detailFiles.single { it.index == file.id - 1 }, context.season, context.episode).copy(
+                audioLanguages = media.audioLanguages, subtitleLanguages = media.subtitleLanguages,
+                languageSource = LanguageSource.Probed.takeIf { probedLanguages })
             return verifiedPresentation(stream.copy(fileIdx = file.id - 1, torrentSourceDetails = selection,
                 behaviorHints = stream.behaviorHints.copy(filename = file.path.substringAfterLast('/'), videoSize = file.length)), media.copy(sizeBytes = file.length))
         } finally {
@@ -201,7 +204,8 @@ internal actual object StreamSourceVerifier {
         val args = mutableListOf(probeExecutable, "-v", "quiet", "-rw_timeout", "15000000", "-analyzeduration", "3000000", "-probesize", "4000000")
         val lines = probeSafeHeaders(headers).entries.joinToString("") { "${it.key}: ${it.value}\r\n" }
         if (lines.isNotBlank()) args.addAll(listOf("-headers", lines))
-        args.addAll(listOf("-select_streams", "V", "-show_entries", "stream=width,height,codec_name:format=size,duration:format_tags=title", "-of", "json", "-i", url))
+        // All streams are listed so the audio and subtitle language tags come with the video dimensions.
+        args.addAll(listOf("-show_entries", "stream=index,codec_type,codec_name,width,height:stream_tags=language,title:format=size,duration:format_tags=title", "-of", "json", "-i", url))
         val process = ProcessBuilder(args).redirectError(ProcessBuilder.Redirect.DISCARD).start()
         val output = StringBuilder()
         val reader = Thread { runCatching { process.inputStream.bufferedReader().useLines { lines -> lines.forEach { if (output.length < 256_000) output.append(it) } } } }.apply { isDaemon = true; start() }
@@ -210,19 +214,39 @@ internal actual object StreamSourceVerifier {
             while (process.isAlive && System.currentTimeMillis() < deadline) { currentCoroutineContext().ensureActive(); delay(100) }
             if (process.isAlive || process.exitValue() != 0) return@withContext null
             reader.join(1000)
-            val root = Json.parseToJsonElement(output.toString()).jsonObject
-            val video = (root["streams"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.maxByOrNull { (it.text("width")?.toIntOrNull() ?: 0) } ?: return@withContext null
-            val width = video.text("width")?.toIntOrNull() ?: return@withContext null
-            val height = video.text("height")?.toIntOrNull() ?: return@withContext null
-            val codec = video.text("codec_name")?.takeIf { it.isNotBlank() } ?: return@withContext null
-            if (width <= 0 || height <= 0) return@withContext null
-            val format = root["format"] as? JsonObject
-            VerifiedStreamMedia(width, height, codec, format?.text("size")?.toLongOrNull()?.takeIf { it > 0 }, format?.text("duration")?.toDoubleOrNull(), (format?.get("tags") as? JsonObject)?.text("title"))
+            parseProbeOutput(output.toString())
         } finally {
             if (process.isAlive) process.destroyForcibly()
             process.inputStream.close()
         }
     }
+}
+
+/**
+ * Reads ffprobe's JSON: the largest video stream gives the dimensions and codec, every audio and
+ * subtitle stream contributes its language tag (normalised, deduplicated, in stream order).
+ * `und` is kept only when no stream of that kind names a language.
+ */
+internal fun parseProbeOutput(json: String): VerifiedStreamMedia? {
+    val root = runCatching { Json.parseToJsonElement(json).jsonObject }.getOrNull() ?: return null
+    val streams = (root["streams"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+    // Older probe output carried only video streams without codec_type; accept either shape.
+    val video = streams.filter { it.text("codec_type")?.let { type -> type == "video" } ?: true }
+        .maxByOrNull { it.text("width")?.toIntOrNull() ?: 0 } ?: return null
+    val width = video.text("width")?.toIntOrNull() ?: return null
+    val height = video.text("height")?.toIntOrNull() ?: return null
+    val codec = video.text("codec_name")?.takeIf { it.isNotBlank() } ?: return null
+    if (width <= 0 || height <= 0) return null
+    fun languagesOf(type: String): List<String> {
+        val tags = streams.filter { it.text("codec_type") == type }
+            .map { normalizeLanguageCode((it["tags"] as? JsonObject)?.text("language").orEmpty()) }
+        val named = tags.filter { it != "und" }.distinct()
+        return if (named.isNotEmpty()) named else tags.distinct()
+    }
+    val format = root["format"] as? JsonObject
+    return VerifiedStreamMedia(width, height, codec, format?.text("size")?.toLongOrNull()?.takeIf { it > 0 },
+        format?.text("duration")?.toDoubleOrNull(), (format?.get("tags") as? JsonObject)?.text("title"),
+        audioLanguages = languagesOf("audio"), subtitleLanguages = languagesOf("subtitle"))
 }
 
 /** Request headers that carry credentials and must never be handed to ffprobe as a process argument. */

@@ -32,8 +32,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.downloadSourceKey
@@ -46,12 +50,62 @@ import org.jetbrains.compose.resources.stringResource
 
 private val sourceDetailsSaver = listSaver<TorrentSourceDetails?, Any>(
     save = { value -> value?.let { listOf(it.filename, it.fileIndex, it.fileBytes ?: -1L,
-        it.packBytes ?: -1L, it.videoFileCount ?: -1, it.season ?: -1, it.episode ?: -1) }.orEmpty() },
+        it.packBytes ?: -1L, it.videoFileCount ?: -1, it.season ?: -1, it.episode ?: -1,
+        it.audioLanguages.joinToString(","), it.subtitleLanguages.joinToString(","), it.languageSource?.ordinal ?: -1) }.orEmpty() },
     restore = { values -> if (values.isEmpty()) null else TorrentSourceDetails(values[0] as String,
         (values[1] as Number).toInt(), (values[2] as Number).toLong().takeIf { it > 0 },
         (values[3] as Number).toLong().takeIf { it > 0 }, (values[4] as Number).toInt().takeIf { it >= 0 },
-        (values[5] as Number).toInt().takeIf { it >= 0 }, (values[6] as Number).toInt().takeIf { it >= 0 }) },
+        (values[5] as Number).toInt().takeIf { it >= 0 }, (values[6] as Number).toInt().takeIf { it >= 0 },
+        (values.getOrNull(7) as? String).orEmpty().split(',').filter { it.isNotBlank() },
+        (values.getOrNull(8) as? String).orEmpty().split(',').filter { it.isNotBlank() },
+        (values.getOrNull(9) as? Number)?.toInt()?.let { LanguageSource.values().getOrNull(it) }) },
 )
+
+/** Turkish-first display names for the common codes; anything else shows its code in capitals. */
+@Composable
+internal fun languageDisplayName(code: String): String = when (normalizeLanguageCode(code)) {
+    "tur" -> stringResource(Res.string.streams_language_name_tur)
+    "eng" -> stringResource(Res.string.streams_language_name_eng)
+    "fra" -> stringResource(Res.string.streams_language_name_fra)
+    "deu" -> stringResource(Res.string.streams_language_name_deu)
+    "spa" -> stringResource(Res.string.streams_language_name_spa)
+    "ita" -> stringResource(Res.string.streams_language_name_ita)
+    "rus" -> stringResource(Res.string.streams_language_name_rus)
+    "jpn" -> stringResource(Res.string.streams_language_name_jpn)
+    "kor" -> stringResource(Res.string.streams_language_name_kor)
+    "hin" -> stringResource(Res.string.streams_language_name_hin)
+    "por" -> stringResource(Res.string.streams_language_name_por)
+    "ara" -> stringResource(Res.string.streams_language_name_ara)
+    "zho" -> stringResource(Res.string.streams_language_name_zho)
+    "nld" -> stringResource(Res.string.streams_language_name_nld)
+    "pol" -> stringResource(Res.string.streams_language_name_pol)
+    "mul" -> stringResource(Res.string.streams_language_name_mul)
+    "und" -> stringResource(Res.string.streams_language_name_und)
+    else -> code.trim().uppercase()
+}
+
+/** `Ses: İngilizce, Türkçe · Altyazı: Türkçe`, with a muted `(başlıktan)` when only the release name was read. */
+@Composable
+private fun SourceLanguagesLine(languages: SourceLanguages?) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val audio = languages?.audio?.takeIf { it.isNotEmpty() }?.let { codes ->
+        stringResource(Res.string.streams_languages_audio, codes.map { languageDisplayName(it) }.distinct().joinToString(", "))
+    }
+    val subtitles = languages?.subtitles?.takeIf { it.isNotEmpty() }?.let { codes ->
+        stringResource(Res.string.streams_languages_subtitles, codes.map { languageDisplayName(it) }.distinct().joinToString(", "))
+    }
+    val parts = listOfNotNull(audio, subtitles)
+    val hint = stringResource(Res.string.streams_languages_inferred_hint)
+    val unknown = stringResource(Res.string.streams_languages_unknown)
+    val text = buildAnnotatedString {
+        if (parts.isEmpty()) append(unknown) else append(parts.joinToString(" · "))
+        if (parts.isNotEmpty() && languages?.source == LanguageSource.InferredFromTitle) {
+            append(' ')
+            withStyle(SpanStyle(color = muted.copy(alpha = .65f), fontStyle = FontStyle.Italic)) { append(hint) }
+        }
+    }
+    Text(text, style = MaterialTheme.typography.labelSmall, color = muted, modifier = Modifier.testTag("source-languages"))
+}
 
 @Composable
 internal fun EpisodeTorrentSourceContent(stream: StreamItem, episode: StreamEpisodeContext, download: DownloadItem?) {
@@ -135,6 +189,10 @@ internal fun EpisodeTorrentSourceContent(stream: StreamItem, episode: StreamEpis
                 } else if (!loading && !failed) {
                     Text(unknown, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                // Languages come from the probe when available, else from the release name; shown with the
+                // file facts, or alone whenever the title already names a language.
+                val languages = remember(stream, details) { sourceLanguages(stream, details) }
+                if (details != null || languages != null) SourceLanguagesLine(languages)
                 if (loading) Text(stringResource(Res.string.streams_file_lookup_loading),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (failed) Text(stringResource(Res.string.streams_file_lookup_failed),

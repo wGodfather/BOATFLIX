@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Rule
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class EpisodeTorrentSourceUiTest {
@@ -103,7 +104,8 @@ class EpisodeTorrentSourceUiTest {
         val requests = AtomicInteger()
         val plays = AtomicInteger()
         val known = source.copy(torrentSourceDetails = TorrentSourceDetails("Season 6/Game.of.Thrones.S06E07.mkv",
-            1, gib, 25 * gib, 10, 6, 7))
+            1, gib, 25 * gib, 10, 6, 7, audioLanguages = listOf("eng", "xho"), subtitleLanguages = listOf("tur"),
+            languageSource = LanguageSource.Probed))
         compose.setContent { NuvioTheme {
             CompositionLocalProvider(LocalStreamEpisodeContext provides StreamEpisodeContext("Game of Thrones", 6, 7),
                 LocalTorrentDetailsResolver provides TorrentDetailsResolver { _, _ ->
@@ -117,6 +119,12 @@ class EpisodeTorrentSourceUiTest {
         compose.waitForIdle()
         fact("source-selected-file").assertTextEquals(known.torrentSourceDetails!!.filename)
         fact("source-size-summary").assertTextContains("1.0 GB", substring = true)
+        // Probed languages are listed with the file facts: a known code by its name (locale-dependent, so only
+        // its separator is asserted), an unknown code by its upper-cased tag, and no "(from title)" hint.
+        fact("source-languages").assertTextContains(", XHO", substring = true)
+            .assertTextContains(" · ", substring = true)
+        assertFalse(fact("source-languages").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+            .joinToString { it.text }.contains("("), "Probed languages must not carry the inferred-from-title hint")
         assertEquals(0, requests.get())
         assertEquals(0, plays.get())
     }

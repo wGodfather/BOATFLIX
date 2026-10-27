@@ -23,6 +23,32 @@ class DesktopStreamSourceVerifierTest {
         assertNull(selectVerifiedTorrentFile(files, stream, context.copy(episode = 10)))
     }
 
+    @Test fun `probe output yields the video stream plus audio and subtitle languages`() {
+        val json = """
+            {"streams":[
+              {"index":0,"codec_type":"video","codec_name":"mjpeg","width":600,"height":900,"tags":{"title":"cover"}},
+              {"index":1,"codec_type":"video","codec_name":"hevc","width":3840,"height":2160},
+              {"index":2,"codec_type":"audio","codec_name":"eac3","tags":{"language":"eng","title":"Surround"}},
+              {"index":3,"codec_type":"audio","codec_name":"aac","tags":{"language":"tur"}},
+              {"index":4,"codec_type":"audio","codec_name":"aac","tags":{"language":"ENG"}},
+              {"index":5,"codec_type":"audio","codec_name":"aac"},
+              {"index":6,"codec_type":"subtitle","codec_name":"subrip","tags":{"language":"tur"}},
+              {"index":7,"codec_type":"subtitle","codec_name":"subrip","tags":{"language":"ger"}}
+            ],"format":{"size":"6400000000","duration":"3540.5","tags":{"title":"The Crown"}}}
+        """.trimIndent()
+        val media = assertNotNull(parseProbeOutput(json))
+        assertEquals(3840, media.width); assertEquals(2160, media.height); assertEquals("hevc", media.codec)
+        assertEquals(6_400_000_000L, media.sizeBytes); assertEquals(3540.5, media.durationSeconds); assertEquals("The Crown", media.contentTitle)
+        assertEquals(listOf("eng", "tur"), media.audioLanguages)
+        assertEquals(listOf("tur", "deu"), media.subtitleLanguages)
+        // und survives only when no audio stream names a language; a video-only container has no lists at all.
+        val untagged = assertNotNull(parseProbeOutput("""{"streams":[{"codec_type":"video","codec_name":"h264","width":1280,"height":720},{"codec_type":"audio","codec_name":"aac"}],"format":{}}"""))
+        assertEquals(listOf("und"), untagged.audioLanguages)
+        assertEquals(emptyList(), untagged.subtitleLanguages)
+        assertNull(parseProbeOutput("""{"streams":[{"codec_type":"audio","codec_name":"aac","tags":{"language":"eng"}}],"format":{}}"""))
+        assertNull(parseProbeOutput("not json"))
+    }
+
     @Test fun `reads actual video dimensions and size with required headers`() = runBlocking {
         val headers = AtomicReference<String>()
         withServer { server, url ->
