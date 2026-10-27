@@ -43,6 +43,14 @@ import nuvio.composeapp.generated.resources.media_movies
 import nuvio.composeapp.generated.resources.media_series
 import nuvio.composeapp.generated.resources.media_tv
 import nuvio.composeapp.generated.resources.p2p_error_unknown
+import nuvio.composeapp.generated.resources.streams_size_unknown
+import nuvio.composeapp.generated.resources.streams_verified_marker
+import nuvio.composeapp.generated.resources.p2p_error_no_playable_video
+import nuvio.composeapp.generated.resources.p2p_error_episode_multiple_files
+import nuvio.composeapp.generated.resources.p2p_error_episode_not_in_pack
+import nuvio.composeapp.generated.resources.p2p_error_metadata_unavailable
+import nuvio.composeapp.generated.resources.downloads_error_incomplete_size
+import nuvio.composeapp.generated.resources.tmdb_episode_fallback_title
 import nuvio.composeapp.generated.resources.settings_stream_badge_enter_url
 import nuvio.composeapp.generated.resources.settings_stream_badge_import_failed
 import nuvio.composeapp.generated.resources.settings_stream_badge_import_limit
@@ -161,6 +169,36 @@ fun localizedBadgeImportLimit(limit: Int): String =
 
 fun localizedP2pUnknownTorrentError(): String =
     resourceString("Unknown torrent error") { getString(Res.string.p2p_error_unknown) }
+
+fun localizedP2pNoPlayableVideo(): String =
+    resourceString("No playable video file was found in the torrent.") { getString(Res.string.p2p_error_no_playable_video) }
+
+fun localizedP2pEpisodeMultipleFiles(season: Int, episode: Int): String =
+    resourceString("S${season}E${episode} has more than one file. Choose another source that names its file.") {
+        getString(Res.string.p2p_error_episode_multiple_files, season, episode)
+    }
+
+fun localizedP2pEpisodeNotInPack(season: Int, episode: Int): String =
+    resourceString("S${season}E${episode} could not be reliably located in the torrent pack. Choose another source.") {
+        getString(Res.string.p2p_error_episode_not_in_pack, season, episode)
+    }
+
+fun localizedP2pMetadataUnavailable(): String =
+    resourceString("Torrent file information could not be retrieved. No reachable peers were found; choose another source or try again.") {
+        getString(Res.string.p2p_error_metadata_unavailable)
+    }
+
+fun localizedDownloadIncompleteSize(): String =
+    resourceString("The download did not finish: the expected file size was not reached. Try again.") {
+        getString(Res.string.downloads_error_incomplete_size)
+    }
+
+fun localizedEpisodeFallbackTitle(number: Int): String =
+    resourceString("Episode $number") { getString(Res.string.tmdb_episode_fallback_title, number) }
+
+fun localizedSizeUnknown(): String = resourceString("Size unknown") { getString(Res.string.streams_size_unknown) }
+
+fun localizedVerifiedMarker(): String = resourceString("✓ Verified") { getString(Res.string.streams_verified_marker) }
 
 fun localizedByteUnit(unit: String): String =
     when (unit) {

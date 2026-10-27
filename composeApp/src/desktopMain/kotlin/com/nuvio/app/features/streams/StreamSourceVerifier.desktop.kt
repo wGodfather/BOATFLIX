@@ -1,5 +1,7 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.core.i18n.localizedSizeUnknown
+import com.nuvio.app.core.i18n.localizedVerifiedMarker
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.p2p.VerifiedTorrentFile
@@ -109,6 +111,7 @@ internal actual object StreamSourceVerifier {
             // Reuse measured facts, while keeping this provider's identity and current seed count.
             stream.copy(
                 verifiedMedia = checked.verifiedMedia, fileIdx = checked.fileIdx, description = checked.description,
+                torrentSourceDetails = checked.torrentSourceDetails,
                 seeders = StreamListingPolicy.seedCount(stream),
                 behaviorHints = stream.behaviorHints.copy(filename = checked.behaviorHints.filename, videoSize = checked.behaviorHints.videoSize),
             )
@@ -155,7 +158,11 @@ internal actual object StreamSourceVerifier {
             val media = probe(P2pStreamingEngine.getTorrentStreamUrl(hash, file.id), emptyMap())
                 ?: return rejected(stream, context, "Torrent video probe failed")
             if (!durationMatches(media, context)) return rejected(stream, context, "Torrent video duration did not match the requested content")
-            return verifiedPresentation(stream.copy(fileIdx = file.id - 1, behaviorHints = stream.behaviorHints.copy(filename = file.path.substringAfterLast('/'), videoSize = file.length)), media.copy(sizeBytes = file.length))
+            val detailFiles = files.map { com.nuvio.app.features.p2p.TorrentSelectionFile(it.id - 1, it.path, it.length) }
+            val selection = torrentSourceDetails(detailFiles,
+                detailFiles.single { it.index == file.id - 1 }, context.season, context.episode)
+            return verifiedPresentation(stream.copy(fileIdx = file.id - 1, torrentSourceDetails = selection,
+                behaviorHints = stream.behaviorHints.copy(filename = file.path.substringAfterLast('/'), videoSize = file.length)), media.copy(sizeBytes = file.length))
         } finally {
             withContext(NonCancellable) { hash?.let { P2pStreamingEngine.dropTorrent(it) }; P2pStreamingEngine.decrementActiveDownloads() }
         }
@@ -164,7 +171,11 @@ internal actual object StreamSourceVerifier {
     private suspend fun verifyDirect(stream: StreamItem, context: StreamVerificationContext): StreamItem? {
         val url = stream.playableDirectUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
             ?: return rejected(stream, context, "Direct media URL is missing")
-        val media = probe(url, stream.behaviorHints.proxyHeaders?.request.orEmpty())
+        val requestHeaders = stream.behaviorHints.proxyHeaders?.request.orEmpty()
+        // Credentials never go onto the ffprobe command line (visible to every local process). A source that
+        // needs them cannot be probed safely, so it is listed unverified instead of being rejected.
+        if (requiresCredentialHeaders(requestHeaders)) return stream
+        val media = probe(url, probeSafeHeaders(requestHeaders))
             ?: return rejected(stream, context, "Direct video probe failed")
         if (!durationMatches(media, context)) return rejected(stream, context, "Direct video duration did not match the requested content")
         if (!media.contentTitle.isNullOrBlank() && !matchesVerifiedContent(media.contentTitle, context.copy(year = null)))
@@ -182,14 +193,13 @@ internal actual object StreamSourceVerifier {
 
     private fun verifiedPresentation(stream: StreamItem, media: VerifiedStreamMedia): StreamItem {
         val size = media.sizeBytes?.let { "%.2f GiB".format(java.util.Locale.ROOT, it / 1_073_741_824.0) }
-        val details = listOfNotNull("${media.width}×${media.height}", size ?: "Boyut bilinmiyor", media.codec.uppercase(), "✓ Doğrulandı").joinToString(" • ")
+        val details = listOfNotNull("${media.width}×${media.height}", size ?: localizedSizeUnknown(), media.codec.uppercase(), localizedVerifiedMarker()).joinToString(" • ")
         return stream.copy(verifiedMedia = media, description = details, behaviorHints = stream.behaviorHints.copy(videoSize = media.sizeBytes))
     }
 
     internal suspend fun probe(url: String, headers: Map<String, String>): VerifiedStreamMedia? = withContext(Dispatchers.IO) {
         val args = mutableListOf(probeExecutable, "-v", "quiet", "-rw_timeout", "15000000", "-analyzeduration", "3000000", "-probesize", "4000000")
-        val lines = headers.filter { (key, value) -> key.isNotBlank() && '\r' !in key && '\n' !in key && '\r' !in value && '\n' !in value }
-            .entries.joinToString("") { "${it.key}: ${it.value}\r\n" }
+        val lines = probeSafeHeaders(headers).entries.joinToString("") { "${it.key}: ${it.value}\r\n" }
         if (lines.isNotBlank()) args.addAll(listOf("-headers", lines))
         args.addAll(listOf("-select_streams", "V", "-show_entries", "stream=width,height,codec_name:format=size,duration:format_tags=title", "-of", "json", "-i", url))
         val process = ProcessBuilder(args).redirectError(ProcessBuilder.Redirect.DISCARD).start()
@@ -214,6 +224,23 @@ internal actual object StreamSourceVerifier {
         }
     }
 }
+
+/** Request headers that carry credentials and must never be handed to ffprobe as a process argument. */
+private val credentialHeaderNames = setOf("authorization", "proxy-authorization", "cookie", "set-cookie")
+
+/** True when the source cannot be fetched without a credential header, so probing it would leak secrets. */
+internal fun requiresCredentialHeaders(headers: Map<String, String>): Boolean =
+    headers.any { (key, value) -> key.trim().lowercase() in credentialHeaderNames && value.isNotBlank() }
+
+/**
+ * Headers that are safe to pass to ffprobe on the command line: credential headers are dropped
+ * (case-insensitive), as are blank keys and any key or value carrying a line break.
+ */
+internal fun probeSafeHeaders(headers: Map<String, String>): Map<String, String> =
+    headers.filter { (key, value) ->
+        key.isNotBlank() && key.trim().lowercase() !in credentialHeaderNames &&
+            '\r' !in key && '\n' !in key && '\r' !in value && '\n' !in value
+    }
 
 /** Keep source verification, playback and download on the same episode selection policy. */
 internal fun selectVerifiedTorrentFile(

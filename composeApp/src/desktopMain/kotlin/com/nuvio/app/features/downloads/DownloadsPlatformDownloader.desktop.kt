@@ -1,5 +1,6 @@
 package com.nuvio.app.features.downloads
 
+import com.nuvio.app.core.i18n.localizedDownloadIncompleteSize
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.features.p2p.P2pStreamingEngine
 import kotlinx.coroutines.CancellationException
@@ -284,7 +285,7 @@ internal actual object DownloadsPlatformDownloader {
         }
 
         if (totalBytes != null && downloadedBytes != totalBytes) {
-            error("İndirme tamamlanmadı: beklenen dosya boyutuna ulaşılamadı. Yeniden deneyin.")
+            error(localizedDownloadIncompleteSize())
         }
 
         if (destination.exists()) {

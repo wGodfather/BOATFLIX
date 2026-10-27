@@ -2356,6 +2356,14 @@
     <string name="p2p_consent_enable">Enable P2P</string>
     <string name="p2p_consent_cancel">Cancel</string>
     <string name="p2p_error_unknown">Unknown torrent error</string>
+    <string name="streams_size_unknown">Size unknown</string>
+    <string name="streams_verified_marker">✓ Verified</string>
+    <string name="p2p_error_no_playable_video">No playable video file was found in the torrent.</string>
+    <string name="p2p_error_episode_multiple_files">S%1$dE%2$d has more than one file. Choose another source that names its file.</string>
+    <string name="p2p_error_episode_not_in_pack">S%1$dE%2$d could not be reliably located in the torrent pack. Choose another source.</string>
+    <string name="p2p_error_metadata_unavailable">Torrent file information could not be retrieved. No reachable peers were found; choose another source or try again.</string>
+    <string name="downloads_error_incomplete_size">The download did not finish: the expected file size was not reached. Try again.</string>
+    <string name="tmdb_episode_fallback_title">Episode %1$d</string>
     <string name="settings_p2p_title">P2P Streaming</string>
     <string name="settings_playback_section_p2p">P2P STREAMING</string>
     <string name="settings_p2p_subtitle">Allow peer-to-peer (torrent) streams</string>

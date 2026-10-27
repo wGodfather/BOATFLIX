@@ -2095,6 +2095,14 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
     <string name="p2p_consent_enable">P2P'yi Etkinleştir</string>
     <string name="p2p_consent_cancel">İptal</string>
     <string name="p2p_error_unknown">Bilinmeyen torrent hatası</string>
+    <string name="streams_size_unknown">Boyut bilinmiyor</string>
+    <string name="streams_verified_marker">✓ Doğrulandı</string>
+    <string name="p2p_error_no_playable_video">Torrent içinde oynatılabilir video bulunamadı.</string>
+    <string name="p2p_error_episode_multiple_files">S%1$dE%2$d için birden fazla dosya var. Dosyası belirtilmiş başka bir kaynak seçin.</string>
+    <string name="p2p_error_episode_not_in_pack">Seçilen S%1$dE%2$d torrent paketinde güvenilir biçimde bulunamadı. Başka bir kaynak seçin.</string>
+    <string name="p2p_error_metadata_unavailable">Torrent dosya bilgileri alınamadı. Kaynakta erişilebilir eş bulunamadı; başka kaynak seçin veya yeniden deneyin.</string>
+    <string name="downloads_error_incomplete_size">İndirme tamamlanmadı: beklenen dosya boyutuna ulaşılamadı. Yeniden deneyin.</string>
+    <string name="tmdb_episode_fallback_title">Bölüm %1$d</string>
     <string name="settings_p2p_title">P2P Akış</string>
     <string name="settings_playback_section_p2p">P2P AKIŞ</string>
     <string name="settings_p2p_subtitle">Eşten eşe (torrent) yayınlara izin ver</string>

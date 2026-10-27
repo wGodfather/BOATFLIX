@@ -1,5 +1,9 @@
 package com.nuvio.app.features.p2p
 
+import com.nuvio.app.core.i18n.localizedP2pEpisodeMultipleFiles
+import com.nuvio.app.core.i18n.localizedP2pEpisodeNotInPack
+import com.nuvio.app.core.i18n.localizedP2pNoPlayableVideo
+
 /** Index is always the original, zero-based torrent index, never the video list position. */
 internal data class TorrentSelectionFile(val index: Int, val path: String, val size: Long)
 
@@ -69,7 +73,7 @@ internal fun selectTorrentFile(
     episode: Int? = null,
 ): TorrentSelectionFile {
     val videos = files.filter { it.isVideo() }
-    check(videos.isNotEmpty()) { "Torrent içinde oynatılabilir video bulunamadı." }
+    check(videos.isNotEmpty()) { localizedP2pNoPlayableVideo() }
     val target = if (season != null && episode != null) season to episode else null
     // Combined episode files need chapter/time metadata to start the requested episode.
     // Selecting the same file from its beginning for every episode repeats the original bug.
@@ -87,7 +91,7 @@ internal fun selectTorrentFile(
             hinted(candidates)?.let { return it }
             candidates.singleOrNull()?.let { return it }
             candidates.singleOrNull { it.index == requestedIndex }?.let { return it }
-            error("S${season}E${episode} için birden fazla dosya var. Dosyası belirtilmiş başka bir kaynak seçin.")
+            error(localizedP2pEpisodeMultipleFiles(target.first, target.second))
         }
         // Unlabelled single episodes and explicit addon file identities still work.
         // A contradictory episode label must never be overridden by a hint/index.
@@ -95,7 +99,7 @@ internal fun selectTorrentFile(
         hinted(unlabelled)?.let { return it }
         unlabelled.singleOrNull { it.index == requestedIndex }?.let { return it }
         if (videos.size == 1 && unlabelled.size == 1) return unlabelled.single()
-        error("Seçilen S${season}E${episode} torrent paketinde güvenilir biçimde bulunamadı. Başka bir kaynak seçin.")
+        error(localizedP2pEpisodeNotInPack(target.first, target.second))
     }
     hinted(videos)?.let { return it }
     videos.singleOrNull { it.index == requestedIndex }?.let { return it }

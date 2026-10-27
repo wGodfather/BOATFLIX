@@ -1,5 +1,6 @@
 package com.nuvio.app.features.addons
 
+import com.nuvio.app.core.i18n.localizedEpisodeFallbackTitle
 import com.nuvio.app.features.tmdb.BoatTmdbConfiguration
 import io.ktor.http.decodeURLPart
 import kotlinx.coroutines.CancellationException
@@ -212,7 +213,7 @@ internal class TmdbCatalogClient(
                     val ep = episode as? JsonObject ?: return@mapNotNull null
                     val n = ep["episode_number"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
                     buildJsonObject {
-                        put("id", "$actualId:$number:$n"); put("title", ep.text("name") ?: "Bölüm $n")
+                        put("id", "$actualId:$number:$n"); put("title", ep.text("name") ?: localizedEpisodeFallbackTitle(n))
                         put("season", number); put("episode", n)
                         ep.text("air_date")?.let { put("released", "${it}T00:00:00.000Z") }
                         ep.text("overview")?.let { put("overview", it) }

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.p2p
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.i18n.localizedP2pMetadataUnavailable
 import com.nuvio.app.core.i18n.localizedP2pUnknownTorrentError
 import com.nuvio.app.core.storage.DesktopStorage
 import kotlinx.coroutines.CancellationException
@@ -281,7 +282,7 @@ actual object P2pStreamingEngine {
         }
 
         if (files.isEmpty()) {
-            throw P2pStreamingException("Torrent dosya bilgileri alınamadı. Kaynakta erişilebilir eş bulunamadı; başka kaynak seçin veya yeniden deneyin.")
+            throw P2pStreamingException(localizedP2pMetadataUnavailable())
         }
 
         // TorrServer IDs are one-based; list order can differ from torrent order.

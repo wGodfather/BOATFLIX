@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.updates_github_api_error
+import nuvio.composeapp.generated.resources.updates_source_unreachable
 import org.jetbrains.compose.resources.getString
 
 @Serializable
