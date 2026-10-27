@@ -22,6 +22,7 @@ jobs:
     env:
       WEBVIEW2_VERSION: 1.0.4078.44
       LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_DESKTOP_LOCAL_PROPERTIES_BASE64 }}
+      TMDB_API_KEY: ${{ secrets.BOATFLIX_TMDB_API_KEY }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v6
@@ -68,6 +69,11 @@ jobs:
           } else {
             New-Item -ItemType File -Path local.properties -Force | Out-Null
             Write-Output "Yerel/misafir kullanım için derleniyor; hesap senkronizasyonu ayarlanmamış."
+          }
+          if ($env:TMDB_API_KEY) {
+            Add-Content -Path local.properties -Value "TMDB_API_KEY=$env:TMDB_API_KEY"
+          } else {
+            Write-Warning "BOATFLIX_TMDB_API_KEY secret'ı yok; paket TMDB anahtarı olmadan derleniyor."
           }
       - name: WebView2 SDK
         shell: pwsh

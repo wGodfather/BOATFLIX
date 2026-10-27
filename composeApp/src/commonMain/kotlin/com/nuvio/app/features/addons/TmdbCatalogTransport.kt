@@ -1,5 +1,6 @@
 package com.nuvio.app.features.addons
 
+import com.nuvio.app.features.tmdb.BoatTmdbConfiguration
 import io.ktor.http.decodeURLPart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -31,8 +32,9 @@ internal object TmdbCatalogTransport {
             current + (base to TmdbCatalogClient(
                 language = language,
                 apiKey = {
-                    declaredKey ?: Json.parseToJsonElement(httpGetText("$base/config.json"))
-                        .jsonObject["api_keys"]?.jsonObject?.text("tmdb")
+                    // The application's own key (personal setting or build-time key) comes first; the
+                    // public BOAT config.json no longer carries one and is only a legacy fallback.
+                    declaredKey ?: BoatTmdbConfiguration.apiKey().takeIf(String::isNotBlank)
                         ?: error("TMDB katalog anahtarı bulunamadı")
                 },
                 getText = { url, refresh ->

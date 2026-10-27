@@ -33,6 +33,7 @@ jobs:
       STORE_PASSWORD: ${{ secrets.BOATFLIX_ANDROID_STORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.BOATFLIX_ANDROID_KEY_ALIAS }}
       KEY_PASSWORD: ${{ secrets.BOATFLIX_ANDROID_KEY_PASSWORD }}
+      TMDB_API_KEY: ${{ secrets.BOATFLIX_TMDB_API_KEY }}
     steps:
       - uses: actions/checkout@v6
       - name: Space for Android build and emulator
@@ -62,7 +63,9 @@ jobs:
               f'NUVIO_RELEASE_STORE_PASSWORD={os.environ["STORE_PASSWORD"]}',
               f'NUVIO_RELEASE_KEY_ALIAS={os.environ["KEY_ALIAS"]}',
               f'NUVIO_RELEASE_KEY_PASSWORD={os.environ["KEY_PASSWORD"]}',
-          ]) + '\n')
+          ] + ([f'TMDB_API_KEY={os.environ["TMDB_API_KEY"]}'] if os.environ.get('TMDB_API_KEY') else [])) + '\n')
+          if not os.environ.get('TMDB_API_KEY'):
+              print('::warning::BOATFLIX_TMDB_API_KEY secret is missing; the APK is built without a TMDB key')
           PY
           echo "RELEASE_VERSION=$(sed -n 's/^VERSION_NAME=//p' composeApp/Configuration/DesktopVersion.properties | tr -d '\r')" >> "$GITHUB_ENV"
           chmod +x gradlew
