@@ -93,26 +93,26 @@ jobs:
           $msi="composeApp/build/compose/release-msis/BOATFLIX-Windows-x64-$env:RELEASE_VERSION.msi"
           if (-not (Test-Path $msi)) { throw "Windows kurulum dosyası bulunamadı" }
           (Get-FileHash $msi -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content "$msi.sha256" -Encoding ascii
-      - uses: actions/upload-artifact@v4
-        with:
-          retention-days: 1
-          name: BOATFLIX-Windows-${{ env.RELEASE_VERSION }}
-          overwrite: true
-          path: composeApp/build/compose/release-msis/*
-          if-no-files-found: error
+      - name: Upload the Windows package to the draft release
+        shell: pwsh
+        run: |
+          $archive = "BOATFLIX-Windows-$env:RELEASE_VERSION.tgz"
+          tar -czf $archive -C composeApp/build/compose/release-msis .
+          if ($LASTEXITCODE -ne 0) { throw "Paket arşivi oluşturulamadı" }
+          ./.github/scripts/upload-release-transport.ps1 -Tag $env:RELEASE_VERSION -File $archive
       - name: Upgrade from published BOATFLIX 1.40
         shell: pwsh
         run: ./.github/scripts/test-boatflix-msi-upgrade.ps1
-      - uses: actions/upload-artifact@v4
+      - name: Upload Windows QA results to the draft release
         if: always()
-        with:
-          name: BOATFLIX-Windows-QA-${{ env.RELEASE_VERSION }}
-          overwrite: true
-          path: |
-            composeApp/build/test-results/desktopTest
-            build/torrent-pack-qa
-            build/boatflix-msi-qa
-            build/motion-qa
+        shell: pwsh
+        run: |
+          $paths = @('composeApp/build/test-results/desktopTest', 'build/torrent-pack-qa', 'build/boatflix-msi-qa', 'build/motion-qa') | Where-Object { Test-Path $_ }
+          if ($paths.Count -eq 0) { throw "QA çıktısı bulunamadı" }
+          $archive = "BOATFLIX-Windows-QA-$env:RELEASE_VERSION.tgz"
+          tar -czf $archive @paths
+          if ($LASTEXITCODE -ne 0) { throw "QA arşivi oluşturulamadı" }
+          ./.github/scripts/upload-release-transport.ps1 -Tag $env:RELEASE_VERSION -File $archive
             composeApp/build/motion-qa
       - name: Taslak sürüm
         if: inputs.create_draft

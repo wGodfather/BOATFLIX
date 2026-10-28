@@ -21,7 +21,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   android:
@@ -99,13 +99,11 @@ jobs:
           sums = dict((name, digest) for digest, name in (line.split(maxsplit=1) for line in (p.parent/'SHA256SUMS.txt').read_text().splitlines()))
           assert hashlib.sha256(p.read_bytes()).hexdigest() == sums[p.name]
           PY
-      - uses: actions/upload-artifact@v4
-        with:
-          retention-days: 1
-          name: BOATFLIX-Android-${{ env.RELEASE_VERSION }}
-          overwrite: true
-          path: dist/*
-          if-no-files-found: error
+      - name: Upload the Android packages to the draft release
+        run: |
+          archive="BOATFLIX-Android-$RELEASE_VERSION.tgz"
+          tar -czf "$archive" -C dist .
+          bash .github/scripts/upload-release-transport.sh "$RELEASE_VERSION" "$archive"
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -188,24 +186,17 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: false
           script: bash .github/scripts/run-boatflix-tv-qa.sh
-      - name: Test reports and screenshots
+      - name: Upload Android QA results to the draft release
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          retention-days: 1
-          name: BOATFLIX-Android-QA-${{ env.RELEASE_VERSION }}
-          overwrite: true
-          path: |
-            composeApp/build/test-results/testAndroidHostTest
-            androidApp/build/reports/androidTests
-            androidApp/build/outputs/androidTest-results
-            android-seed.log
-            android-pack-seed.log
-            android-pack-fixture.json
-            build/upgrade-qa
-            android-qa-logcat.txt
-            android-ui-screenshots
-            mobile-qa
-            tablet-qa
-            android-tv-qa
-            tv-qa
+        run: |
+          paths=()
+          for p in composeApp/build/test-results/testAndroidHostTest androidApp/build/reports/androidTests \
+                   androidApp/build/outputs/androidTest-results android-seed.log android-pack-seed.log \
+                   android-pack-fixture.json build/upgrade-qa android-qa-logcat.txt android-ui-screenshots \
+                   mobile-qa tablet-qa android-tv-qa tv-qa; do
+            [ -e "$p" ] && paths+=("$p")
+          done
+          test "${#paths[@]}" -gt 0
+          archive="BOATFLIX-Android-QA-$RELEASE_VERSION.tgz"
+          tar -czf "$archive" "${paths[@]}"
+          bash .github/scripts/upload-release-transport.sh "$RELEASE_VERSION" "$archive"
