@@ -107,13 +107,12 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          $paths = @('composeApp/build/test-results/desktopTest', 'build/torrent-pack-qa', 'build/boatflix-msi-qa', 'build/motion-qa') | Where-Object { Test-Path $_ }
+          $paths = @('composeApp/build/test-results/desktopTest', 'build/torrent-pack-qa', 'build/boatflix-msi-qa', 'build/motion-qa', 'composeApp/build/motion-qa') | Where-Object { Test-Path $_ }
           if ($paths.Count -eq 0) { throw "QA çıktısı bulunamadı" }
           $archive = "BOATFLIX-Windows-QA-$env:RELEASE_VERSION.tgz"
           tar -czf $archive @paths
           if ($LASTEXITCODE -ne 0) { throw "QA arşivi oluşturulamadı" }
           ./.github/scripts/upload-release-transport.ps1 -Tag $env:RELEASE_VERSION -File $archive
-            composeApp/build/motion-qa
       - name: Taslak sürüm
         if: inputs.create_draft
         shell: pwsh
