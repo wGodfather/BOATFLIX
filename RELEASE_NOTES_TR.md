@@ -1,4 +1,4 @@
-# BOATFLIX 1.41 — Daha güçlü torrent akışı, dil bilgisi ve indirme düzeltmeleri (ön sürüm)
+# BOATFLIX 1.41 — Daha güçlü torrent akışı, dil bilgisi ve indirme düzeltmeleri
 
 ## Torrent akışı
 - **Windows:** TorrServer artık uygulamanın yazdığı ayarlarla başlar. Ayarlardaki "Torrent önbellek boyutu" (2/5/10 GB) Windows'ta da geçerlidir ve disk önbelleği olarak kullanılır; "Kalıcı önbellek yok" seçeneğinde 256 MB bellek önbelleği kullanılır (önceden sabit 64 MB idi). Torrent başına eş bağlantı sınırı 25'ten 100'e çıkarıldı. Önbelleği temizle artık disk önbelleğini de siler.
