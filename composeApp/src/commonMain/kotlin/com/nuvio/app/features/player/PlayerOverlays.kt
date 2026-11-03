@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.nuvioTypeScale
+import com.nuvio.app.core.ui.tvInitialFocus
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_episode_code_full
 import nuvio.composeapp.generated.resources.compose_player_go_back
@@ -315,6 +316,7 @@ internal fun ErrorModal(
                 modifier = Modifier
                     .padding(top = 4.dp)
                     .widthIn(min = 180.dp, max = 260.dp)
+                    .tvInitialFocus()
                     .clickable(onClick = onDismiss),
                 color = MaterialTheme.colorScheme.primary,
                 shape = RoundedCornerShape(12.dp),

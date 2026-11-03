@@ -4,6 +4,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,17 +29,27 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.tvInitialFocus
 import com.nuvio.app.features.trakt.TraktCommentReview
+import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -56,6 +67,8 @@ fun CommentDetailSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val tvScrollStepPx = with(LocalDensity.current) { 120.dp.toPx() }
     val isSpoilerRevealed = rememberSaveable(comment.id) {
         mutableStateOf(!comment.hasSpoilerContent)
     }
@@ -118,7 +131,7 @@ fun CommentDetailSheet(
                                 if (canGoBack) MaterialTheme.colorScheme.surfaceVariant
                                 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
                             )
-                            .then(if (canGoBack) Modifier.clickable(onClick = onPrevious) else Modifier),
+                            .then(if (canGoBack || TvMode.isTv) Modifier.clickable { if (canGoBack) onPrevious() } else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -144,7 +157,7 @@ fun CommentDetailSheet(
                                 if (canGoForward) MaterialTheme.colorScheme.surfaceVariant
                                 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
                             )
-                            .then(if (canGoForward) Modifier.clickable(onClick = onNext) else Modifier),
+                            .then(if (canGoForward || TvMode.isTv) Modifier.clickable { if (canGoForward) onNext() } else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -169,6 +182,24 @@ fun CommentDetailSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
+                    .then(
+                        if (TvMode.isTv) Modifier
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (event.key) {
+                                    Key.DirectionDown -> scrollState.canScrollForward.also {
+                                        if (it) scope.launch { scrollState.animateScrollBy(tvScrollStepPx) }
+                                    }
+                                    Key.DirectionUp -> scrollState.canScrollBackward.also {
+                                        if (it) scope.launch { scrollState.animateScrollBy(-tvScrollStepPx) }
+                                    }
+                                    else -> false
+                                }
+                            }
+                            .tvInitialFocus()
+                            .clickable { if (isSpoilerHidden) isSpoilerRevealed.value = true }
+                        else Modifier,
+                    )
                     .verticalScroll(scrollState),
             ) {
                 Text(
@@ -184,7 +215,7 @@ fun CommentDetailSheet(
                         MaterialTheme.colorScheme.onSurface
                     },
                     modifier = Modifier.then(
-                        if (isSpoilerHidden) {
+                        if (isSpoilerHidden && !TvMode.isTv) {
                             Modifier.clickable { isSpoilerRevealed.value = true }
                         } else {
                             Modifier

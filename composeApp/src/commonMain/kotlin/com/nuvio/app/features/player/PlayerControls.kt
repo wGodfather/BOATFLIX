@@ -50,8 +50,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
@@ -68,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.LayoutDirection
 import com.nuvio.app.core.ui.AppIconResource
 import com.nuvio.app.core.ui.NuvioBackButton
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.themePalette
 import com.nuvio.app.core.ui.accentBrush
 import com.nuvio.app.core.ui.appIconPainter
@@ -118,6 +128,7 @@ internal fun PlayerControlsShell(
     onScrubFinished: (Long) -> Unit,
     horizontalSafePadding: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
+    playPauseFocusRequester: FocusRequester? = null,
 ) {
     val density = LocalDensity.current
     var timelineHeight by remember { mutableStateOf(0.dp) }
@@ -231,6 +242,7 @@ internal fun PlayerControlsShell(
                             if (!useLegacyLayout) onInteraction()
                             onTogglePlayback()
                         },
+                        playPauseFocusRequester = playPauseFocusRequester,
                         modifier = Modifier
                             .align(Alignment.Center)
                             .padding(bottom = centerBottomPadding),
@@ -441,17 +453,20 @@ private fun PlayerHeader(
                             onClick = onOpenInExternalPlayer,
                         )
                     }
-                    PlayerHeaderIconButton(
-                        icon = if (isLocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
-                        contentDescription = if (isLocked) {
-                            stringResource(Res.string.compose_player_unlock_controls)
-                        } else {
-                            stringResource(Res.string.compose_player_lock_controls)
-                        },
-                        buttonSize = metrics.headerIconSize + 16.dp,
-                        iconSize = metrics.headerIconSize,
-                        onClick = onLockToggle,
-                    )
+                    // Screen lock guards against accidental touches; on TV it would hide the controls with no way back.
+                    if (!TvMode.isTv) {
+                        PlayerHeaderIconButton(
+                            icon = if (isLocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                            contentDescription = if (isLocked) {
+                                stringResource(Res.string.compose_player_unlock_controls)
+                            } else {
+                                stringResource(Res.string.compose_player_lock_controls)
+                            },
+                            buttonSize = metrics.headerIconSize + 16.dp,
+                            iconSize = metrics.headerIconSize,
+                            onClick = onLockToggle,
+                        )
+                    }
                     if (onVideoSettingsClick != null) {
                         PlayerHeaderIconButton(
                             icon = Icons.Rounded.Build,
@@ -507,6 +522,7 @@ private fun CenterControls(
     onSeekBack: () -> Unit,
     onSeekForward: () -> Unit,
     onTogglePlayback: () -> Unit,
+    playPauseFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -525,6 +541,7 @@ private fun CenterControls(
             isBuffering = snapshot.isLoading,
             metrics = metrics,
             onClick = onTogglePlayback,
+            focusRequester = playPauseFocusRequester,
         )
         SideControlButton(
             icon = Icons.Rounded.Forward10,
@@ -564,6 +581,7 @@ internal fun PlayPauseControlButton(
     isBuffering: Boolean,
     metrics: PlayerLayoutMetrics,
     onClick: () -> Unit,
+    focusRequester: FocusRequester? = null,
 ) {
     val playPausePainter = appIconPainter(
         if (isPlaying) AppIconResource.PlayerPause else AppIconResource.PlayerPlay,
@@ -572,6 +590,7 @@ internal fun PlayPauseControlButton(
     Box(
         modifier = Modifier
             .clip(CircleShape)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .clickable(onClick = onClick)
             .padding(metrics.playButtonPadding),
         contentAlignment = Alignment.Center,
@@ -695,12 +714,23 @@ internal fun PlayerSeekBar(
 ) {
     val seekDurationMs = durationMs.coerceAtLeast(1L)
     val seekDescription = stringResource(Res.string.player_seek_position)
+    val focusManager = LocalFocusManager.current
     Column(modifier = modifier) {
         Slider(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(metrics.sliderTouchHeight)
                 .graphicsLayer(scaleY = metrics.sliderScaleY)
+                // TV: the Slider turns Up/Down into value changes (and a seek on key up), which would trap the
+                // remote on it; Up/Down leave the slider instead.
+                .onPreviewKeyEvent { event ->
+                    val isUp = event.key == Key.DirectionUp
+                    if (!TvMode.isTv || !(isUp || event.key == Key.DirectionDown)) return@onPreviewKeyEvent false
+                    if (event.type == KeyEventType.KeyDown) {
+                        focusManager.moveFocus(if (isUp) FocusDirection.Up else FocusDirection.Down)
+                    }
+                    true
+                }
                 .semantics { contentDescription = seekDescription },
             value = displayedPositionMs.coerceIn(0L, seekDurationMs).toFloat(),
             onValueChange = { value -> onScrubChange(value.toLong()) },

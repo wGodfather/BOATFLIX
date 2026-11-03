@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,7 +41,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.tvInitialFocus
 import com.nuvio.app.features.streams.ProviderFilterRow
 import com.nuvio.app.features.streams.StreamsUiState
 import nuvio.composeapp.generated.resources.Res
@@ -71,6 +74,7 @@ internal fun PlayerSidePanel(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.34f))
+                .focusProperties { canFocus = !TvMode.isTv }
                 .clickable(
                     interactionSource = backgroundInteraction,
                     indication = null,
@@ -92,6 +96,9 @@ internal fun PlayerSidePanel(
                         .fillMaxHeight()
                         .clip(shape)
                         .background(tokens.colors.surfaceElevated)
+                        // TV: the panel is not a focus stop; requesting focus on it enters its first item.
+                        .focusProperties { canFocus = !TvMode.isTv }
+                        .tvInitialFocus()
                         .clickable(
                             interactionSource = panelInteraction,
                             indication = null,

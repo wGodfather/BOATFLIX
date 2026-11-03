@@ -39,6 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -59,6 +61,7 @@ import com.nuvio.app.core.ui.landscapePosterWidth
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.core.ui.skeleton
+import com.nuvio.app.core.ui.tvFocusDown
 import com.nuvio.app.features.details.components.DetailPosterRailSection
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.tmdb.TmdbEntityBrowseData
@@ -98,6 +101,7 @@ fun TmdbEntityBrowseScreen(
     }.collectAsStateWithLifecycle()
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val loadFailedMessage = stringResource(Res.string.details_browse_load_failed, entityName)
+    val contentFocus = remember { FocusRequester() }
 
     LaunchedEffect(entityKind, entityId) {
         uiState = EntityBrowseUiState.Loading
@@ -135,6 +139,7 @@ fun TmdbEntityBrowseScreen(
                     watchedKeys = watchedUiState.watchedKeys,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     onOpenMeta = onOpenMeta,
+                    scrollFocusRequester = contentFocus,
                 )
             }
         }
@@ -162,7 +167,8 @@ fun TmdbEntityBrowseScreen(
                     modifier = Modifier
                         .windowInsetsPadding(WindowInsets.statusBars)
                         .padding(start = 4.dp, top = 4.dp)
-                        .align(Alignment.TopStart),
+                        .align(Alignment.TopStart)
+                        .then(if (uiState is EntityBrowseUiState.Success) Modifier.tvFocusDown(contentFocus) else Modifier),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -182,6 +188,7 @@ private fun EntityBrowseContent(
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String>,
     onOpenMeta: (MetaPreview) -> Unit,
+    scrollFocusRequester: FocusRequester,
 ) {
     val backgroundUrl = remember(data.rails, sourceType) {
         val preferredMediaType = if (sourceType.trim().equals("movie", ignoreCase = true)) {
@@ -225,6 +232,7 @@ private fun EntityBrowseContent(
                     watchedKeys = watchedKeys,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     onOpenMeta = onOpenMeta,
+                    contentFocusRequester = scrollFocusRequester,
                 )
             } else if (data.rails.isEmpty()) {
                 Box(
@@ -243,6 +251,7 @@ private fun EntityBrowseContent(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
+                            .focusRequester(scrollFocusRequester)
                             .verticalScroll(scrollState)
                             .windowInsetsPadding(WindowInsets.statusBars)
                             .padding(top = 56.dp),
@@ -287,6 +296,7 @@ private fun WideEntityBrowseContent(
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String>,
     onOpenMeta: (MetaPreview) -> Unit,
+    contentFocusRequester: FocusRequester,
 ) {
     Row(
         modifier = Modifier
@@ -332,6 +342,7 @@ private fun WideEntityBrowseContent(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .focusRequester(contentFocusRequester)
                         .verticalScroll(scrollState)
                         .padding(start = 40.dp, bottom = 40.dp),
                     verticalArrangement = Arrangement.spacedBy(34.dp),

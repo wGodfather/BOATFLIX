@@ -41,13 +41,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioTokens
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.tvInitialFocus
+import com.nuvio.app.core.ui.tvTextField
 import com.nuvio.app.features.streams.STREAM_BADGE_IMPORT_LIMIT
 import com.nuvio.app.features.streams.StreamBadgeChip
 import com.nuvio.app.features.streams.StreamBadgeChipSize
@@ -339,7 +343,12 @@ private fun BadgeUrlManagerDialog(
                     draftUrl = it
                     errorMessage = null
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tvInitialFocus()
+                    // TV: a disabled field (while importing) must not be a gate stop, or OK leaves the gate stuck in editing.
+                    .then(if (TvMode.isTv) Modifier.focusProperties { canFocus = !isImporting } else Modifier)
+                    .tvTextField(),
                 label = { Text(stringResource(Res.string.settings_fusion_badge_url_label)) },
                 singleLine = false,
                 minLines = 2,

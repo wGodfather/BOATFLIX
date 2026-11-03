@@ -59,6 +59,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -164,6 +166,8 @@ import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
+import com.nuvio.app.core.ui.tvFocusDown
+import com.nuvio.app.core.ui.tvFocusIndicationOrNull
 
 private val watchedMarkerDiagnosticLog = Logger.withTag("WatchedMarkerDiag")
 private val commentsLog = Logger.withTag("MetaDetailsComments")
@@ -940,6 +944,7 @@ fun MetaDetailsScreen(
                     )
                 }
                 val listState = rememberLazyListState()
+                val listFocus = remember { FocusRequester() }
                 val heroStretchState = rememberHeroStretchState(listState)
                 val density = LocalDensity.current
                 val safeAreaTopPx = with(density) {
@@ -1187,7 +1192,8 @@ fun MetaDetailsScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .nestedScroll(heroStretchState.nestedScrollConnection)
-                                .zIndex(1f),
+                                .zIndex(1f)
+                                .focusRequester(listFocus),
                         ) {
                             if (useDesktopDetailLayout) {
                                 item(
@@ -1484,7 +1490,7 @@ fun MetaDetailsScreen(
                                 modifier = Modifier.padding(
                                     start = 12.dp,
                                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp,
-                                ).zIndex(2f),
+                                ).zIndex(2f).tvFocusDown(listFocus),
                                 containerColor = Color.Transparent,
                                 contentColor = MaterialTheme.colorScheme.onBackground,
                             )
@@ -1514,6 +1520,7 @@ fun MetaDetailsScreen(
                                 onBack = onBackFromDetails,
                                 onToggleSaved = toggleSaved,
                                 modifier = Modifier.zIndex(2f),
+                                downFocusRequester = listFocus,
                             )
                         }
 
@@ -2658,7 +2665,7 @@ private fun TabbedSectionGroup(
                         modifier = Modifier
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
+                                indication = tvFocusIndicationOrNull(),
                             ) { selectedIndex = index },
                     )
                 }

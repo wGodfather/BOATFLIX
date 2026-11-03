@@ -59,6 +59,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.ScreenActivityEffect
+import com.nuvio.app.core.ui.LocalScreenActive
+import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.core.ui.TvMode
+import com.nuvio.app.core.ui.tvInitialFocus
+import com.nuvio.app.core.ui.tvTextField
 import com.nuvio.app.core.i18n.localizedByteUnit
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
@@ -259,6 +264,11 @@ fun LibraryScreen(
             selectedCloudItemKey = null
         }
     }
+
+    val libraryScreenActive = LocalScreenActive.current
+    PlatformBackHandler(
+        enabled = TvMode.isTv && libraryScreenActive && sourceMode == LibraryViewMode.Cloud && selectedCloudItemKey != null,
+    ) { selectedCloudItemKey = null }
 
     val disintegration = remember { LibraryDisintegrationHolder() }
     val librarySectionsDisplay = if (
@@ -671,7 +681,7 @@ private fun CloudLibrarySearchField(
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().tvTextField(),
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
         placeholder = { Text(stringResource(Res.string.cloud_library_search_label)) },
@@ -1009,10 +1019,12 @@ private fun CloudLibraryFilePicker(
                     )
                 }
             } else {
-                files.forEach { file ->
+                files.forEachIndexed { index, file ->
                     CloudLibraryFileRow(
                         file = file,
                         onClick = { onFileSelected(file) },
+                        // On TV the focused item row is gone once the picker opens; start on the first file.
+                        modifier = if (index == 0) Modifier.tvInitialFocus(item.stableKey) else Modifier,
                     )
                 }
             }

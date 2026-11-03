@@ -2,8 +2,10 @@ package com.nuvio.app.features.player
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,10 +27,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -36,9 +45,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.accentBrush
 import com.nuvio.app.core.ui.themePalette
 import com.nuvio.app.core.ui.nuvioTypeScale
+import com.nuvio.app.core.ui.tvFocusIndicationOrNull
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -121,7 +132,9 @@ internal fun PlayerTimeline(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val isDragged by interactionSource.collectIsDraggedAsState()
-    val isInteracting = enabled && durationMs > 0L && (isPressed || isDragged)
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val isInteracting = enabled && durationMs > 0L && (isPressed || isDragged || (TvMode.isTv && isFocused))
+    val focusManager = LocalFocusManager.current
     val trackThickness by animateDpAsState(
         targetValue = if (isInteracting) 10.dp else 6.dp,
         animationSpec = tween(durationMillis = if (isInteracting) 140 else 180),
@@ -179,6 +192,18 @@ internal fun PlayerTimeline(
                 .height(24.dp)
                 .wrapContentHeight(Alignment.Bottom, unbounded = true)
                 .requiredHeight(48.dp)
+                // TV: the Slider turns Up/Down into value changes (and a seek on key up), which would trap the
+                // remote on it; Up/Down leave the slider instead.
+                .onPreviewKeyEvent { event ->
+                    val isUp = event.key == Key.DirectionUp
+                    if (!TvMode.isTv || !(isUp || event.key == Key.DirectionDown)) return@onPreviewKeyEvent false
+                    if (event.type == KeyEventType.KeyDown) {
+                        focusManager.moveFocus(if (isUp) FocusDirection.Up else FocusDirection.Down)
+                    }
+                    true
+                }
+                // thumb = {} drops the Slider's only focus indication; show the TV outline instead.
+                .indication(interactionSource, tvFocusIndicationOrNull())
                 .semantics { contentDescription = description },
         )
     }

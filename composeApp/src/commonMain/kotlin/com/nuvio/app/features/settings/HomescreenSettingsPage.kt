@@ -365,6 +365,16 @@ private fun HomescreenCatalogList(
                                 onEnabledChange = { HomeCatalogSettingsRepository.setEnabled(item.key, it) },
                                 dragHandleScope = this@ReorderableItem,
                                 onPinnedDragAttempt = onPinnedDragAttempt,
+                                onMoveUp = if (index > 0 && items.getOrNull(index - 1)?.isPinnedToTop != true) {
+                                    { HomeCatalogSettingsRepository.moveUp(item.key) }
+                                } else {
+                                    null
+                                },
+                                onMoveDown = if (index < items.lastIndex) {
+                                    { HomeCatalogSettingsRepository.moveDown(item.key) }
+                                } else {
+                                    null
+                                },
                             )
                         }
                     }

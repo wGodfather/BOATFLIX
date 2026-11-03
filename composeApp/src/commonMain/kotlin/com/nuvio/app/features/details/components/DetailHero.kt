@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.graphicsLayer
 import com.nuvio.app.core.ui.NuvioDesktopImageScaling
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.desktopPageHorizontalPaddingForWidth
 import com.nuvio.app.core.ui.heroStretchHeight
@@ -180,6 +182,7 @@ fun DetailHero(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .focusProperties { canFocus = !TvMode.isTv }
                             .clickable(
                                 enabled = heroTrailerReady,
                                 interactionSource = remember { MutableInteractionSource() },
@@ -194,6 +197,13 @@ fun DetailHero(
                             .padding(
                                 top = heroChromeTopPadding,
                                 end = if (isDesktop) foregroundHorizontalPadding else if (isTablet) 32.dp else 22.dp,
+                            )
+                            .then(
+                                if (TvMode.isTv) {
+                                    Modifier.clickable(enabled = heroTrailerReady, onClick = onHeroTrailerMuteToggle)
+                                } else {
+                                    Modifier
+                                },
                             )
                             .graphicsLayer {
                                 alpha = trailerAlpha * 0.72f

@@ -31,13 +31,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.nuvioTypeScale
+import com.nuvio.app.core.ui.tvInitialFocus
 import com.nuvio.app.features.player.PlayPauseControlButton
 import com.nuvio.app.features.player.PlayerHeaderIconButton
 import com.nuvio.app.features.player.playerHorizontalSafePadding
@@ -59,7 +66,7 @@ internal fun TrailerPlayerControls(
     val isScrubbing = state.scrubPositionMs != null
     val fullscreen = onExitFullscreen != null
     LaunchedEffect(controlsVisible, state.snapshot.isPlaying, isScrubbing) {
-        if (controlsVisible && state.snapshot.isPlaying && !isScrubbing) {
+        if (!TvMode.isTv && controlsVisible && state.snapshot.isPlaying && !isScrubbing) {
             delay(3_000L)
             controlsVisible = false
         }
@@ -68,6 +75,33 @@ internal fun TrailerPlayerControls(
         Modifier.fillMaxSize().then(
             if (canControlPlayback) Modifier.pointerInput(controlsVisible) {
                 detectTapGestures { controlsVisible = !controlsVisible }
+            } else Modifier,
+        ).then(
+            if (TvMode.isTv && canControlPlayback) Modifier.onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.MediaPlayPause -> {
+                        state.togglePlayback()
+                        true
+                    }
+                    Key.MediaPlay -> {
+                        if (!state.snapshot.isPlaying) state.togglePlayback()
+                        true
+                    }
+                    Key.MediaPause -> {
+                        if (state.snapshot.isPlaying) state.togglePlayback()
+                        true
+                    }
+                    Key.MediaFastForward -> {
+                        state.seekTo(state.snapshot.positionMs + 10_000L)
+                        true
+                    }
+                    Key.MediaRewind -> {
+                        state.seekTo(state.snapshot.positionMs - 10_000L)
+                        true
+                    }
+                    else -> false
+                }
             } else Modifier,
         ),
     ) {
@@ -118,7 +152,8 @@ internal fun TrailerPlayerControls(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .padding(bottom = metrics.centerLift),
+                                .padding(bottom = metrics.centerLift)
+                                .tvInitialFocus(),
                         ) {
                             PlayPauseControlButton(
                                 isPlaying = state.snapshot.isPlaying,

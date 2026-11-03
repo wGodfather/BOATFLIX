@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.Icon
@@ -36,6 +38,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -50,8 +55,10 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.NuvioActionLabel
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.NuvioSectionLabel
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioConsumePointerEvents
+import com.nuvio.app.core.ui.tvTextField
 import com.nuvio.app.features.home.HomeCatalogSettingsItem
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.settings_homescreen_collection_with_addon
@@ -115,6 +122,7 @@ internal fun TabletPageHeader(
     title: String,
     showBack: Boolean,
     onBack: () -> Unit,
+    backFocusRequester: FocusRequester? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     Box(
@@ -134,7 +142,8 @@ internal fun TabletPageHeader(
                 NuvioBackButton(
                     onClick = onBack,
                     modifier = Modifier
-                        .size(36.dp),
+                        .size(36.dp)
+                        .then(if (backFocusRequester != null) Modifier.focusRequester(backFocusRequester) else Modifier),
                     shape = tokens.shapes.compactCard,
                     containerColor = tokens.colors.surface,
                     contentColor = tokens.colors.textPrimary,
@@ -378,6 +387,8 @@ internal fun HomescreenCatalogRow(
     onEnabledChange: (Boolean) -> Unit,
     dragHandleScope: ReorderableCollectionItemScope,
     onPinnedDragAttempt: () -> Unit = {},
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val horizontalPadding = if (isTablet) 20.dp else 16.dp
@@ -387,6 +398,8 @@ internal fun HomescreenCatalogRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            // TV: the row must not be a focus stop, or the switch and move buttons inside it are unreachable.
+            .then(if (TvMode.isTv) Modifier.focusProperties { canFocus = false } else Modifier)
             .clickable { onExpandedChange(!expanded) }
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -400,7 +413,8 @@ internal fun HomescreenCatalogRow(
                 modifier = Modifier
                     .weight(1f)
                     .padding(end = 12.dp)
-                    .then(if (isTablet) Modifier.widthIn(max = 560.dp) else Modifier),
+                    .then(if (isTablet) Modifier.widthIn(max = 560.dp) else Modifier)
+                    .then(if (TvMode.isTv) Modifier.clickable { onExpandedChange(!expanded) } else Modifier),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
@@ -473,6 +487,21 @@ internal fun HomescreenCatalogRow(
                             tint = tokens.colors.textMuted.copy(alpha = tokens.opacity.medium),
                         )
                     }
+                } else if (TvMode.isTv) {
+                    IconButton(onClick = { onMoveUp?.invoke() }) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = stringResource(Res.string.settings_homescreen_reorder),
+                            tint = tokens.colors.textMuted.copy(alpha = if (onMoveUp != null) 1f else tokens.opacity.medium),
+                        )
+                    }
+                    IconButton(onClick = { onMoveDown?.invoke() }) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = stringResource(Res.string.settings_homescreen_reorder),
+                            tint = tokens.colors.textMuted.copy(alpha = if (onMoveDown != null) 1f else tokens.opacity.medium),
+                        )
+                    }
                 } else {
                     IconButton(
                         modifier = with(dragHandleScope) {
@@ -504,7 +533,7 @@ internal fun HomescreenCatalogRow(
                 OutlinedTextField(
                     value = item.customTitle,
                     onValueChange = onTitleChange,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().tvTextField(),
                     singleLine = true,
                     label = { Text(stringResource(Res.string.settings_homescreen_display_name)) },
                     placeholder = { Text(item.defaultTitle) },

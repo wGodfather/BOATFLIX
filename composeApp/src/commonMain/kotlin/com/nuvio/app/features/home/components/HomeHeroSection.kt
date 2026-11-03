@@ -78,6 +78,14 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.nuvio.app.core.ui.tvFocusIndicationOrNull
+import com.nuvio.app.core.ui.TvMode
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 
 private const val HERO_BACKGROUND_PARALLAX = 0.055f
 private const val HERO_BACKGROUND_SCALE = 1.14f
@@ -480,7 +488,32 @@ private fun DefaultHomeHeroFrame(
             Box(
                 modifier = Modifier
                     .fillMaxWidth(layout.contentWidthFraction)
-                    .widthIn(max = layout.contentMaxWidth),
+                    .widthIn(max = layout.contentMaxWidth)
+                    .then(
+                        if (TvMode.isTv && onItemClick != null) {
+                            // The per-page titles come and go with the pager, so on TV this stable box
+                            // holds the remote focus instead: OK opens details, LEFT/RIGHT change page.
+                            Modifier
+                                .onPreviewKeyEvent { event ->
+                                    val step = when (event.key) {
+                                        Key.DirectionLeft -> -1
+                                        Key.DirectionRight -> 1
+                                        else -> return@onPreviewKeyEvent false
+                                    }
+                                    if (event.type == KeyEventType.KeyDown) {
+                                        coroutineScope.launch {
+                                            pagerState.animateScrollToPage(pagerState.currentPage + step)
+                                        }
+                                    }
+                                    true
+                                }
+                                .clickable { onItemClick(currentHeroItem(items, pagerState)) }
+                                // Room for the focus outline, which the slightly enlarged title would cross.
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        } else {
+                            Modifier
+                        },
+                    ),
                 contentAlignment = if (layout.isTablet) Alignment.CenterStart else Alignment.Center,
             ) {
                 HeroContentLayers(
@@ -684,6 +717,7 @@ private fun HeroPageIndicatorRow(
             val activeFraction = heroPageVisibility(pagerState, page)
             Box(
                 modifier = Modifier
+                    .focusProperties { canFocus = !TvMode.isTv }
                     .clickable {
                         coroutineScope.launch {
                             pagerState.animateScrollToPage(heroPageForItem(pagerState.currentPage, index, itemCount))
@@ -827,6 +861,7 @@ private fun HeroContentBlock(
                 modifier = Modifier
                     .fillMaxWidth(layout.logoWidthFraction)
                     .aspectRatio(2.6f)
+                    .focusProperties { canFocus = !TvMode.isTv }
                     .clickable(enabled = onItemClick != null) {
                         onItemClick?.invoke(item)
                     },
@@ -839,6 +874,7 @@ private fun HeroContentBlock(
                 text = item.name,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .focusProperties { canFocus = !TvMode.isTv }
                     .clickable(enabled = onItemClick != null) {
                         onItemClick?.invoke(item)
                     },
@@ -895,7 +931,7 @@ private fun DesktopHeroContentBlock(
             .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+                indication = tvFocusIndicationOrNull(),
                 enabled = onItemClick != null,
             ) {
                 onItemClick?.invoke(item)

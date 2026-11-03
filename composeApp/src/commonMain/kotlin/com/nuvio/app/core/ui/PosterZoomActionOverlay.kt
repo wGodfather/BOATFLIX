@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -351,6 +354,18 @@ fun NuvioPosterZoomActionOverlay(
             Column(
                 modifier = Modifier
                     .width(menuWidth)
+                    // TV: keep the remote inside the menu while it is open (BACK still closes it).
+                    .then(
+                        if (TvMode.isTv) {
+                            Modifier
+                                .focusProperties {
+                                    onExit = { if (requestedFocusDirection != FocusDirection.Exit) cancelFocusChange() }
+                                }
+                                .focusGroup()
+                        } else {
+                            Modifier
+                        },
+                    )
                     .graphicsLayer {
                         val progress = menu.value
                         val clamped = progress.coerceIn(0f, 1f)
@@ -379,13 +394,15 @@ fun NuvioPosterZoomActionOverlay(
                         action = action,
                         enabled = phase == PosterZoomPhase.Open,
                         onSelected = { select(action) },
-                        modifier = Modifier.graphicsLayer {
-                            val stagger = index * 0.07f
-                            val progress = ((menu.value.coerceIn(0f, 1f) - stagger) / (1f - stagger))
-                                .coerceIn(0f, 1f)
-                            alpha = progress
-                            translationY = (1f - progress) * NuvioTokens.Space.s8.toPx()
-                        },
+                        modifier = Modifier
+                            .then(if (index == 0) Modifier.tvInitialFocus() else Modifier)
+                            .graphicsLayer {
+                                val stagger = index * 0.07f
+                                val progress = ((menu.value.coerceIn(0f, 1f) - stagger) / (1f - stagger))
+                                    .coerceIn(0f, 1f)
+                                alpha = progress
+                                translationY = (1f - progress) * NuvioTokens.Space.s8.toPx()
+                            },
                     )
                 }
             }

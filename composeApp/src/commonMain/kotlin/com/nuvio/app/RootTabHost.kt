@@ -12,7 +12,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -31,13 +35,18 @@ internal fun RootTabHost(
     modifier: Modifier = Modifier,
     active: Boolean = true,
     profileId: Int? = null,
+    activeTabFocusRequester: FocusRequester? = null,
     content: @Composable (AppScreenTab) -> Unit,
 ) {
     val parentLifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val hostActive = active && parentLifecycleState.isAtLeast(Lifecycle.State.STARTED)
     val focusManager = LocalFocusManager.current
+    // Plain holder (not state): read only when the effect is disposed.
+    val hostFocus = remember { HostFocusHolder() }
     DisposableEffect(selectedTab, hostActive, profileId) {
-        onDispose { focusManager.clearFocus(force = true) }
+        // Clear only focus that is still inside the tabs. When a new screen (e.g. details) has already taken
+        // focus, clearing here would drop that screen's initial focus and leave the remote with nothing focused.
+        onDispose { if (hostFocus.hasFocus) focusManager.clearFocus(force = true) }
     }
 
     key(profileId) {
@@ -47,7 +56,7 @@ internal fun RootTabHost(
         SideEffect { visitedTabs += selectedTab }
 
         Layout(
-            modifier = modifier.fillMaxSize(),
+            modifier = modifier.fillMaxSize().onFocusChanged { hostFocus.hasFocus = it.hasFocus },
             content = {
                 displayedTabs.forEach { tab ->
                     key(tab) {
@@ -55,6 +64,7 @@ internal fun RootTabHost(
                             tab = tab,
                             active = hostActive && tab == selectedTab,
                             stateHolder = tabStateHolder,
+                            focusRequester = activeTabFocusRequester,
                             content = content,
                         )
                     }
@@ -74,6 +84,7 @@ private fun RootTabPane(
     tab: AppScreenTab,
     active: Boolean,
     stateHolder: SaveableStateHolder,
+    focusRequester: FocusRequester?,
     content: @Composable (AppScreenTab) -> Unit,
 ) {
     val lifecycleOwner = rememberLifecycleOwner(
@@ -87,7 +98,12 @@ private fun RootTabPane(
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer()
-                    .focusProperties { canFocus = active }
+                    // Only block hidden tabs. Forcing canFocus = true on the active tab overrode the
+                    // never-focusable scroll container below it, so the D-pad focused the whole list.
+                    .focusProperties { if (!active) canFocus = false }
+                    // Only the visible tab takes requested focus and remembers its last focused item, so
+                    // focus can never be restored into a hidden tab (hidden tabs stay composed).
+                    .then(if (active && focusRequester != null) Modifier.focusRequester(focusRequester).focusRestorer() else Modifier)
                     .pointerInput(active) {
                         if (!active) {
                             awaitPointerEventScope {
@@ -103,4 +119,8 @@ private fun RootTabPane(
             }
         }
     }
+}
+
+private class HostFocusHolder {
+    var hasFocus = false
 }

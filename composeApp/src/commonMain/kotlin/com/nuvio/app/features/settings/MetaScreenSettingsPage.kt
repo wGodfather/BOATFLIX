@@ -26,6 +26,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -51,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.build.TrailerPlaybackMode
 import com.nuvio.app.core.ui.NuvioActionLabel
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.features.details.MetaEpisodeCardStyle
 import com.nuvio.app.features.details.MetaScreenBackgroundMode
 import com.nuvio.app.features.details.MetaScreenSectionItem
@@ -319,6 +322,12 @@ private fun MetaSectionReorderableList(
                             onEnabledChange = { MetaScreenSettingsRepository.setEnabled(item.key, it) },
                             onTabGroupChange = { MetaScreenSettingsRepository.setTabGroup(item.key, it) },
                             dragHandleScope = this@ReorderableItem,
+                            onMoveUp = items.getOrNull(index - 1)?.let { prev ->
+                                { MetaScreenSettingsRepository.moveByKey(item.key, prev.key) }
+                            },
+                            onMoveDown = items.getOrNull(index + 1)?.let { next ->
+                                { MetaScreenSettingsRepository.moveByKey(item.key, next.key) }
+                            },
                         )
                     }
                 }
@@ -337,6 +346,8 @@ private fun MetaSectionRow(
     onEnabledChange: (Boolean) -> Unit,
     onTabGroupChange: (Int?) -> Unit,
     dragHandleScope: ReorderableCollectionItemScope,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
 ) {
     val horizontalPadding = if (isTablet) 20.dp else 16.dp
     val verticalPadding = if (isTablet) 18.dp else 16.dp
@@ -410,24 +421,41 @@ private fun MetaSectionRow(
                     uncheckedTrackColor = MaterialTheme.colorScheme.outlineVariant,
                 ),
             )
-            IconButton(
-                modifier = with(dragHandleScope) {
-                    Modifier.draggableHandle(
-                        onDragStarted = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                        },
-                        onDragStopped = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        },
+            if (TvMode.isTv) {
+                IconButton(onClick = { onMoveUp?.invoke() }) {
+                    Icon(
+                        Icons.Rounded.KeyboardArrowUp,
+                        contentDescription = stringResource(Res.string.action_reorder),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (onMoveUp != null) 1f else 0.38f),
                     )
-                },
-                onClick = {},
-            ) {
-                Icon(
-                    Icons.Rounded.Menu,
-                    contentDescription = stringResource(Res.string.action_reorder),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                }
+                IconButton(onClick = { onMoveDown?.invoke() }) {
+                    Icon(
+                        Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = stringResource(Res.string.action_reorder),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (onMoveDown != null) 1f else 0.38f),
+                    )
+                }
+            } else {
+                IconButton(
+                    modifier = with(dragHandleScope) {
+                        Modifier.draggableHandle(
+                            onDragStarted = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                            },
+                            onDragStopped = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            },
+                        )
+                    },
+                    onClick = {},
+                ) {
+                    Icon(
+                        Icons.Rounded.Menu,
+                        contentDescription = stringResource(Res.string.action_reorder),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 

@@ -110,6 +110,12 @@ fun NuvioFloatingPrompt(
         }
     }
 
+    // TV: the remote cannot swipe the prompt away, so BACK dismisses it. Composed only while visible so it
+    // registers after (and takes priority over) the root tabs BACK handler.
+    if (visible && TvMode.isTv) {
+        PlatformBackHandler(enabled = true) { onDismiss() }
+    }
+
     val navBarBottom = nuvioBottomNavigationBarInsets()
         .asPaddingValues()
         .calculateBottomPadding()

@@ -41,6 +41,7 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.collections_tab_all
 import nuvio.composeapp.generated.resources.streams_refresh
 import org.jetbrains.compose.resources.stringResource
+import com.nuvio.app.core.ui.tvFocusIndicationOrNull
 
 @Composable
 internal fun ProviderFilterRow(
@@ -140,7 +141,7 @@ private fun FilterChip(
             .background(containerColor)
             .clickable(
                 interactionSource = interactionSource,
-                indication = null,
+                indication = tvFocusIndicationOrNull(),
                 onClick = onClick,
             )
             .padding(horizontal = 14.dp),

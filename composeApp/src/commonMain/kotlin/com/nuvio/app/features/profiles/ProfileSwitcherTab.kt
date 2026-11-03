@@ -96,6 +96,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.getString
 import kotlin.math.max
 import kotlin.math.min
+import com.nuvio.app.core.ui.tvFocusIndicationOrNull
 
 @Composable
 fun ProfileSwitcherTab(
@@ -222,7 +223,7 @@ fun ProfileSwitcherTab(
             .onGloballyPositioned { triggerCoordinates = it }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+                indication = tvFocusIndicationOrNull(),
                 onClick = {
                     if (openPopupOnClick && profiles.isNotEmpty()) {
                         showPopup = true
@@ -948,7 +949,7 @@ private fun PopupAddProfileBubble(
             .clip(tokens.shapes.compactCard)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+                indication = tvFocusIndicationOrNull(),
                 onClick = onClick,
             )
             .padding(NuvioTokens.Space.s4),
@@ -1042,7 +1043,7 @@ private fun PopupProfileBubble(
             .clip(tokens.shapes.compactCard)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+                indication = tvFocusIndicationOrNull(),
                 onClick = onClick,
             )
             .padding(NuvioTokens.Space.s4),

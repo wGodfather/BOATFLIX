@@ -21,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.nuvio.app.core.ui.tvInitialFocus
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import nuvio.composeapp.generated.resources.Res
@@ -69,6 +70,8 @@ fun P2pConsentDialog(
                 ) {
                     Button(
                         onClick = onDismiss,
+                        // TV: start on Cancel so OK works at once without enabling P2P by accident.
+                        modifier = Modifier.tvInitialFocus(),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,

@@ -44,6 +44,7 @@ import com.nuvio.app.features.details.MetaPerson
 import com.nuvio.app.features.details.castAvatarSharedTransitionKey
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
+import com.nuvio.app.core.ui.tvFocusIndicationOrNull
 
 @Composable
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -182,7 +183,7 @@ private fun CastItem(
                 if (onClick != null) {
                     Modifier.clickable(
                         interactionSource = clickInteractionSource,
-                        indication = null,
+                        indication = tvFocusIndicationOrNull(),
                         onClick = onClick,
                     )
                 } else {

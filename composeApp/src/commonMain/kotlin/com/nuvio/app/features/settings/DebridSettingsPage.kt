@@ -24,6 +24,8 @@ import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.tvInitialFocus
+import com.nuvio.app.core.ui.tvTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -712,7 +714,9 @@ private fun DebridTemplateDialog(
                 onValueChange = { draft = it },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 140.dp, max = 280.dp),
+                    .heightIn(min = 140.dp, max = 280.dp)
+                    .tvInitialFocus()
+                    .tvTextField(),
                 minLines = 5,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
@@ -1170,7 +1174,9 @@ private fun DebridTextListDialog(
                 onValueChange = { value = it },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 120.dp),
+                    .heightIn(min = 120.dp)
+                    .tvInitialFocus()
+                    .tvTextField(),
                 minLines = 4,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
@@ -1782,7 +1788,7 @@ private fun DebridApiKeyDialog(
                     draft = it
                     validationMessage = null
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().tvInitialFocus().tvTextField(),
                 singleLine = true,
                 placeholder = { Text(placeholder) },
                 colors = OutlinedTextFieldDefaults.colors(

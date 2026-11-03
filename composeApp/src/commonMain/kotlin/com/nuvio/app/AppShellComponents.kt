@@ -1,5 +1,7 @@
 package com.nuvio.app
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -51,6 +53,10 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import com.nuvio.app.core.ui.TvMode
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -227,12 +233,14 @@ internal fun AppTabHost(
     state: AppTabState,
     actions: AppTabActions,
     modifier: Modifier = Modifier,
+    contentFocusRequester: FocusRequester? = null,
 ) {
     RootTabHost(
         selectedTab = selectedTab,
         modifier = modifier,
         active = state.tabsRouteActiveState.value,
         profileId = state.profileId,
+        activeTabFocusRequester = contentFocusRequester,
     ) { tab ->
         when (tab) {
             AppScreenTab.Home -> {
@@ -324,12 +332,16 @@ internal fun TabletFloatingTopBar(
     scrollState: NuvioNavBarScrollState? = null,
     windowWidth: Dp? = null,
     modifier: Modifier = Modifier,
+    contentFocusRequester: FocusRequester? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val statusBarPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     var isProfileSwitcherOpen by remember { mutableStateOf(false) }
+    // TV: a focused pill counts as hovered, so the labels and frosted look show while the remote is on the bar.
+    var barHasFocus by remember { mutableStateOf(false) }
+    val isBarActive = isHovered || barHasFocus
 
     val isNarrowWindow = windowWidth != null && windowWidth < 800.dp
     val isLargeWindow = windowWidth != null && windowWidth > 1600.dp
@@ -339,7 +351,7 @@ internal fun TabletFloatingTopBar(
     val scrollThreshold = if (selectedTab == AppScreenTab.Settings) 70f else 35f
     val isScrolledAwayFromTop = scrollState != null && scrollState.totalScrollOffset > scrollThreshold
     val isScrolled = supportsScrollFrostedHaze && isScrolledAwayFromTop
-    val isFrosted = isScrolled || isHovered || isProfileSwitcherOpen
+    val isFrosted = isScrolled || isBarActive || isProfileSwitcherOpen
 
     val surfaceColor by animateColorAsState(
         targetValue = if (isFrosted) {
@@ -360,7 +372,7 @@ internal fun TabletFloatingTopBar(
         NavBarStyle.EXPANDED -> 1f
         NavBarStyle.COMPACT -> 0f
         else -> { // ADAPTIVE
-            if (isHovered || isProfileSwitcherOpen) {
+            if (isBarActive || isProfileSwitcherOpen) {
                 1f
             } else if (isHeroPresentOnHome) {
                 // Home with hero enabled: compact at top and when scrolled (unless hovered)
@@ -501,10 +513,14 @@ internal fun TabletFloatingTopBar(
                 }
 
                 Row(
-                    modifier = Modifier.padding(
-                        horizontal = if (isNarrowWindow) 8.dp else if (isLargeWindow) 12.dp else NuvioTokens.Space.s10,
-                        vertical = if (isNarrowWindow) 4.dp else tokens.spacing.controlGap,
-                    ),
+                    modifier = Modifier
+                        .padding(
+                            horizontal = if (isNarrowWindow) 8.dp else if (isLargeWindow) 12.dp else NuvioTokens.Space.s10,
+                            vertical = if (isNarrowWindow) 4.dp else tokens.spacing.controlGap,
+                        )
+                        // TV: the geometric focus search finds nothing below the floating bar, so DOWN is routed explicitly.
+                        .then(if (contentFocusRequester != null) Modifier.focusProperties { down = contentFocusRequester } else Modifier)
+                        .then(if (TvMode.isTv) Modifier.onFocusChanged { barHasFocus = it.hasFocus } else Modifier),
                     horizontalArrangement = Arrangement.spacedBy(itemSpacing),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -631,11 +647,16 @@ private fun TabletTopPillItem(
     val startPadding = if (labelFraction > 0.05f) expandedStartPadding else collapsedHorizontalPadding
     val endPadding = if (labelFraction > 0.05f) expandedEndPadding else collapsedHorizontalPadding
 
+    // TV: the ripple's focus overlay is too faint on the translucent bar, so the focused pill gets a white outline.
+    val pillInteraction = remember { MutableInteractionSource() }
+    val pillFocused by pillInteraction.collectIsFocusedAsState()
     Surface(
         onClick = onClick,
         color = selectedBgColor,
         shape = itemShape,
         tonalElevation = if (selected) tokens.elevation.raised else tokens.elevation.flat,
+        border = if (TvMode.isTv && pillFocused) BorderStroke(2.dp, Color.White) else null,
+        interactionSource = pillInteraction,
         modifier = Modifier
             .height(pillHeight)
             .clip(itemShape),

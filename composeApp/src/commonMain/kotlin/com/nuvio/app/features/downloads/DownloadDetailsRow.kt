@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioAsyncImage
+import com.nuvio.app.core.ui.TvMode
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -31,7 +32,7 @@ internal fun DownloadDetailsRow(item: DownloadItem, subtitle: String, onOpen: ()
     var expanded by rememberSaveable(item.id) { mutableStateOf(item.status != DownloadStatus.Completed) }
     val title = if (item.isEpisode) item.episodeTitle?.takeIf { it.isNotBlank() } ?: item.title else item.title
     Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-        .testTag("download-row-${item.id}").clickable(enabled = item.isPlayable, onClick = onOpen),
+        .testTag("download-row-${item.id}").clickable(enabled = item.isPlayable && !TvMode.isTv, onClick = onOpen),
         shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {

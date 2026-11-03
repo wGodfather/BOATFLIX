@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadSourcePanel
 import com.nuvio.app.features.downloads.DownloadSourceSlotWidth
@@ -54,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -149,21 +151,45 @@ internal fun StreamCard(
                     Modifier
                 },
             )
-            .combinedClickable(
-                enabled = enabled,
-                onClick = onClick,
-                onLongClick = if (isDesktop) null else onLongClick,
-            )
-            .secondaryClickAt(
-                if (isDesktop && enabled && onSecondaryClick != null) {
-                    { localPosition -> onSecondaryClick(cardPositionInRoot + localPosition) }
+            .then(
+                // TV: the card's focus target moves to the inner content Row below, so the
+                // download button / progress controls are D-pad reachable siblings, not hidden children.
+                if (TvMode.isTv) {
+                    Modifier
                 } else {
-                    null
+                    Modifier
+                        .combinedClickable(
+                            enabled = enabled,
+                            onClick = onClick,
+                            onLongClick = if (isDesktop) null else onLongClick,
+                        )
+                        .secondaryClickAt(
+                            if (isDesktop && enabled && onSecondaryClick != null) {
+                                { localPosition -> onSecondaryClick(cardPositionInRoot + localPosition) }
+                            } else {
+                                null
+                            },
+                        )
+                        .padding(14.dp)
                 },
-            )
-            .padding(14.dp),
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+      Row(
+        modifier = Modifier
+            .weight(1f)
+            .then(
+                if (TvMode.isTv) {
+                    Modifier
+                        .heightIn(min = 68.dp)
+                        .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick)
+                        .padding(14.dp)
+                } else {
+                    Modifier
+                },
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
         Column(modifier = Modifier.weight(1f)) {
             if (hasBadges && badgePlacement == StreamBadgePlacement.TOP) {
                 StreamCardBadgeRow(
@@ -248,6 +274,7 @@ internal fun StreamCard(
                 )
             }
         }
+      }
         LocalStreamDownloadAction.current?.let { action ->
             val supported = stream.supportsDownloadButton()
             val selected = action.existingDownload?.takeIf { it.matchesSource(stream) }
@@ -258,14 +285,17 @@ internal fun StreamCard(
                 else -> stringResource(Res.string.streams_download_file)
             }
             Spacer(Modifier.width(8.dp))
+            // TV: the outer card has no padding (it moved to the inner content Row), so pad the slot here.
+            val tvSlotPadding = if (TvMode.isTv) Modifier.padding(top = 14.dp, bottom = 14.dp, end = 14.dp) else Modifier
             if (preparing || selected != null) {
                 DownloadSourcePanel(selected, preparing, action.onPause, action.onResume,
-                    action.onRemove, action.onCancelPreparation)
+                    action.onRemove, action.onCancelPreparation, modifier = tvSlotPadding)
             } else {
                 // Keep this action in the source card's scene. A separate tooltip
                 // scene can be disposed while the click replaces it with progress.
                 // The slot shares the progress panel's width so the card does not reflow when a download starts.
-                Box(Modifier.width(DownloadSourceSlotWidth).height(48.dp)
+                Box(tvSlotPadding.width(DownloadSourceSlotWidth).height(48.dp)
+                    .focusProperties { canFocus = !TvMode.isTv }
                     .clickable { /* Consume taps on a disabled download button, too. */ }, contentAlignment = Alignment.Center) {
                     IconButton(
                         onClick = { action.onDownload(stream) },

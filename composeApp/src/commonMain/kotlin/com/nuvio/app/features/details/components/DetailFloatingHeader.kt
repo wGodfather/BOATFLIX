@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -43,6 +44,7 @@ import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.FullscreenActionButton
 import com.nuvio.app.core.ui.fullscreenActionHorizontalInsetForWidth
 import com.nuvio.app.core.ui.isFullscreenActionSupported
+import com.nuvio.app.core.ui.tvFocusDown
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.isIos
 import nuvio.composeapp.generated.resources.*
@@ -58,6 +60,7 @@ fun DetailFloatingHeader(
     onBack: () -> Unit,
     onToggleSaved: () -> Unit,
     modifier: Modifier = Modifier,
+    downFocusRequester: FocusRequester? = null,
 ) {
     val safeAreaTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val headerTopPadding = (safeAreaTop - 6.dp).coerceAtLeast(safeAreaTop * 0.8f)
@@ -109,7 +112,9 @@ fun DetailFloatingHeader(
                     if (interactive) {
                         NuvioBackButton(
                             onClick = onBack,
-                            modifier = Modifier.size(40.dp),
+                            modifier = Modifier
+                                .size(40.dp)
+                                .then(downFocusRequester?.let { Modifier.tvFocusDown(it) } ?: Modifier),
                             containerColor = Color.Transparent,
                             contentColor = MaterialTheme.colorScheme.onBackground,
                             buttonSize = 40.dp,
@@ -156,6 +161,7 @@ fun DetailFloatingHeader(
                         isSaved = isSaved,
                         enabled = interactive,
                         onClick = onToggleSaved,
+                        downFocusRequester = downFocusRequester,
                     )
                     if (isFullscreenActionSupported) {
                         Spacer(modifier = Modifier.width(4.dp))
@@ -186,10 +192,12 @@ private fun DetailFloatingHeaderAction(
     isSaved: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
+    downFocusRequester: FocusRequester? = null,
 ) {
     Box(
         modifier = Modifier
             .size(40.dp)
+            .then(downFocusRequester?.let { Modifier.tvFocusDown(it) } ?: Modifier)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

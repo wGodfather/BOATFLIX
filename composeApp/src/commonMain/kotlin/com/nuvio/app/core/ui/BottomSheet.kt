@@ -2,6 +2,7 @@ package com.nuvio.app.core.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -54,11 +55,13 @@ fun NuvioModalBottomSheet(
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
             sheetState = sheetState,
-            modifier = modifier,
+            // TV: open with the first item focused, so the first OK press works.
+            modifier = modifier.then(if (TvMode.isTv) Modifier.focusGroup().tvInitialFocus() else Modifier),
             containerColor = containerColor,
             contentColor = contentColor,
             shape = shape,
-            dragHandle = if (showDragHandle) {
+            // TV: the drag handle is a focus stop that does nothing with a remote.
+            dragHandle = if (showDragHandle && !TvMode.isTv) {
                 { NuvioBottomSheetDragHandle() }
             } else {
                 null

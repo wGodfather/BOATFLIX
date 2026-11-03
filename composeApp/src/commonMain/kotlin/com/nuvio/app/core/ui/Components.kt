@@ -365,10 +365,12 @@ fun NuvioInputField(
     trailingContent: (@Composable (() -> Unit))? = null,
 ) {
     val tokens = MaterialTheme.nuvio
+    val tvGate = rememberTvTextFieldGate()
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
+        // On TV the remote stops on the field first and OK opens the keyboard (see TvTextFieldNavigation.kt).
+        modifier = modifier.fillMaxWidth().tvTextFieldContainer(tvGate).tvTextFieldInner(tvGate),
         singleLine = true,
         shape = RoundedCornerShape(NuvioTokens.Radius.lg),
         placeholder = {
@@ -507,6 +509,8 @@ fun NuvioStatusModal(
                     Button(
                         onClick = onConfirm,
                         enabled = !isBusy,
+                        // TV: the dialog opens with nothing focused, so OK would do nothing.
+                        modifier = Modifier.tvInitialFocus(key = isBusy),
                         shape = tokens.shapes.button,
                     ) {
                         Text(confirmText)

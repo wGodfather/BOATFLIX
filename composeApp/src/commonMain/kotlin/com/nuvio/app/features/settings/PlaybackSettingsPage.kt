@@ -25,6 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.BasicAlertDialog
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.rememberTvTextFieldGate
+import com.nuvio.app.core.ui.tvInitialFocus
+import com.nuvio.app.core.ui.tvTextFieldContainer
+import com.nuvio.app.core.ui.tvTextFieldInner
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -3107,6 +3111,7 @@ private fun StreamAutoPlayRegexDialog(
 ) {
     var regex by remember(initialRegex) { mutableStateOf(initialRegex) }
     var regexError by remember { mutableStateOf<String?>(null) }
+    val regexGate = rememberTvTextFieldGate()
 
     val invalidRegexPattern = stringResource(Res.string.settings_playback_invalid_regex_pattern)
     val presets = listOf(
@@ -3183,7 +3188,7 @@ private fun StreamAutoPlayRegexDialog(
                 }
 
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().tvInitialFocus().tvTextFieldContainer(regexGate),
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                     border = BorderStroke(
@@ -3200,6 +3205,7 @@ private fun StreamAutoPlayRegexDialog(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .tvTextFieldInner(regexGate)
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
@@ -3271,6 +3277,7 @@ private fun AnimeSkipClientIdDialog(
     onDismiss: () -> Unit,
 ) {
     var value by remember { mutableStateOf(initialValue) }
+    val clientIdGate = rememberTvTextFieldGate()
 
     BasicAlertDialog(onDismissRequest = onDismiss) {
         Surface(
@@ -3294,6 +3301,7 @@ private fun AnimeSkipClientIdDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Surface(
+                    modifier = Modifier.tvInitialFocus().tvTextFieldContainer(clientIdGate),
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
@@ -3303,6 +3311,7 @@ private fun AnimeSkipClientIdDialog(
                         onValueChange = { value = it },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .tvTextFieldInner(clientIdGate)
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = MaterialTheme.colorScheme.onSurface,
@@ -3364,7 +3373,7 @@ private fun IntroDbApiKeyDialog(
                         errorMessage = null
                     },
                     label = stringResource(Res.string.settings_playback_introdb_api_key),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().tvInitialFocus(),
                     isError = errorMessage != null,
                 )
                 if (errorMessage != null) {

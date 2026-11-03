@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioStatusModal
+import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.core.ui.TvMode
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -28,6 +30,7 @@ internal fun rememberDownloadsLibraryContent(onOpenDownload: (DownloadItem) -> U
     }.collectAsStateWithLifecycle()
     var showId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingDeletion by rememberSaveable { mutableStateOf<String?>(null) }
+    PlatformBackHandler(enabled = TvMode.isTv && showId != null) { showId = null }
     pendingDeletion?.let { id ->
         NuvioStatusModal(
             title = stringResource(Res.string.action_delete_confirm_title),

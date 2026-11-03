@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import com.nuvio.app.core.ui.TvMode
+import com.nuvio.app.core.ui.tvTextField
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.settings_hide_secret
 import nuvio.composeapp.generated.resources.settings_show_secret
@@ -37,7 +39,7 @@ internal fun SettingsSecretTextField(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier,
+        modifier = modifier.tvTextField(),
         isError = isError,
         singleLine = true,
         label = { Text(label) },
@@ -47,15 +49,18 @@ internal fun SettingsSecretTextField(
             PasswordVisualTransformation()
         },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        trailingIcon = {
-            IconButton(onClick = { visible = !visible }) {
-                Icon(
-                    imageVector = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                    contentDescription = stringResource(
-                        if (visible) Res.string.settings_hide_secret else Res.string.settings_show_secret,
-                    ),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        // TV: the toggle sits inside the gated field and cannot be reached by the remote.
+        trailingIcon = if (TvMode.isTv) null else {
+            {
+                IconButton(onClick = { visible = !visible }) {
+                    Icon(
+                        imageVector = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        contentDescription = stringResource(
+                            if (visible) Res.string.settings_hide_secret else Res.string.settings_show_secret,
+                        ),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         },
         colors = OutlinedTextFieldDefaults.colors(

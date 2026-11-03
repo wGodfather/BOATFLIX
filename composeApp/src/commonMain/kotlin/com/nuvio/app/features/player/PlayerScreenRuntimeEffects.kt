@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamRequest
@@ -387,6 +388,7 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
         playbackSnapshot.isLoading,
         showParentalGuide,
         errorMessage,
+        TvMode.isTv && tvOverlayOpen,
     ) {
         if (
             !controlsVisible ||
@@ -394,7 +396,9 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
             !playbackSnapshot.isPlaying ||
             playbackSnapshot.isLoading ||
             showParentalGuide ||
-            errorMessage != null
+            errorMessage != null ||
+            // TV: keep the controls while a menu is open, so closing it returns to them.
+            (TvMode.isTv && tvOverlayOpen)
         ) {
             return@LaunchedEffect
         }

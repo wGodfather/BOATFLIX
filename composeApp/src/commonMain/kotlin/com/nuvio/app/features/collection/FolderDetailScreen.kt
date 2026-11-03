@@ -60,6 +60,7 @@ import com.nuvio.app.core.ui.NuvioDesktopVerticalScrollbar
 import com.nuvio.app.core.ui.NuvioPosterCard
 import com.nuvio.app.core.ui.NuvioPosterShape
 import com.nuvio.app.core.ui.NuvioScreenHeader
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.catalogPosterBaseWidthDp
 import com.nuvio.app.core.ui.desktopPageHorizontalPaddingForWidth
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
@@ -357,7 +358,7 @@ private fun TabbedGridContent(
 
     Column(modifier = modifier.fillMaxSize()) {
         if (uiState.tabs.size > 1) {
-            CompositionLocalProvider(LocalRippleConfiguration provides null) {
+            CompositionLocalProvider(LocalRippleConfiguration provides if (TvMode.isTv) LocalRippleConfiguration.current else null) {
                 ScrollableTabRow(
                     selectedTabIndex = uiState.selectedTabIndex,
                     modifier = Modifier.fillMaxWidth(),

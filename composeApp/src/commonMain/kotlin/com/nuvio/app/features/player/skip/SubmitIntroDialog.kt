@@ -29,6 +29,10 @@ import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material3.BasicAlertDialog
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.rememberTvTextFieldGate
+import com.nuvio.app.core.ui.tvInitialFocus
+import com.nuvio.app.core.ui.tvTextFieldContainer
+import com.nuvio.app.core.ui.tvTextFieldInner
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -141,7 +145,7 @@ fun SubmitIntroDialog(
                             icon = Icons.Rounded.PlayCircleOutline,
                             selected = segmentType == "intro",
                             onClick = { onSegmentTypeChange("intro") },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).tvInitialFocus()
                         )
                         SegmentTypeButton(
                             label = stringResource(Res.string.submit_intro_segment_recap),
@@ -295,6 +299,7 @@ private fun TimeInputRow(
     onValueChange: (String) -> Unit,
     onCapture: () -> Unit
 ) {
+    val tvGate = rememberTvTextFieldGate()
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Bottom,
@@ -311,6 +316,7 @@ private fun TimeInputRow(
                 fontWeight = FontWeight.SemiBold,
             )
             Surface(
+                modifier = Modifier.tvTextFieldContainer(tvGate),
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
@@ -320,6 +326,7 @@ private fun TimeInputRow(
                     onValueChange = onValueChange,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .tvTextFieldInner(tvGate)
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                         color = MaterialTheme.colorScheme.onSurface,

@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.tvInitialFocus
 import com.nuvio.app.features.player.EnterImmersivePlayerMode
 import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.PlayerEngineController
@@ -75,7 +76,7 @@ internal fun TrailerPlayer(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (onRetry != null) {
-                    TextButton(onClick = onRetry) { Text(stringResource(Res.string.action_retry)) }
+                    TextButton(onClick = onRetry, modifier = Modifier.tvInitialFocus()) { Text(stringResource(Res.string.action_retry)) }
                 }
             }
         }

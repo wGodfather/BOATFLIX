@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,10 +53,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -69,7 +78,10 @@ import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.PosterCardStyleUiState
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.cardDepthVisual
+import com.nuvio.app.core.ui.tvInitialFocus
+import com.nuvio.app.core.ui.tvTextField
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_reset
 import nuvio.composeapp.generated.resources.settings_card_depth_apply_to
@@ -205,7 +217,7 @@ internal fun LazyListScope.posterCustomizationSettingsContent(
                     OutlinedTextField(
                         value = editingPattern,
                         onValueChange = { editingPattern = it },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().tvTextField(),
                         placeholder = {
                             Text(
                                 text = stringResource(Res.string.settings_custom_poster_placeholder),
@@ -432,6 +444,8 @@ private fun CardDepthFineTuneSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // TV: the 16:9 preview fills most of a 540dp-tall screen; scroll so focused sliders come into view.
+                .then(if (TvMode.isTv) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(start = 20.dp, end = 20.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -481,18 +495,48 @@ private fun CardDepthFineTuneSheet(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            CardDepthTuningPad(
-                edgeStrength = draftEdge,
-                sheenStrength = draftSheen,
-                onChange = { edge, sheen ->
-                    draftEdge = edge
-                    draftSheen = sheen
-                },
-                onCommit = { edge, sheen ->
-                    CardDepthStyleRepository.setEdgeStrength(edge.roundToInt())
-                    CardDepthStyleRepository.setSheenStrength(sheen.roundToInt())
-                },
-            )
+            if (TvMode.isTv) {
+                // TV: the 2D pad is touch-only; use one slider per axis instead.
+                Slider(
+                    value = draftEdge,
+                    onValueChange = { draftEdge = it },
+                    onValueChangeFinished = {
+                        CardDepthStyleRepository.setEdgeStrength(draftEdge.roundToInt())
+                    },
+                    valueRange = 0f..70f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.fillMaxWidth().tvInitialFocus().tvSliderVerticalNavigation(),
+                )
+                Slider(
+                    value = draftSheen,
+                    onValueChange = { draftSheen = it },
+                    onValueChangeFinished = {
+                        CardDepthStyleRepository.setSheenStrength(draftSheen.roundToInt())
+                    },
+                    valueRange = 0f..25f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.fillMaxWidth().tvSliderVerticalNavigation(),
+                )
+            } else {
+                CardDepthTuningPad(
+                    edgeStrength = draftEdge,
+                    sheenStrength = draftSheen,
+                    onChange = { edge, sheen ->
+                        draftEdge = edge
+                        draftSheen = sheen
+                    },
+                    onCommit = { edge, sheen ->
+                        CardDepthStyleRepository.setEdgeStrength(edge.roundToInt())
+                        CardDepthStyleRepository.setSheenStrength(sheen.roundToInt())
+                    },
+                )
+            }
             Text(
                 text = "${stringResource(Res.string.settings_card_depth_coverage_value)}: ${formatDepthPercentage(draftCoverage)}",
                 style = MaterialTheme.typography.labelLarge,
@@ -509,8 +553,28 @@ private fun CardDepthFineTuneSheet(
                     thumbColor = MaterialTheme.colorScheme.primary,
                     activeTrackColor = MaterialTheme.colorScheme.primary,
                 ),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().tvSliderVerticalNavigation(),
             )
+        }
+    }
+}
+
+/** TV only: a Slider takes UP/DOWN as value changes; send them to focus navigation so the remote can leave it. */
+@Composable
+private fun Modifier.tvSliderVerticalNavigation(): Modifier {
+    if (!TvMode.isTv) return this
+    val focusManager = LocalFocusManager.current
+    return onPreviewKeyEvent { event ->
+        when (event.key) {
+            Key.DirectionUp -> {
+                if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(FocusDirection.Up)
+                true
+            }
+            Key.DirectionDown -> {
+                if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(FocusDirection.Down)
+                true
+            }
+            else -> false
         }
     }
 }

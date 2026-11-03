@@ -23,6 +23,8 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -55,6 +57,9 @@ import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.NuvioSectionLabel
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioSurfaceCard
+import com.nuvio.app.core.ui.TvMode
+import com.nuvio.app.core.ui.tvInitialFocus
+import com.nuvio.app.core.ui.tvTextField
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -244,7 +249,7 @@ private fun CollectionReorderableList(
         state = lazyListState,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        itemsIndexed(keyedCollections, key = { _, collection -> collection.lazyKey }) { _, keyedCollection ->
+        itemsIndexed(keyedCollections, key = { _, collection -> collection.lazyKey }) { index, keyedCollection ->
             val collection = keyedCollection.value
             ReorderableItem(reorderableLazyListState, key = keyedCollection.lazyKey) { isDragging ->
                 val elevation by animateDpAsState(if (isDragging) 4.dp else 0.dp)
@@ -259,6 +264,8 @@ private fun CollectionReorderableList(
                         onEdit = { onEdit(collection.id) },
                         onDelete = { onDelete(collection.id) },
                         dragHandleScope = this@ReorderableItem,
+                        index = index,
+                        lastIndex = keyedCollections.lastIndex,
                     )
                 }
             }
@@ -272,6 +279,8 @@ private fun CollectionListItem(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     dragHandleScope: ReorderableCollectionItemScope,
+    index: Int,
+    lastIndex: Int,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
 
@@ -310,25 +319,50 @@ private fun CollectionListItem(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
-                modifier = with(dragHandleScope) {
-                    Modifier.draggableHandle(
-                        onDragStarted = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                        },
-                        onDragStopped = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        },
-                    ).size(36.dp)
-                },
-                onClick = {},
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Menu,
-                    contentDescription = stringResource(Res.string.action_reorder),
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            if (TvMode.isTv) {
+                IconButton(
+                    onClick = { CollectionRepository.moveUp(index) },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                        contentDescription = stringResource(Res.string.action_reorder),
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (index > 0) 1f else 0.38f),
+                    )
+                }
+                IconButton(
+                    onClick = { CollectionRepository.moveDown(index) },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = stringResource(Res.string.action_reorder),
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (index < lastIndex) 1f else 0.38f),
+                    )
+                }
+            } else {
+                IconButton(
+                    modifier = with(dragHandleScope) {
+                        Modifier.draggableHandle(
+                            onDragStarted = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                            },
+                            onDragStopped = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            },
+                        ).size(36.dp)
+                    },
+                    onClick = {},
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Menu,
+                        contentDescription = stringResource(Res.string.action_reorder),
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             Spacer(modifier = Modifier.weight(1f))
             IconButton(
@@ -392,7 +426,9 @@ private fun ImportDialog(
                     onValueChange = onTextChange,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(160.dp),
+                        .height(160.dp)
+                        .tvInitialFocus()
+                        .tvTextField(),
                     placeholder = {
                         Text(
                             stringResource(Res.string.collections_import_json_placeholder),

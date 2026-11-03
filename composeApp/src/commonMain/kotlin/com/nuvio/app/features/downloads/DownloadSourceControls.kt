@@ -29,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -38,6 +39,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.TvMode
+import com.nuvio.app.core.ui.tvInitialFocus
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -67,6 +70,7 @@ internal fun DownloadSourcePanel(
             .background(tone.copy(alpha = .06f), shape)
             .border(1.dp, tone.copy(alpha = .10f), shape)
             // This hit target consumes taps so progress cannot accidentally start playback.
+            .focusProperties { canFocus = !TvMode.isTv }
             .clickable(interactionSource = null, indication = null) {}
             .padding(horizontal = 6.dp, vertical = 10.dp)
             .testTag("download-source-panel"),
@@ -140,7 +144,7 @@ internal fun DownloadSourceControls(
         title = { Text(removeLabel) },
         text = { Text(stringResource(Res.string.boat_download_remove_description)) },
         confirmButton = { TextButton(onClick = { confirmRemoval = false; onRemove(item.id) }) { Text(removeLabel) } },
-        dismissButton = { TextButton(onClick = { confirmRemoval = false }) { Text(stringResource(Res.string.boat_download_keep)) } },
+        dismissButton = { TextButton(onClick = { confirmRemoval = false }, modifier = Modifier.tvInitialFocus()) { Text(stringResource(Res.string.boat_download_keep)) } },
     )
 }
 

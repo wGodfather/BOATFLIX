@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.auth.DeviceLinkAuthFailure
 import com.nuvio.app.core.auth.DeviceLinkAuthState
+import com.nuvio.app.core.ui.tvInitialFocus
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_auth_link_cancel
 import nuvio.composeapp.generated.resources.compose_auth_link_code_expired
@@ -148,7 +149,7 @@ internal fun DeviceLinkAuthSection(
                     Spacer(modifier = Modifier.height(10.dp * scale))
                     Text(
                         text = stringResource(Res.string.compose_auth_link_cancel),
-                        modifier = Modifier.clickable(onClick = onCancel),
+                        modifier = Modifier.tvInitialFocus().clickable(onClick = onCancel),
                         style = MaterialTheme.typography.bodyMedium.copy(
                             color = AuthTextPrimary,
                             fontSize = (13f * scale).sp,
@@ -190,6 +191,7 @@ internal fun DeviceLinkAuthSection(
                     height = height,
                     scale = scale,
                     onClick = onStart,
+                    modifier = Modifier.tvInitialFocus(),
                 )
             }
         }

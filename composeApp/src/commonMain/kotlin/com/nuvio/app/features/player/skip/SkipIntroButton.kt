@@ -31,12 +31,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nuvio.app.core.ui.TvMode
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_skip
 import nuvio.composeapp.generated.resources.player_skip_intro
@@ -108,11 +112,22 @@ fun SkipIntroButton(
         modifier = modifier,
     ) {
         val shape = RoundedCornerShape(16.dp)
+        // TV: OK cannot start a focus search, so the prompt takes focus when it appears over hidden controls.
+        val focusRequester = remember { FocusRequester() }
+        if (TvMode.isTv) {
+            LaunchedEffect(Unit) {
+                if (!controlsVisible) {
+                    withFrameNanos { }
+                    runCatching { focusRequester.requestFocus() }
+                }
+            }
+        }
         Column(
             modifier = Modifier
                 .width(IntrinsicSize.Max)
                 .clip(shape)
                 .background(Color(0xFF1E1E1E).copy(alpha = 0.85f))
+                .focusRequester(focusRequester)
                 .clickable(enabled = canSkip) { onSkip() },
         ) {
             Row(

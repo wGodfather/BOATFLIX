@@ -15,9 +15,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.core.ui.TvMode
+import com.nuvio.app.core.ui.tvInitialFocus
 
 @Composable
 internal fun PlayerOverlayScaffold(
@@ -41,6 +44,9 @@ internal fun PlayerOverlayScaffold(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                // TV: the scrim is not a focus stop; requesting focus on it enters the modal's first item.
+                .focusProperties { canFocus = !TvMode.isTv }
+                .tvInitialFocus()
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,

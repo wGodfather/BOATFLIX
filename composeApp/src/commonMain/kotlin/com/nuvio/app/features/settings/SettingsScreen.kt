@@ -40,10 +40,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -61,6 +63,7 @@ import com.nuvio.app.core.ui.NuvioDesktopVerticalScrollbar
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.isLiquidGlassNativeTabBarSupported
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
@@ -567,7 +570,7 @@ private fun MobileSettingsScreen(
     val saveableStateHolder = rememberSaveableStateHolder()
     saveableStateHolder.SaveableStateProvider(page.name) {
         var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
-        var rootSearchVisible by rememberSaveable { mutableStateOf(false) }
+        var rootSearchVisible by rememberSaveable { mutableStateOf(TvMode.isTv) }
         var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
         val listState = rememberLazyListState()
         ScreenActivityEffect(listState) { active ->
@@ -1021,8 +1024,16 @@ private fun TabletSettingsScreen(
         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
             saveableStateHolder.SaveableStateProvider(page.name) {
                 var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
-                var rootSearchVisible by rememberSaveable { mutableStateOf(false) }
+                var rootSearchVisible by rememberSaveable { mutableStateOf(TvMode.isTv) }
                 var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
+                // TV: the entry that opened this page has left composition; move focus to the new page's back button once.
+                val tvBackFocusRequester = remember { FocusRequester() }
+                if (TvMode.isTv) {
+                    LaunchedEffect(Unit) {
+                        withFrameNanos { }
+                        runCatching { tvBackFocusRequester.requestFocus() }
+                    }
+                }
                 val hapticFeedback = LocalHapticFeedback.current
                 val hapticScope = rememberCoroutineScope()
                 val searchEntries: @Composable () -> List<SettingsSearchEntry> = {
@@ -1126,6 +1137,7 @@ private fun TabletSettingsScreen(
                                     },
                                     showBack = previousPage != null,
                                     onBack = { if (previousPage != null) onNavigateBack() },
+                                    backFocusRequester = tvBackFocusRequester,
                                 )
                             }
                         }

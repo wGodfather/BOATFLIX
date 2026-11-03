@@ -49,6 +49,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.nuvio.app.core.ui.TvMode
+import com.nuvio.app.core.ui.tvInitialFocus
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -110,6 +115,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
+import com.nuvio.app.core.ui.tvFocusIndicationOrNull
 
 // ---------------------------------------------------------------------------
 // Streams Screen
@@ -837,6 +843,16 @@ internal fun StreamList(
     val streamSections = remember(filteredGroups, torrentSourcesText) {
         buildStreamSectionRenderModels(filteredGroups, torrentSourcesText)
     }
+    // TV: nothing on this screen asks for focus, so move it to the first stream card once it is laid out.
+    val tvFirstStreamFocus = remember { FocusRequester() }
+    val tvFirstStreamKey = if (TvMode.isTv) streamSections.firstOrNull()?.sources?.firstOrNull()?.streams?.firstOrNull()?.lazyKey else null
+    var tvInitialFocusDone by remember { mutableStateOf(false) }
+    LaunchedEffect(tvFirstStreamKey) {
+        if (tvFirstStreamKey != null && !tvInitialFocusDone) {
+            withFrameNanos { } // wait until the item is laid out and attached
+            tvInitialFocusDone = runCatching { tvFirstStreamFocus.requestFocus() }.isSuccess
+        }
+    }
     val torrentNotSupportedText = stringResource(Res.string.streams_torrent_not_supported)
     val listState = rememberLazyListState()
     val fetchingText = stringResource(Res.string.streams_fetching)
@@ -895,6 +911,8 @@ internal fun StreamList(
                             onStreamSecondaryClick = onStreamSecondaryClick,
                             resumePositionMs = resumePositionMs,
                             resumeProgressFraction = resumeProgressFraction,
+                            tvFocusKey = tvFirstStreamKey,
+                            tvFocusRequester = tvFirstStreamFocus,
                         )
                     }
                     if (anyLoading) {
@@ -984,6 +1002,8 @@ private fun LazyListScope.streamSection(
     onStreamSecondaryClick: (StreamItem, Offset) -> Unit,
     resumePositionMs: Long?,
     resumeProgressFraction: Float?,
+    tvFocusKey: String? = null,
+    tvFocusRequester: FocusRequester? = null,
 ) {
     val group = section.group
     if (group.streams.isEmpty() && !group.isLoading) return
@@ -1045,6 +1065,11 @@ private fun LazyListScope.streamSection(
                     if (stream.playableDirectUrl != null || stream.shouldOpenExternally || stream.isAddonDebridCandidate || stream.isTorrentStream || stream.p2pInfoHash != null) {
                         onStreamSecondaryClick(stream, position)
                     }
+                },
+                modifier = if (tvFocusRequester != null && renderItem.lazyKey == tvFocusKey) {
+                    Modifier.focusRequester(tvFocusRequester)
+                } else {
+                    Modifier
                 },
             )
             Spacer(modifier = Modifier.height(10.dp))
@@ -1314,7 +1339,7 @@ private fun DesktopStreamActionRow(
             .hoverable(interactionSource)
             .clickable(
                 interactionSource = interactionSource,
-                indication = null,
+                indication = tvFocusIndicationOrNull(),
                 onClick = onSelected,
             )
             .padding(horizontal = 10.dp),
@@ -1439,6 +1464,7 @@ private fun StreamActionsSheet(
             NuvioBottomSheetActionRow(
                 icon = Icons.Rounded.ContentCopy,
                 title = stringResource(Res.string.streams_copy_link),
+                modifier = Modifier.tvInitialFocus(),
                 onClick = {
                     onCopyLink(stream)
                     coroutineScope.launch {

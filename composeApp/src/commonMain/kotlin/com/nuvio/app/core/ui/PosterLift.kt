@@ -115,7 +115,7 @@ internal fun Modifier.posterCardClickable(
         .then(posterModifier)
         .combinedClickable(
             interactionSource = interactionSource,
-            indication = if (!isDesktop && onPosterClickAnchor == null) LocalIndication.current else null,
+            indication = if (!isDesktop && onPosterClickAnchor == null) LocalIndication.current else tvFocusIndicationOrNull(),
             onClick = {
                 if (onClick != null) {
                     source.bounds?.let { bounds ->

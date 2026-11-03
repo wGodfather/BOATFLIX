@@ -31,6 +31,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,6 +55,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +73,7 @@ import com.nuvio.app.core.ui.NuvioSectionLabel
 import com.nuvio.app.core.ui.NuvioSurfaceCard
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.trakt.TraktPublicListSearchResult
 import nuvio.composeapp.generated.resources.*
@@ -239,9 +245,10 @@ fun CollectionEditorScreen(
         return
     }
 
+    val listFocus = remember { FocusRequester() }
     Box(modifier = Modifier.fillMaxSize()) {
         NuvioScreen(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().focusRequester(listFocus),
         ) {
             stickyHeader {
                 NuvioScreenHeader(
@@ -458,7 +465,8 @@ fun CollectionEditorScreen(
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .focusProperties { if (TvMode.isTv) up = listFocus },
             color = MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
             tonalElevation = 6.dp,
             shadowElevation = 10.dp,
@@ -509,7 +517,7 @@ private fun FolderReorderableList(
         state = lazyListState,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        itemsIndexed(folders, key = { _, folder -> folder.id }) { _, folder ->
+        itemsIndexed(folders, key = { _, folder -> folder.id }) { index, folder ->
             ReorderableItem(reorderableLazyListState, key = folder.id) { isDragging ->
                 val elevation by animateDpAsState(if (isDragging) 4.dp else 0.dp)
 
@@ -523,6 +531,8 @@ private fun FolderReorderableList(
                         onEdit = { onEdit(folder.id) },
                         onDelete = { onDelete(folder.id) },
                         dragHandleScope = this@ReorderableItem,
+                        index = index,
+                        lastIndex = folders.lastIndex,
                     )
                 }
             }
@@ -536,6 +546,8 @@ private fun FolderListItem(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     dragHandleScope: ReorderableCollectionItemScope,
+    index: Int,
+    lastIndex: Int,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
 
@@ -583,25 +595,50 @@ private fun FolderListItem(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
-                modifier = with(dragHandleScope) {
-                    Modifier.draggableHandle(
-                        onDragStarted = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                        },
-                        onDragStopped = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        },
-                    ).size(36.dp)
-                },
-                onClick = {},
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Menu,
-                    contentDescription = stringResource(Res.string.action_reorder),
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            if (TvMode.isTv) {
+                IconButton(
+                    onClick = { CollectionEditorRepository.moveFolderUp(index) },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                        contentDescription = stringResource(Res.string.action_reorder),
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (index > 0) 1f else 0.38f),
+                    )
+                }
+                IconButton(
+                    onClick = { CollectionEditorRepository.moveFolderDown(index) },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = stringResource(Res.string.action_reorder),
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (index < lastIndex) 1f else 0.38f),
+                    )
+                }
+            } else {
+                IconButton(
+                    modifier = with(dragHandleScope) {
+                        Modifier.draggableHandle(
+                            onDragStarted = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                            },
+                            onDragStopped = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            },
+                        ).size(36.dp)
+                    },
+                    onClick = {},
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Menu,
+                        contentDescription = stringResource(Res.string.action_reorder),
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             Spacer(modifier = Modifier.weight(1f))
             IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
@@ -643,8 +680,9 @@ private fun FolderEditorPage(
         onBack()
     }
 
+    val listFocus = remember { FocusRequester() }
     Box(modifier = Modifier.fillMaxSize()) {
-        NuvioScreen(modifier = Modifier.fillMaxSize()) {
+        NuvioScreen(modifier = Modifier.fillMaxSize().focusRequester(listFocus)) {
             stickyHeader {
                 NuvioScreenHeader(
                     title = if (state.folders.any { it.id == folder.id }) {
@@ -916,7 +954,8 @@ private fun FolderEditorPage(
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .focusProperties { if (TvMode.isTv) up = listFocus },
             color = MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
             tonalElevation = 6.dp,
             shadowElevation = 10.dp,
@@ -1053,8 +1092,9 @@ private fun TmdbSourcePickerScreen(
         onBack()
     }
 
+    val listFocus = remember { FocusRequester() }
     Box(modifier = Modifier.fillMaxSize()) {
-        NuvioScreen(modifier = Modifier.fillMaxSize()) {
+        NuvioScreen(modifier = Modifier.fillMaxSize().focusRequester(listFocus)) {
             stickyHeader {
                 NuvioScreenHeader(
                     title = stringResource(Res.string.collections_editor_tmdb_sources),
@@ -1590,7 +1630,8 @@ private fun TmdbSourcePickerScreen(
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .focusProperties { if (TvMode.isTv) up = listFocus },
                 color = MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
                 tonalElevation = 6.dp,
                 shadowElevation = 10.dp,
@@ -1647,8 +1688,9 @@ private fun TraktSourcePickerScreen(
         onBack()
     }
 
+    val listFocus = remember { FocusRequester() }
     Box(modifier = Modifier.fillMaxSize()) {
-        NuvioScreen(modifier = Modifier.fillMaxSize()) {
+        NuvioScreen(modifier = Modifier.fillMaxSize().focusRequester(listFocus)) {
             stickyHeader {
                 NuvioScreenHeader(
                     title = if (state.editingTraktSourceIndex != null) {
@@ -1781,7 +1823,8 @@ private fun TraktSourcePickerScreen(
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .focusProperties { if (TvMode.isTv) up = listFocus },
             color = MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
             tonalElevation = 6.dp,
             shadowElevation = 10.dp,

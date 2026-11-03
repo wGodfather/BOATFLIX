@@ -53,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -72,6 +74,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
+import com.nuvio.app.core.ui.tvFocusIndicationOrNull
+import com.nuvio.app.core.ui.tvFocusDown
 
 @Composable
 fun ProfileSelectionScreen(
@@ -89,6 +93,7 @@ fun ProfileSelectionScreen(
     var pinDialogProfile by remember { mutableStateOf<NuvioProfile?>(null) }
     var isEditMode by remember { mutableStateOf(false) }
     var hoveredProfileIndex by remember { mutableStateOf<Int?>(null) }
+    val contentFocus = remember { FocusRequester() }
 
     val titleAlpha = remember { Animatable(0f) }
     val titleOffset = remember { Animatable(20f) }
@@ -165,6 +170,7 @@ fun ProfileSelectionScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .focusRequester(contentFocus)
                     .padding(top = statusBarTop)
                     .then(
                         if (isTabletLayout) {
@@ -329,7 +335,8 @@ fun ProfileSelectionScreen(
                 onClick = onBack,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 16.dp, top = statusBarTop + 8.dp),
+                    .padding(start = 16.dp, top = statusBarTop + 8.dp)
+                    .tvFocusDown(contentFocus),
             )
         }
 
@@ -423,7 +430,7 @@ private fun ProfileAvatarCard(
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
-                indication = null,
+                indication = tvFocusIndicationOrNull(),
                 onClick = onClick,
             )
             .padding(8.dp),
@@ -573,7 +580,7 @@ private fun AddProfileCard(
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
-                indication = null,
+                indication = tvFocusIndicationOrNull(),
                 onClick = onClick,
             )
             .padding(8.dp),

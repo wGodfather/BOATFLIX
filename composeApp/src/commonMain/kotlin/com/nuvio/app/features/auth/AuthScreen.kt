@@ -42,6 +42,10 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.TvMode
+import com.nuvio.app.core.ui.rememberTvTextFieldGate
+import com.nuvio.app.core.ui.tvTextFieldContainer
+import com.nuvio.app.core.ui.tvTextFieldInner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -62,6 +66,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -582,6 +587,8 @@ private fun AuthLargeLayout(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    // TV: the 540dp-tall screen cannot fit the whole form, so let it scroll instead of squeezing the bottom controls.
+                    .then(if (TvMode.isTv) Modifier.verticalScroll(rememberScrollState()).padding(vertical = 24.dp) else Modifier)
                     .padding(horizontal = formHorizontalPadding),
             ) {
                 AuthHeading(
@@ -889,12 +896,16 @@ private fun AuthTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
     val shape = RoundedCornerShape(14.dp)
+    var focused by remember { mutableStateOf(false) }
+    val tvGate = rememberTvTextFieldGate()
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(metrics.fieldHeight)
             .background(metrics.fieldBackground, shape)
-            .border(1.dp, AuthFieldBorder, shape)
+            .border(if (focused && TvMode.isTv) 3.dp else 1.dp, if (focused && TvMode.isTv) Color.White else AuthFieldBorder, shape)
+            .onFocusChanged { focused = it.hasFocus }
+            .tvTextFieldContainer(tvGate, showFocusOutline = false)
             .padding(horizontal = metrics.fieldHorizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -910,7 +921,8 @@ private fun AuthTextField(
             onValueChange = onValueChange,
             modifier = Modifier
                 .weight(1f)
-                .fillMaxHeight(),
+                .fillMaxHeight()
+                .tvTextFieldInner(tvGate),
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(
                 color = AuthTextPrimary,
@@ -1102,10 +1114,11 @@ internal fun AuthSecondaryButton(
     height: Dp,
     scale: Float,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Button(
         onClick = onClick,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(height),
         enabled = enabled,

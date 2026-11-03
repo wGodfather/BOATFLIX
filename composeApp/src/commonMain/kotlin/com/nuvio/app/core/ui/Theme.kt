@@ -242,7 +242,7 @@ fun NuvioTheme(
         ),
         LocalNuvioThemeTokens provides tokens,
         LocalNuvioTypeScale provides NuvioTypeTokens,
-        LocalRippleConfiguration provides NuvioRippleConfiguration,
+        LocalRippleConfiguration provides if (TvMode.isTv) TvRippleConfiguration else NuvioRippleConfiguration,
         LocalAppTheme provides appTheme,
         LocalThemePalette provides palette,
     ) {
@@ -250,7 +250,14 @@ fun NuvioTheme(
             colorScheme = colorScheme,
             typography = NuvioTypography,
         ) {
-            SkeletonAnimationProvider(content = content)
+            if (TvMode.isTv) {
+                // MaterialTheme installs ripple as LocalIndication; on TV every default clickable gets a focus outline instead.
+                CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides TvFocusIndication) {
+                    SkeletonAnimationProvider(content = content)
+                }
+            } else {
+                SkeletonAnimationProvider(content = content)
+            }
         }
     }
 }

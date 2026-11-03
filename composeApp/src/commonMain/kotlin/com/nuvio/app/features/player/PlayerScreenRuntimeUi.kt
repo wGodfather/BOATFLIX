@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,7 +12,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import co.touchlab.kermit.Logger
@@ -19,6 +35,7 @@ import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.i18n.localizedByteUnit
 import com.nuvio.app.core.ui.AppPresenceState
 import com.nuvio.app.core.ui.PresenceSnapshot
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.themePalette
 import com.nuvio.app.features.debrid.DebridSettingsRepository
@@ -452,10 +469,76 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
     val gestureCallbacks = rememberSurfaceGestureCallbacks()
     val playbackGesturesEnabled = initialLoadCompleted && errorMessage == null
 
+    // TV: the remote always needs a focused element. Whenever nothing in the player holds focus (controls
+    // hidden, a menu or prompt closed), focus goes to play/pause if the controls are showing, otherwise to
+    // an invisible key catcher that reveals the controls (OK/Up/Down) and seeks (Left/Right).
+    val tvSurfaceFocus = remember { FocusRequester() }
+    val tvPlayPauseFocus = remember { FocusRequester() }
+    var tvPlayerHasFocus by remember { mutableStateOf(false) }
+    var tvSurfaceFocused by remember { mutableStateOf(false) }
+    var tvBackHidControls by remember { mutableStateOf(false) }
+    val tvMenuOpen = tvOverlayOpen
+    if (TvMode.isTv) {
+        LaunchedEffect(tvPlayerHasFocus, tvMenuOpen) {
+            if (tvPlayerHasFocus || tvMenuOpen) return@LaunchedEffect
+            withFrameNanos { }
+            if (controlsVisible) runCatching { tvPlayPauseFocus.requestFocus() }
+            if (!tvPlayerHasFocus) runCatching { tvSurfaceFocus.requestFocus() }
+        }
+        LaunchedEffect(controlsVisible) {
+            if (!controlsVisible || tvMenuOpen) return@LaunchedEffect
+            withFrameNanos { }
+            // Only take focus from the key catcher (or from nowhere), never from a prompt the user is on.
+            if (!tvPlayerHasFocus || tvSurfaceFocused) runCatching { tvPlayPauseFocus.requestFocus() }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { layoutSize = it }
+            .then(
+                if (TvMode.isTv) {
+                    Modifier
+                        .onFocusChanged { tvPlayerHasFocus = it.hasFocus }
+                        .onPreviewKeyEvent { event ->
+                            // Any remote key keeps the controls from auto-hiding while the user navigates them.
+                            if (event.type == KeyEventType.KeyDown) controlsActivityTick += 1
+                            when (event.key) {
+                                // Handled here so the runtime play state stays in sync; the media session
+                                // would pause the engine directly and leave shouldPlay stale.
+                                Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> {
+                                    if (event.type == KeyEventType.KeyDown) {
+                                        val play = when (event.key) {
+                                            Key.MediaPlay -> true
+                                            Key.MediaPause -> false
+                                            else -> !playbackSnapshot.isPlaying
+                                        }
+                                        if (play != playbackSnapshot.isPlaying) togglePlayback()
+                                    }
+                                    true
+                                }
+                                // BACK hides the controls first; the next BACK leaves the player. The matching
+                                // KeyUp is consumed too, because the system handles BACK on KeyUp.
+                                Key.Back -> when {
+                                    event.type == KeyEventType.KeyDown && controlsVisible && !tvMenuOpen -> {
+                                        controlsVisible = false
+                                        tvBackHidControls = true
+                                        true
+                                    }
+                                    event.type == KeyEventType.KeyUp && tvBackHidControls -> {
+                                        tvBackHidControls = false
+                                        true
+                                    }
+                                    else -> false
+                                }
+                                else -> false
+                            }
+                        }
+                } else {
+                    Modifier
+                },
+            )
             .playerSurfaceTapGestures(
                 layoutSize = layoutSize,
                 playbackGesturesEnabled = playbackGesturesEnabled,
@@ -485,6 +568,37 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
                 commitHorizontalSeekState = gestureCallbacks.commitHorizontalSeek,
             ),
     ) {
+        if (TvMode.isTv) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .focusRequester(tvSurfaceFocus)
+                    .focusProperties { canFocus = !tvMenuOpen }
+                    .onFocusChanged { tvSurfaceFocused = it.isFocused }
+                    .onKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                        when (event.key) {
+                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionUp, Key.DirectionDown -> {
+                                if (controlsVisible) {
+                                    runCatching { tvPlayPauseFocus.requestFocus() }
+                                } else {
+                                    controlsVisible = true
+                                }
+                                true
+                            }
+                            Key.DirectionLeft, Key.DirectionRight -> {
+                                // Seek without bringing up the controls; the seek feedback shows the jump.
+                                val wasVisible = controlsVisible
+                                seekBy(if (event.key == Key.DirectionRight) 10_000L else -10_000L)
+                                controlsVisible = wasVisible
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                    .focusable(),
+            )
+        }
         if (renderPlayerSurface) {
             val surfaceSource = currentPlayerSurfaceSource
             val sourceAvailable = surfaceSource != null
@@ -566,7 +680,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         }
 
         if (!isDesktop) {
-            RenderPlayerControls(displayedPositionMs = displayedPositionMs, isEpisode = isEpisode)
+            RenderPlayerControls(
+                displayedPositionMs = displayedPositionMs,
+                isEpisode = isEpisode,
+                playPauseFocusRequester = tvPlayPauseFocus,
+            )
         }
         RenderPlaybackOverlays(
             runtime = runtime,
@@ -596,16 +714,26 @@ private fun p2pConnectingPhaseLabel(phase: String): String = when (phase) {
     )
 }
 
+/** TV: an in-player menu or the error overlay is open, so the controls behind it must not take remote focus. */
+internal val PlayerScreenRuntime.tvOverlayOpen: Boolean
+    get() = showAudioModal || showSubtitleModal || showVideoSettingsModal || showSourcesPanel || showEpisodesPanel ||
+        errorMessage != null
+
 private fun PlayerScreenRuntime.currentInitialPositionRequestKey(): String? {
     val positionMs = activeInitialPositionMs.takeIf { it > 0L } ?: return null
     return "$activePlaybackIdentity:${activeVideoId.orEmpty()}:$positionMs"
 }
 
 @Composable
-private fun PlayerScreenRuntime.RenderPlayerControls(displayedPositionMs: Long, isEpisode: Boolean) {
+private fun PlayerScreenRuntime.RenderPlayerControls(
+    displayedPositionMs: Long,
+    isEpisode: Boolean,
+    playPauseFocusRequester: FocusRequester,
+) {
     val isInPip = rememberIsInPictureInPicture()
     AnimatedVisibility(
-        visible = (controlsVisible || showParentalGuide) && !playerControlsLocked && !isInPip,
+        visible = (controlsVisible || showParentalGuide) && !playerControlsLocked && !isInPip &&
+            !(TvMode.isTv && tvOverlayOpen),
         enter = fadeIn(),
         exit = fadeOut(),
     ) {
@@ -715,6 +843,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(displayedPositionMs: Long, 
             },
             horizontalSafePadding = horizontalSafePadding,
             modifier = Modifier.fillMaxSize(),
+            playPauseFocusRequester = playPauseFocusRequester,
         )
     }
 }

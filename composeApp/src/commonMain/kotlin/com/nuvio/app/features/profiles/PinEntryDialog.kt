@@ -56,6 +56,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.TvMode
+import com.nuvio.app.core.ui.tvInitialFocus
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
@@ -115,15 +117,15 @@ fun PinEntryDialog(
     }
 
     LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+        // TV: initial focus goes to the "1" key instead (a focusable Surface would wrap the keypad and hide it from the D-pad).
+        if (!TvMode.isTv) focusRequester.requestFocus()
     }
 
     BasicAlertDialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .focusRequester(focusRequester)
-                .focusable()
+                .then(if (TvMode.isTv) Modifier else Modifier.focusRequester(focusRequester).focusable())
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     val digit = event.utf16CodePoint.takeIf { it in '0'.code..'9'.code }?.toChar()?.toString()
@@ -290,6 +292,7 @@ private fun PinKeypad(
                         else -> {
                             Box(
                                 modifier = Modifier
+                                    .then(if (key == "1") Modifier.tvInitialFocus() else Modifier)
                                     .size(64.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
