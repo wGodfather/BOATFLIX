@@ -1,32 +1,22 @@
-# BOATFLIX 1.41 — Daha güçlü torrent akışı, dil bilgisi ve indirme düzeltmeleri
+# BOATFLIX 1.42 — Android TV / Google TV kumanda desteği (ön sürüm)
 
-## Torrent akışı
-- **Windows:** TorrServer artık uygulamanın yazdığı ayarlarla başlar. Ayarlardaki "Torrent önbellek boyutu" (2/5/10 GB) Windows'ta da geçerlidir ve disk önbelleği olarak kullanılır; "Kalıcı önbellek yok" seçeneğinde 256 MB bellek önbelleği kullanılır (önceden sabit 64 MB idi). Torrent başına eş bağlantı sınırı 25'ten 100'e çıkarıldı. Önbelleği temizle artık disk önbelleğini de siler.
-- **Android / Android TV / Google TV:** motorun bellek içi parça önbelleği 64 MB'tan 256 MB'a çıkarıldı (düşük bellekli cihazlarda 128 MB). Oynatıcının ileri tamponu 70 saniyeden 120 saniyeye çıkarıldı (düşük bellekli cihazlarda 70 saniye kalır). Varsayılan torrent profili "Hızlı" oldu; daha önce profil seçtiyseniz seçiminiz korunur.
-- Kaynak kartlarındaki "👤" sayısı indeksleyicinin bildirdiği seed sayısıdır, bağlanan eş sayısı değildir. Gerçek değerler oynatıcı istatistik katmanında görünür.
-- Windows'ta `%APPDATA%\BOATFLIX\logs\playback.log` ve `torrserver.log` dosyaları oynatma donmalarının nedenini (ağ mı, çözücü mü) ayırt etmek için tutulur.
+## Kumanda ile kullanım
+- Uygulama artık Android TV ve Google TV kumandasıyla baştan sona kullanılabilir. Seçili öğe beyaz çerçeve ve hafif büyütmeyle belirgin şekilde gösterilir; üst menüde seçili sekme de çerçevelenir.
+- Tablet/TV düzeninde sekmeler iki kez görünüyordu; görünmeyen ikinci sekme çubuğu kaldırıldı.
+- Üst menüden aşağı basınca odak sayfanın içeriğine geçer. Ana sayfada, ayrıntı sayfasında, kataloglarda, kişi ve koleksiyon sayfalarında geri düğmesinden içeriğe inilemeyen hata düzeltildi. Gizli sekmeler artık odak alamaz.
+- Ana sayfadaki büyük tanıtım alanında Tamam ayrıntıları açar, sol/sağ tuşları sonraki ve önceki içeriğe geçer.
+- Ayrıntı sayfası Oynat düğmesi seçili olarak açılır; kaynak listesi ilk kaynak seçili açılır. Pencereler, alt menüler ve ayar alt sayfaları açıldığında ilk düğme seçilidir, böylece ilk Tamam tuşu çalışır.
+- Metin alanları (giriş, arama, eklenti adresi, API anahtarları) kumandayı kilitlemez: alan seçilince klavye açılmaz, Tamam ile yazmaya başlanır, yukarı/aşağı ile alandan çıkılır.
+- Sürükleyerek sıralanan listelere (ana sayfa katalogları, ayrıntı bölümleri, koleksiyonlar) TV'de yukarı/aşağı düğmeleri eklendi. Kart içindeki indirme ve duraklatma düğmelerine kumandayla ulaşılabilir.
 
-## Kaynaklar ve dosya ayrıntıları
-- Bölüm kaynak kartları sadeleştirildi: bölüm, torrent adı, kısa özet ve sağlayıcı satırı (seed/dil). Dosya ayrıntıları istek üzerine yüklenir.
-- Dosya ayrıntılarında ses ve altyazı dilleri gösterilir. Windows'ta gerçek akış dilleri okunur; diğer platformlarda ve okunamayan kaynaklarda sürüm adından çıkarım yapılır ve "(başlıktan)" notu eklenir.
-- Tek sağlayıcı sonuç verdiğinde sağlayıcı filtre sekmeleri gizlenir.
-
-## İndirmeler
-- İndirme paneli yeniden tasarlandı: halka, tek satır hız, kısaltılmış kalan süre, duraklat/iptal düğmeleri.
-- Duraklat/devam ettir düzeltildi: önceki sürümde duraklatma anında etkili olmuyor, devam ettirince ikinci bir yazıcı açılıyor ve ilerleme sıfırda kalıyordu.
-- Doğrulama sırasında yetkilendirme başlıkları ffprobe komut satırına verilmez.
-
-## Eklenti ve anahtarlar
-- Uygulama TMDB anahtarını kendi içinde taşır; eklenti ve public BOAT deposu anahtar içermez. Eklenti deposunu yeniledikten sonra B.O.A.T 1.12.1 kullanılır. Bu sürümden önceki uygulamalar, public eklenti yapılandırmasından anahtar okuyamayacağı için TMDB kataloglarını kaybedebilir; 1.41'e güncelleyin.
-- Güncelleme denetimi kaynağa erişilemediğinde artık "güncelsiniz" yerine açık bir hata gösterir.
-
-## Diğer
-- Türkçe arayüzde sabit kodlanmış hata metinleri kaynak dizesine taşındı; kaçış hatası nedeniyle görünen fazla ters eğik çizgiler kaldırıldı.
-- İndirme kayıtları, Trakt yorum sayfalaması ve animasyonlu kart döngüsündeki eşzamanlılık hataları düzeltildi.
+## Oynatıcı
+- Kontroller gizliyken Tamam veya yukarı/aşağı kontrolleri gösterir; sol/sağ 10 saniye geri/ileri sarar. Geri tuşu önce kontrolleri gizler, ikinci basışta oynatıcıdan çıkar.
+- İlerleme çubuğu yukarı/aşağı tuşlarını artık yutmaz. Altyazı, ses, kaynak ve bölüm menüleri açıldığında ilk seçenek seçilidir. Kumandanın oynat/duraklat tuşları oynatma durumunu doğru günceller. TV'de kilit düğmesi gizlendi.
+- Not: Oynatıcı içi kumanda davranışı emülatörde uçtan uca denenmedi; ilk geri bildiriminiz bu yüzden önemli.
 
 ## Kurulum
-Windows: `BOATFLIX-Windows-x64-1.41.msi` dosyasını uygulama kapalıyken mevcut kurulumun üzerine kurun.
+Windows: `BOATFLIX-Windows-x64-1.42.msi` dosyasını uygulama kapalıyken mevcut kurulumun üzerine kurun.
 
-Android telefon/tablet ve Android TV/Google TV: `BOATFLIX-Android-universal-1.41.apk` dosyasını mevcut uygulamanın üzerine kurun; modern cihazlar için `arm64-v8a` seçeneği de vardır.
+Android telefon/tablet ve Android TV/Google TV: `BOATFLIX-Android-universal-1.42.apk` dosyasını mevcut uygulamanın üzerine kurun; modern cihazlar için `arm64-v8a` seçeneği de vardır.
 
-Ayarlar, kitaplık ve indirme kayıtları korunur. Güncellemeden sonra BOAT eklenti deposunu yenileyin.
+Ayarlar, kitaplık ve indirme kayıtları korunur. Telefon, tablet ve Windows davranışı değişmedi.
