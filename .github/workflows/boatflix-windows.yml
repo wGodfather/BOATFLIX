@@ -100,7 +100,7 @@ jobs:
           tar -czf $archive -C composeApp/build/compose/release-msis .
           if ($LASTEXITCODE -ne 0) { throw "Paket arşivi oluşturulamadı" }
           ./.github/scripts/upload-release-transport.ps1 -Tag $env:RELEASE_VERSION -File $archive
-      - name: Upgrade from published BOATFLIX 1.41
+      - name: Upgrade from published BOATFLIX 1.42
         shell: pwsh
         run: ./.github/scripts/test-boatflix-msi-upgrade.ps1
       - name: Upload Windows QA results to the draft release

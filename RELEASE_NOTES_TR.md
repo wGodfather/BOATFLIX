@@ -1,22 +1,27 @@
-# BOATFLIX 1.42 — Android TV / Google TV kumanda desteği (ön sürüm)
+# BOATFLIX 1.43 — 4K torrent oynatmada tamponlama (ön sürüm)
 
-## Kumanda ile kullanım
-- Uygulama artık Android TV ve Google TV kumandasıyla baştan sona kullanılabilir. Seçili öğe beyaz çerçeve ve hafif büyütmeyle belirgin şekilde gösterilir; üst menüde seçili sekme de çerçevelenir.
-- Tablet/TV düzeninde sekmeler iki kez görünüyordu; görünmeyen ikinci sekme çubuğu kaldırıldı.
-- Üst menüden aşağı basınca odak sayfanın içeriğine geçer. Ana sayfada, ayrıntı sayfasında, kataloglarda, kişi ve koleksiyon sayfalarında geri düğmesinden içeriğe inilemeyen hata düzeltildi. Gizli sekmeler artık odak alamaz.
-- Ana sayfadaki büyük tanıtım alanında Tamam ayrıntıları açar, sol/sağ tuşları sonraki ve önceki içeriğe geçer.
-- Ayrıntı sayfası Oynat düğmesi seçili olarak açılır; kaynak listesi ilk kaynak seçili açılır. Pencereler, alt menüler ve ayar alt sayfaları açıldığında ilk düğme seçilidir, böylece ilk Tamam tuşu çalışır.
-- Metin alanları (giriş, arama, eklenti adresi, API anahtarları) kumandayı kilitlemez: alan seçilince klavye açılmaz, Tamam ile yazmaya başlanır, yukarı/aşağı ile alandan çıkılır.
-- Sürükleyerek sıralanan listelere (ana sayfa katalogları, ayrıntı bölümleri, koleksiyonlar) TV'de yukarı/aşağı düğmeleri eklendi. Kart içindeki indirme ve duraklatma düğmelerine kumandayla ulaşılabilir.
+## Windows'ta torrent oynatma
+- Oynatma önceden hiç tampon birikmeden başlıyordu; veri bitince yaklaşık bir saniye sonra devam ediyor ve birkaç saniye sonra yeniden duruyordu. Artık oynatma, başlamadan ve durduktan sonra devam etmeden önce yaklaşık 10 saniyelik tampon birikmesini bekler. Bir dakika içinde duraklamalar tekrarlanırsa bu süre 20, ardından 30 saniyeye çıkar.
+- Bu bekleme oynatıcıda tamponlama olarak gösterilir; bekleme sırasında oynat/duraklat düğmesi çalışmaya devam eder.
+- Torrent motoru artık oynatıcılar arasında açık kalır: kaynak değiştirdiğinizde veya bir içeriği yeniden açtığınızda eş arama sıfırdan başlamaz. Motor uygulamadan çıkınca kapatılır; bir çökmeden sonra açık kalan kopya bir sonraki açılışta kapatılır.
+- Torrent başına eş bağlantı sınırı 100'den 200'e çıkarıldı.
+- Kaynağın kendi tracker listesi artık oynatma ve indirmelerde de kullanılır.
+- Kaldığınız yerden devam ederken oynatıcı kayıtlı konuma yükleme sırasında daha erken atlar.
 
-## Oynatıcı
-- Kontroller gizliyken Tamam veya yukarı/aşağı kontrolleri gösterir; sol/sağ 10 saniye geri/ileri sarar. Geri tuşu önce kontrolleri gizler, ikinci basışta oynatıcıdan çıkar.
-- İlerleme çubuğu yukarı/aşağı tuşlarını artık yutmaz. Altyazı, ses, kaynak ve bölüm menüleri açıldığında ilk seçenek seçilidir. Kumandanın oynat/duraklat tuşları oynatma durumunu doğru günceller. TV'de kilit düğmesi gizlendi.
-- Not: Oynatıcı içi kumanda davranışı emülatörde uçtan uca denenmedi; ilk geri bildiriminiz bu yüzden önemli.
+## Android / Android TV / Google TV'de oynatma
+- Çok yüksek bit hızlı (4K) yayınlarda oynatıcı ileriye neredeyse hiç tampon tutmuyordu; tampon boyutu artık cihazın belleğine göre ayarlanır.
+- Torrent kaynakları yaklaşık 5 saniyelik tampon birikince başlar, durduktan sonra yaklaşık 10 saniyelik tamponla devam eder.
+
+## Eklentiler
+- BOAT kaynak deposu artık uygulamayla birlikte gelir; elle eklemeniz gerekmez. Daha önce eklediyseniz ikinci kez eklenmez; kaldırırsanız kaldırılmış olarak kalır.
+
+## Bilinmesi gerekenler
+- Not: Bu değişiklikler otomatik testlerden geçti, ancak bu ön sürümden önce kurulu uygulamada ve gerçek bir TV cihazında oynatılarak denenmedi; ilk geri bildiriminiz bu yüzden önemli.
+- Not: Bit hızı bağlantınızın ve eşlerin sağlayabileceğinden yüksek olan bir dosya yine tamponlamak için duraklar; sürekli takılma yerine daha az ama daha uzun duraklamalar görürsünüz. Bu tür içeriklerde daha küçük ve daha çok seed'i olan bir kaynak daha akıcı oynar.
 
 ## Kurulum
-Windows: `BOATFLIX-Windows-x64-1.42.msi` dosyasını uygulama kapalıyken mevcut kurulumun üzerine kurun.
+Windows: `BOATFLIX-Windows-x64-1.43.msi` dosyasını uygulama kapalıyken mevcut kurulumun üzerine kurun.
 
-Android telefon/tablet ve Android TV/Google TV: `BOATFLIX-Android-universal-1.42.apk` dosyasını mevcut uygulamanın üzerine kurun; modern cihazlar için `arm64-v8a` seçeneği de vardır.
+Android telefon/tablet ve Android TV/Google TV: `BOATFLIX-Android-universal-1.43.apk` dosyasını mevcut uygulamanın üzerine kurun; modern cihazlar için `arm64-v8a` seçeneği de vardır.
 
-Ayarlar, kitaplık ve indirme kayıtları korunur. Telefon, tablet ve Windows davranışı değişmedi.
+Ayarlar, kitaplık ve indirme kayıtları korunur. Değişiklikler oynatma ve eklenti deposuyla sınırlıdır; arayüz ve kumanda kullanımı değişmedi.
