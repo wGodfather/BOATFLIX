@@ -48,7 +48,6 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.TransferListener
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ForwardingRenderer
@@ -388,15 +387,11 @@ private fun ExoPlayerSurface(
             setParameters(parameters)
         }
 
-        val loadControl = DefaultLoadControl.Builder()
-            .setBackBuffer(30_000, true)
-            .setBufferDurationsMs(
-                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-                if (com.nuvio.app.features.p2p.isLowRamDevice(context)) 70_000 else 120_000,
-                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
-                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
-            )
-            .build()
+        val loadControl = playerBufferPolicy(
+            maxHeapBytes = Runtime.getRuntime().maxMemory(),
+            isP2p = isLoopbackPlaybackSource(sourceUrl),
+            isLowRamDevice = com.nuvio.app.features.p2p.isLowRamDevice(context),
+        ).toLoadControl()
 
         val player = if (useLibass) {
             ExoPlayer.Builder(context)
