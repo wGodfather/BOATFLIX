@@ -24,6 +24,7 @@ import org.robolectric.annotation.Config
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -86,7 +87,68 @@ class PluginSyncTest {
         PluginRepository.pullFromServer(1)
 
         assertTrue(PluginRepository.uiState.value.repositories.isEmpty())
+        assertTrue(Json.decodeFromString<StoredPluginsState>(assertNotNull(PluginStorage.loadState(1))).defaultRepositorySeeded)
         assertPullsOnly("plugins", count = 2)
+    }
+
+    @Test
+    fun legacyStateWithManualBoatRepositoryIsMarkedSeededWithoutDuplicate(): Unit = runBlocking {
+        seedPlugins(listOf(manifestUrl, BOAT_PLUGIN_REPOSITORY_URL), defaultRepositorySeeded = false)
+        assertTrue("defaultRepositorySeeded" !in assertNotNull(PluginStorage.loadState(1)))
+
+        PluginRepository.initialize()
+
+        val expectedUrls = listOf(manifestUrl, BOAT_PLUGIN_REPOSITORY_URL)
+        assertEquals(expectedUrls, PluginRepository.uiState.value.repositories.map { it.manifestUrl })
+        val stored = Json.decodeFromString<StoredPluginsState>(assertNotNull(PluginStorage.loadState(1)))
+        assertEquals(expectedUrls, stored.repositories.map { it.manifestUrl })
+        assertTrue(stored.defaultRepositorySeeded)
+        assertFalse(stored.defaultRepositoryPendingSync)
+        assertNull(server.takeRequest(750, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun emptyRemoteKeepsSeededBoatRepositoryUntilServerHasIt(): Unit = runBlocking {
+        seedPlugins(listOf(BOAT_PLUGIN_REPOSITORY_URL), defaultRepositoryPendingSync = true)
+        respond("[]")
+
+        PluginRepository.pullFromServer(1)
+
+        assertEquals(listOf(BOAT_PLUGIN_REPOSITORY_URL), PluginRepository.uiState.value.repositories.map { it.manifestUrl })
+        var stored = Json.decodeFromString<StoredPluginsState>(assertNotNull(PluginStorage.loadState(1)))
+        assertEquals(listOf(BOAT_PLUGIN_REPOSITORY_URL), stored.repositories.map { it.manifestUrl })
+        assertTrue(stored.defaultRepositorySeeded)
+        assertTrue(stored.defaultRepositoryPendingSync)
+        assertPullsOnly("plugins")
+
+        respond("""[{"url":"$BOAT_PLUGIN_REPOSITORY_URL"}]""")
+        PluginRepository.pullFromServer(1)
+
+        stored = Json.decodeFromString<StoredPluginsState>(assertNotNull(PluginStorage.loadState(1)))
+        assertEquals(listOf(BOAT_PLUGIN_REPOSITORY_URL), stored.repositories.map { it.manifestUrl })
+        assertTrue(stored.defaultRepositorySeeded)
+        assertFalse(stored.defaultRepositoryPendingSync)
+        assertPullsOnly("plugins")
+    }
+
+    @Test
+    fun removedSeededBoatRepositoryIsNotRestoredByPullOrReload(): Unit = runBlocking {
+        seedPlugins(listOf(BOAT_PLUGIN_REPOSITORY_URL), defaultRepositoryPendingSync = true)
+        respond("{}")
+
+        PluginRepository.removeRepository(BOAT_PLUGIN_REPOSITORY_URL)
+        assertEquals("POST", assertNotNull(server.takeRequest(5, TimeUnit.SECONDS)).method)
+        respond("[]")
+        PluginRepository.pullFromServer(1)
+        PluginRepository.clearLocalState()
+        PluginRepository.initialize()
+
+        assertTrue(PluginRepository.uiState.value.repositories.isEmpty())
+        val stored = Json.decodeFromString<StoredPluginsState>(assertNotNull(PluginStorage.loadState(1)))
+        assertTrue(stored.repositories.isEmpty())
+        assertTrue(stored.defaultRepositorySeeded)
+        assertFalse(stored.defaultRepositoryPendingSync)
+        assertPullsOnly("plugins")
     }
 
     @Test
@@ -171,8 +233,14 @@ class PluginSyncTest {
         assertPullsOnly("addons", count = 2)
     }
 
-    private fun seedPlugins(urls: List<String> = listOf(manifestUrl)) {
+    private fun seedPlugins(
+        urls: List<String> = listOf(manifestUrl),
+        defaultRepositorySeeded: Boolean = true,
+        defaultRepositoryPendingSync: Boolean = false,
+    ) {
         val state = PluginsUiState(
+            defaultRepositorySeeded = defaultRepositorySeeded,
+            defaultRepositoryPendingSync = defaultRepositoryPendingSync,
             repositories = urls.map { url ->
                 PluginRepositoryItem(
                     manifestUrl = url,

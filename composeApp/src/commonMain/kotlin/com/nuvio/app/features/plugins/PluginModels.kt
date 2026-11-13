@@ -105,6 +105,8 @@ data class PluginsUiState(
     val groupStreamsByRepository: Boolean = false,
     val repositories: List<PluginRepositoryItem> = emptyList(),
     val scrapers: List<PluginScraper> = emptyList(),
+    val defaultRepositorySeeded: Boolean = false,
+    val defaultRepositoryPendingSync: Boolean = false,
 )
 
 sealed interface AddPluginRepositoryResult {
@@ -118,6 +120,8 @@ internal data class StoredPluginsState(
     val groupStreamsByRepository: Boolean = false,
     val repositories: List<StoredPluginRepository> = emptyList(),
     val scrapers: List<StoredPluginScraper> = emptyList(),
+    val defaultRepositorySeeded: Boolean = false,
+    val defaultRepositoryPendingSync: Boolean = false,
 )
 
 @Serializable
@@ -168,6 +172,8 @@ internal fun PluginsUiState.toStoredPluginsState(): StoredPluginsState =
             )
         },
         scrapers = scrapers.map(PluginScraper::toStoredPluginScraper),
+        defaultRepositorySeeded = defaultRepositorySeeded,
+        defaultRepositoryPendingSync = defaultRepositoryPendingSync,
     )
 
 internal fun PluginScraper.toStoredPluginScraper(): StoredPluginScraper =

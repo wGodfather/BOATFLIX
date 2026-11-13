@@ -68,6 +68,35 @@ private data class LoadedPluginState(
     val requiresMigration: Boolean,
 )
 
+internal const val BOAT_PLUGIN_REPOSITORY_URL = "https://raw.githubusercontent.com/wGodfather/BOAT/main/manifest.json"
+
+/** Adds the BOAT repository once per stored state; a later removal by the user is kept. */
+internal fun PluginsUiState.withDefaultRepositorySeeded(
+    isDefaultRepository: (String) -> Boolean,
+): PluginsUiState = when {
+    defaultRepositorySeeded -> this
+    repositories.any { isDefaultRepository(it.manifestUrl) } -> copy(defaultRepositorySeeded = true)
+    else -> copy(
+        repositories = repositories + PluginRepositoryItem(
+            manifestUrl = BOAT_PLUGIN_REPOSITORY_URL,
+            name = "BOAT",
+        ),
+        defaultRepositorySeeded = true,
+        defaultRepositoryPendingSync = true,
+    )
+}
+
+/** Seeded BOAT repository URLs a pull must keep because the server has not received them yet. */
+internal fun PluginsUiState.pendingDefaultRepositoryUrls(
+    pulledUrls: List<String>,
+    isDefaultRepository: (String) -> Boolean,
+): List<String> =
+    if (!defaultRepositoryPendingSync || pulledUrls.any(isDefaultRepository)) {
+        emptyList()
+    } else {
+        repositories.map { it.manifestUrl }.filter(isDefaultRepository)
+    }
+
 actual object PluginRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val log = Logger.withTag("PluginRepository")
@@ -129,8 +158,10 @@ actual object PluginRepository {
                 }
                 .decodeList<PluginRow>()
 
-            val urls = dedupeManifestUrls(rows.map { it.url })
+            val pulledUrls = dedupeManifestUrls(rows.map { it.url })
             val existingState = _uiState.value
+            val pendingDefaultUrls = existingState.pendingDefaultRepositoryUrls(pulledUrls, ::isDefaultPluginRepositoryUrl)
+            val urls = pulledUrls + pendingDefaultUrls
             val existingReposByUrl = existingState.repositories.associateBy { it.manifestUrl }
             val nowEpochMs = currentEpochMillis()
             val nextRepos = urls.map { url ->
@@ -162,6 +193,8 @@ actual object PluginRepository {
                 groupStreamsByRepository = _uiState.value.groupStreamsByRepository,
                 repositories = nextRepos,
                 scrapers = nextScrapers,
+                defaultRepositorySeeded = existingState.defaultRepositorySeeded,
+                defaultRepositoryPendingSync = pendingDefaultUrls.isNotEmpty(),
             )
             persist()
 
@@ -213,6 +246,8 @@ actual object PluginRepository {
             state.copy(
                 repositories = state.repositories.filterNot { it.manifestUrl == manifestUrl },
                 scrapers = state.scrapers.filterNot { it.repositoryUrl == manifestUrl },
+                defaultRepositoryPendingSync = state.defaultRepositoryPendingSync &&
+                    !isDefaultPluginRepositoryUrl(manifestUrl),
             )
         }
         persist()
@@ -376,7 +411,7 @@ actual object PluginRepository {
         respectSearchPause: Boolean,
         onPartialResults: ((List<PluginRuntimeResult>) -> Unit)? = null,
     ): Result<List<PluginRuntimeResult>> {
-        val resolvedTmdbId = if (scraper.repositoryUrl.substringBefore('?') == "https://raw.githubusercontent.com/wGodfather/BOAT/main/manifest.json") tmdbId else resolvePluginTmdbId(
+        val resolvedTmdbId = if (scraper.repositoryUrl.substringBefore('?') == BOAT_PLUGIN_REPOSITORY_URL) tmdbId else resolvePluginTmdbId(
             tmdbId = tmdbId,
             mediaType = mediaType,
         )
@@ -599,9 +634,10 @@ actual object PluginRepository {
 
         currentProfileId = profileId
         val loadedState = loadStateAsUiState(profileId)
-        _uiState.value = loadedState.state
+        val seededState = loadedState.state.withDefaultRepositorySeeded(::isDefaultPluginRepositoryUrl)
+        _uiState.value = seededState
         initialized = true
-        if (loadedState.requiresMigration) persist()
+        if (loadedState.requiresMigration || seededState !== loadedState.state) persist()
     }
 
     private fun loadStateAsUiState(profileId: Int): LoadedPluginState {
@@ -635,6 +671,8 @@ actual object PluginRepository {
                     }
                     ?: emptyList(),
                 scrapers = scrapers,
+                defaultRepositorySeeded = stored?.defaultRepositorySeeded ?: false,
+                defaultRepositoryPendingSync = stored?.defaultRepositoryPendingSync ?: false,
             ),
             requiresMigration = requiresMigration,
         )
@@ -667,6 +705,9 @@ actual object PluginRepository {
         val manifestUrl = if (query.isEmpty()) manifestPath else "$manifestPath?$query"
         return manifestUrl.encodeUnsafeHttpUrlCharacters()
     }
+
+    internal fun isDefaultPluginRepositoryUrl(url: String): Boolean =
+        url.isNotBlank() && normalizeManifestUrl(url).substringBefore('?') == BOAT_PLUGIN_REPOSITORY_URL
 
     private fun resolveEffectiveProfileId(profileId: Int): Int {
         val active = ProfileRepository.state.value.activeProfile

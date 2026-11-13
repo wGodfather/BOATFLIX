@@ -76,6 +76,29 @@ class PluginPersistenceTest {
         assertTrue(restored?.requiresMigration == true)
     }
 
+    @Test
+    fun legacyStoredStateHasNotSeededTheDefaultRepository() {
+        val stored = Json { ignoreUnknownKeys = true }.decodeFromString<StoredPluginsState>(
+            """{"pluginsEnabled":true,"repositories":[],"scrapers":[]}""",
+        )
+
+        assertFalse(stored.defaultRepositorySeeded)
+        assertFalse(stored.defaultRepositoryPendingSync)
+    }
+
+    @Test
+    fun defaultRepositoryMarkersArePersisted() {
+        val stored = PluginsUiState(
+            defaultRepositorySeeded = true,
+            defaultRepositoryPendingSync = true,
+        ).toStoredPluginsState()
+
+        val decoded = json.decodeFromString<StoredPluginsState>(json.encodeToString(stored))
+
+        assertTrue(decoded.defaultRepositorySeeded)
+        assertTrue(decoded.defaultRepositoryPendingSync)
+    }
+
     private fun pluginScraper(code: String): PluginScraper = PluginScraper(
         id = "https://plugins.example/manifest.json:scraper",
         repositoryUrl = "https://plugins.example/manifest.json",
