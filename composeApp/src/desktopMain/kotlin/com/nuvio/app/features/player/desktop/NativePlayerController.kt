@@ -2,6 +2,7 @@ package com.nuvio.app.features.player.desktop
 
 import androidx.compose.ui.graphics.Color
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.diagnostics.DesktopDiagnosticsLog
 import com.nuvio.app.features.player.PlayerControlAddonSubtitleItem
 import com.nuvio.app.features.player.PlayerControlEpisodeItem
 import com.nuvio.app.features.player.PlayerControlFilterItem
@@ -107,6 +108,15 @@ internal class NativePlayerController(
     private var onEvent: (String, Double) -> Boolean = { _, _ -> false }
     private var onScrubChange: (Long) -> Boolean = { false }
     private var onScrubFinished: (Long) -> Boolean = { false }
+    private val bufferingHold = P2pBufferingHold()
+    private var bufferingHoldHandle: Long = 0L
+    @Volatile
+    private var bufferingHoldEnabled: Boolean = false
+    @Volatile
+    private var userPausedDuringHold: Boolean = false
+    /** The hold state last pushed to the controls page (part of the structure key). */
+    @Volatile
+    private var bufferingHoldVisible: Boolean = false
     private val eventSink = NativePlayerEventSink { type, value ->
         SwingUtilities.invokeLater {
             handlePlayerEvent(type, value)
@@ -432,6 +442,7 @@ internal class NativePlayerController(
             state = stateWithVolume.nativeControlsStructureKey(),
             isFullscreen = isFullscreen,
             isInPip = DesktopPlayerPictureInPicture.isEnabled,
+            bufferingHold = bufferingHoldVisible,
         )
         if (structureKey == lastSentControlsStructureKey) return
         lastSentControlsStructureKey = structureKey
@@ -441,7 +452,7 @@ internal class NativePlayerController(
                 "speed=${stateWithVolume.playbackSpeedLabel} audioLabel=${stateWithVolume.audioLabel} " +
                 "subsLabel=${stateWithVolume.subtitlesLabel} fullscreen=$isFullscreen"
         }
-        NativePlayerBridge.updateControls(current, stateWithVolume.toControlsJson(isFullscreen))
+        NativePlayerBridge.updateControls(current, stateWithVolume.toControlsJson(isFullscreen, bufferingHoldVisible))
     }
 
     fun onDesktopFullscreenChanged() {
@@ -627,6 +638,7 @@ internal class NativePlayerController(
     private fun fallbackSeekBy(offsetMs: Long) {
         val current = handle
         if (current != 0L) {
+            noteSeekForBufferingHold()
             NativePlayerBridge.seekBy(current, offsetMs)
         }
     }
@@ -644,18 +656,98 @@ internal class NativePlayerController(
         val current = handle
         if (current == 0L) return PlayerPlaybackSnapshot(isLoading = true)
         return runCatching {
-            val isLoading = NativePlayerBridge.isLoading(current)
+            val isStalled = NativePlayerBridge.isLoading(current)
             val isEnded = NativePlayerBridge.isEnded(current)
+            val durationMs = NativePlayerBridge.durationMs(current)
+            val positionMs = NativePlayerBridge.positionMs(current)
+            val bufferedPositionMs = NativePlayerBridge.bufferedPositionMs(current)
+            // A hold is presented exactly like an mpv stall: loading, not playing, never "paused".
+            val isHolding = applyBufferingHold(current, isStalled, isEnded, positionMs, bufferedPositionMs, durationMs)
+            if (isHolding != bufferingHoldVisible) {
+                // Push at once: the WebView takes paused/loading from native, which cannot see the hold.
+                bufferingHoldVisible = isHolding
+                updateControls(controlsState)
+            }
+            val isLoading = isStalled || isHolding
             PlayerPlaybackSnapshot(
                 isLoading = isLoading,
                 isPlaying = !NativePlayerBridge.isPaused(current) && !isLoading && !isEnded,
                 isEnded = isEnded,
-                durationMs = NativePlayerBridge.durationMs(current),
-                positionMs = NativePlayerBridge.positionMs(current),
-                bufferedPositionMs = NativePlayerBridge.bufferedPositionMs(current),
+                durationMs = durationMs,
+                positionMs = positionMs,
+                bufferedPositionMs = bufferedPositionMs,
                 playbackSpeed = NativePlayerBridge.speed(current),
             )
         }.getOrDefault(PlayerPlaybackSnapshot(isLoading = true))
+    }
+
+    /** Enables the P2P buffering hold for the current source (TorrServer streams only). */
+    fun setBufferingHoldEnabled(enabled: Boolean) {
+        bufferingHoldEnabled = enabled
+    }
+
+    /** Runs [P2pBufferingHold] on one poll and pauses/resumes mpv for it. Returns whether a hold is active. */
+    private fun applyBufferingHold(
+        current: Long,
+        isStalled: Boolean,
+        isEnded: Boolean,
+        positionMs: Long,
+        bufferedPositionMs: Long,
+        durationMs: Long,
+    ): Boolean = synchronized(bufferingHold) {
+        if (bufferingHoldHandle != current) {
+            // A new native player: whatever an earlier hold paused died with the old one.
+            bufferingHold.reset()
+            bufferingHoldHandle = current
+        }
+        if (!bufferingHoldEnabled || isEnded) {
+            if (bufferingHold.isHolding) {
+                bufferingHold.reset()
+                if (!userPausedDuringHold) NativePlayerBridge.setPaused(current, false)
+                logBufferingHold("hold released reason=disabled", positionMs, bufferedPositionMs)
+            }
+            return@synchronized false
+        }
+        val now = System.currentTimeMillis()
+        val isPaused = NativePlayerBridge.isPaused(current)
+        if (bufferingHold.isHolding && !isPaused) {
+            // Something resumed mpv without going through play() (native fallback toggle): the user wins.
+            bufferingHold.onUserPlay(now)
+            logBufferingHold("hold released reason=resumed", positionMs, bufferedPositionMs)
+            return@synchronized false
+        }
+        val action = bufferingHold.update(
+            nowMs = now,
+            positionMs = positionMs,
+            bufferedPositionMs = bufferedPositionMs,
+            durationMs = durationMs,
+            stalled = isStalled,
+            userPaused = if (bufferingHold.isHolding) userPausedDuringHold else isPaused,
+        )
+        when {
+            action == P2pBufferingHold.Action.Hold -> {
+                userPausedDuringHold = false
+                NativePlayerBridge.setPaused(current, true)
+                logBufferingHold("hold target=${bufferingHold.targetMs / 1000}s", positionMs, bufferedPositionMs)
+            }
+            action.releases -> {
+                NativePlayerBridge.setPaused(current, false)
+                logBufferingHold("hold released reason=$action", positionMs, bufferedPositionMs)
+            }
+        }
+        bufferingHold.isHolding
+    }
+
+    private fun logBufferingHold(event: String, positionMs: Long, bufferedPositionMs: Long) {
+        log.d { "$event handle=$handle" }
+        DesktopDiagnosticsLog.append(
+            "playback.log",
+            "$event pos=${positionMs / 1000.0}s ahead=${(bufferedPositionMs - positionMs).coerceAtLeast(0L) / 1000.0}s",
+        )
+    }
+
+    private fun noteSeekForBufferingHold() {
+        synchronized(bufferingHold) { bufferingHold.onSeek() }
     }
 
     fun releaseBeforeNavigation(onReleased: () -> Unit) {
@@ -894,28 +986,40 @@ internal class NativePlayerController(
 
     override fun play() {
         log.d { "play handle=$handle" }
+        userPausedDuringHold = false
+        synchronized(bufferingHold) {
+            if (bufferingHold.onUserPlay(System.currentTimeMillis()).releases) {
+                log.d { "hold released reason=play handle=$handle" }
+                DesktopDiagnosticsLog.append("playback.log", "hold released reason=play")
+            }
+        }
         handle.takeIf { it != 0L }?.let { NativePlayerBridge.setPaused(it, false) }
     }
 
     override fun pause() {
         log.d { "pause handle=$handle" }
+        userPausedDuringHold = true
+        synchronized(bufferingHold) { bufferingHold.onUserPause() }
         handle.takeIf { it != 0L }?.let { NativePlayerBridge.setPaused(it, true) }
     }
 
     override fun seekTo(positionMs: Long) {
         log.d { "seekTo positionMs=$positionMs handle=$handle" }
+        noteSeekForBufferingHold()
         handle.takeIf { it != 0L }?.let { nativeSeekTo(it, positionMs) }
     }
 
     override fun trySeekTo(positionMs: Long): Boolean {
         val current = handle.takeIf { it != 0L } ?: return false
         log.d { "trySeekTo positionMs=$positionMs handle=$current" }
+        noteSeekForBufferingHold()
         nativeSeekTo(current, positionMs)
         return true
     }
 
     override fun seekBy(offsetMs: Long) {
         log.d { "seekBy offsetMs=$offsetMs handle=$handle" }
+        noteSeekForBufferingHold()
         handle.takeIf { it != 0L }?.let { NativePlayerBridge.seekBy(it, offsetMs) }
     }
 
@@ -1213,11 +1317,16 @@ private data class NativeControlsStructureKey(
     val state: PlayerControlsState,
     val isFullscreen: Boolean,
     val isInPip: Boolean,
+    val bufferingHold: Boolean,
 )
 
-private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean): String =
+internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, bufferingHold: Boolean = false): String =
     buildString {
         append('{')
+        // The P2P buffering hold pauses mpv on purpose. Native playerUpdate reports that as "paused" and,
+        // once paused-for-cache clears, as "not loading"; controls.js shows it as buffering instead.
+        appendJsonField("bufferingHold", bufferingHold)
+        append(',')
         appendJsonField("title", title)
         append(',')
         appendJsonField("episodeText", episodeText)

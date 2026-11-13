@@ -7,7 +7,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
 internal const val TORRSERVER_MEMORY_CACHE_BYTES = 256L * 1024 * 1024
-internal const val TORRSERVER_CONNECTIONS_LIMIT = 100
+internal const val TORRSERVER_CONNECTIONS_LIMIT = 200
 
 /**
  * settings.json written before each TorrServer launch. The user's P2P cache size becomes a disk

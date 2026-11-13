@@ -324,7 +324,10 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     ) {
         val controller = playerController ?: return@LaunchedEffect
         if (playerControllerSourceUrl != activeSourceUrl) return@LaunchedEffect
-        if (initialSeekApplied || playbackSnapshot.isLoading) return@LaunchedEffect
+        // mpv can seek as soon as the file is open (duration known). Waiting for the first buffering
+        // to finish only fetched data at position 0 that the resume seek then threw away.
+        val canSeekWhileLoading = isDesktop && playbackSnapshot.durationMs > 0L
+        if (initialSeekApplied || (playbackSnapshot.isLoading && !canSeekWhileLoading)) return@LaunchedEffect
 
         val progressFraction = activeInitialProgressFraction
             ?.takeIf { it > 0f }
@@ -372,7 +375,9 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         PlayerStreamsRepository.pauseSearchForPlayback()
         onDispose {
             playerController?.clearNowPlayingInfo()
-            P2pStreamingEngine.shutdown()
+            // Desktop keeps the TorrServer process (and its warm DHT) for the next stream; it stops
+            // at application exit. Android and iOS shut their engine down here as before.
+            if (isDesktop) P2pStreamingEngine.stopStream() else P2pStreamingEngine.shutdown()
             PlayerStreamsRepository.clearAll()
         }
     }

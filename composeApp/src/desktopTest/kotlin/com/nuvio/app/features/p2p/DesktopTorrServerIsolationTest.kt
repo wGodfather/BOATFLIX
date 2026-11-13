@@ -77,6 +77,99 @@ class DesktopTorrServerIsolationTest {
         }
     }
 
+    @Test fun `a running server is reused and restarted only for changed settings when idle`() = runBlocking {
+        val directory = Files.createTempDirectory("boatflix-settings-restart-").toFile()
+        var cacheSize = P2pCacheSize.NONE
+        var restartAllowed = true
+        val own = P2pStreamingEngine.TorrServerBinary(
+            preferredPort = 0,
+            configDirectory = directory,
+            settingsJson = { torrServerSettingsJson(cacheSize, it.resolve("cache")) },
+            canRestart = { restartAllowed },
+        )
+        try {
+            own.start()
+            val first = assertNotNull(own.ownedProcessId)
+            own.start()
+            assertEquals(first, own.ownedProcessId, "unchanged settings keep the running server")
+
+            cacheSize = P2pCacheSize.GB_2
+            restartAllowed = false
+            own.start()
+            assertEquals(first, own.ownedProcessId, "a server in use is not restarted")
+
+            restartAllowed = true
+            own.start()
+            val second = assertNotNull(own.ownedProcessId)
+            assertNotEquals(first, second, "changed settings restart an idle server")
+            assertTrue(own.isRunning())
+        } finally {
+            own.stop()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun `a server left by a dead application is terminated on the next launch`() = runBlocking {
+        val directory = Files.createTempDirectory("boatflix-orphan-").toFile()
+        val crashed = P2pStreamingEngine.TorrServerBinary(0, directory)
+        var next: P2pStreamingEngine.TorrServerBinary? = null
+        try {
+            crashed.start()
+            val orphanPid = assertNotNull(crashed.ownedProcessId)
+            val record = directory.resolve("instances/${crashed.baseUrl.substringAfterLast(':')}/boatflix-torrserver.pid")
+            assertTrue(record.isFile)
+            // Pretend the application that launched it has died: owner = a process that already exited.
+            val java = ProcessHandle.current().info().command().get()
+            val deadOwner = ProcessBuilder(java, "-version").redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).start().apply { waitFor() }.pid()
+            record.writeText("$orphanPid $deadOwner")
+
+            val launch = P2pStreamingEngine.TorrServerBinary(0, directory)
+            next = launch
+            launch.start()
+            assertFalse(ProcessHandle.of(orphanPid).map { it.isAlive }.orElse(false), "orphan must be terminated")
+            assertFalse(record.isFile)
+            assertTrue(launch.isRunning())
+        } finally {
+            crashed.stop()
+            next?.stop()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun `a server of a live application is never terminated`() = runBlocking {
+        val directory = Files.createTempDirectory("boatflix-live-owner-").toFile()
+        val first = P2pStreamingEngine.TorrServerBinary(0, directory)
+        val second = P2pStreamingEngine.TorrServerBinary(0, directory)
+        try {
+            first.start()
+            val firstPid = assertNotNull(first.ownedProcessId)
+            second.start()
+            assertEquals(firstPid, first.ownedProcessId)
+            assertTrue(first.isRunning())
+        } finally {
+            first.stop()
+            second.stop()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun `only our binary with a dead owner counts as orphaned`() {
+        val ours = Files.createTempFile("TorrServer", ".exe").toFile()
+        val other = Files.createTempFile("Other", ".exe").toFile()
+        try {
+            assertTrue(isOrphanedTorrServer(true, ours.absolutePath, ours, ownerAlive = false))
+            assertFalse(isOrphanedTorrServer(true, other.absolutePath, ours, ownerAlive = false), "different executable")
+            assertFalse(isOrphanedTorrServer(true, ours.absolutePath, ours, ownerAlive = true), "owner still running")
+            assertFalse(isOrphanedTorrServer(false, ours.absolutePath, ours, ownerAlive = false), "already gone")
+            assertFalse(isOrphanedTorrServer(true, null, ours, ownerAlive = false), "unknown executable")
+            assertFalse(isOrphanedTorrServer(true, "C:\\missing\\TorrServer.exe", ours, ownerAlive = false))
+        } finally {
+            ours.delete()
+            other.delete()
+        }
+    }
+
     @Test fun `legacy database lock cannot block a new server`() = runBlocking {
         val directory = Files.createTempDirectory("boatflix-legacy-db-").toFile()
         val own = P2pStreamingEngine.TorrServerBinary(0, directory)

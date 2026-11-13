@@ -2336,6 +2336,14 @@ const isTextEntryTarget = target => {
   return Boolean(element && element.type !== "range");
 };
 
+// Desktop P2P buffering hold: the app pauses mpv on purpose while it buffers, which native playerUpdate
+// reports as paused (and, once paused-for-cache clears, as not loading). Present it as buffering playback:
+// spinner, pause icon, no source/pause overlays, and a toggle that means "pause". Other bridges never send
+// the flag, so nothing changes for them.
+const withBufferingHold = next => (next.bufferingHold && pendingIsPlaying === null
+  ? { ...next, isPlaying: true, isLoading: true }
+  : next);
+
 const requestPlaybackState = (eventType, revealControls) => {
   const currentIsPlaying = pendingIsPlaying === null
     ? Boolean(state.isPlaying)
@@ -2344,6 +2352,8 @@ const requestPlaybackState = (eventType, revealControls) => {
   pendingIsPlaying = nextIsPlaying;
   state = {
     ...state,
+    // The user's choice ends the hold in the app; do not paint it as buffering until the app says so.
+    bufferingHold: false,
     isPlaying: nextIsPlaying,
     controlsVisible: revealControls ? true : state.controlsVisible,
   };
@@ -2984,13 +2994,13 @@ window.playerUpdate = update => {
   const audioTracksChanged = trackListSignature(audioTracks) !== trackListSignature(state.audioTracks);
   const subtitleTracksChanged = trackListSignature(subtitleTracks) !== trackListSignature(state.subtitleTracks);
   const nativeIsPlaying = !Boolean(update.paused);
-  lastNativeIsPlaying = nativeIsPlaying;
+  lastNativeIsPlaying = nativeIsPlaying || Boolean(state.bufferingHold);
   if (pendingIsPlaying !== null && nativeIsPlaying === pendingIsPlaying) {
     pendingIsPlaying = null;
     window.clearTimeout(pendingPlaybackTimer);
     pendingPlaybackTimer = 0;
   }
-  state = {
+  state = withBufferingHold({
     ...state,
     durationMs,
     positionMs,
@@ -2999,7 +3009,7 @@ window.playerUpdate = update => {
     volumeLevel,
     audioTracks,
     subtitleTracks,
-  };
+  });
   if (typeof volumeLevel === "number" && volumeLevel > 0) {
     preMuteVolumeLevel = volumeLevel;
   }
@@ -3030,12 +3040,12 @@ window.playerControls = nextState => {
     ? state.isPlaying
     : pendingIsPlaying;
   const currentVolumeLevel = hasReceivedPlayerControls ? state.volumeLevel : undefined;
-  state = {
+  state = withBufferingHold({
     ...state,
     ...nextState,
     isPlaying: currentPlaybackState,
     volumeLevel: currentVolumeLevel ?? nextState.volumeLevel,
-  };
+  });
   if (typeof state.volumeLevel === "number" && state.volumeLevel > 0) {
     preMuteVolumeLevel = state.volumeLevel;
   }

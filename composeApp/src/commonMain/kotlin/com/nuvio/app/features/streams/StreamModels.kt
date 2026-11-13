@@ -1,6 +1,7 @@
 package com.nuvio.app.features.streams
 
 import com.nuvio.app.core.build.AppFeaturePolicy
+import io.ktor.http.decodeURLPart
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -108,11 +109,13 @@ data class StreamItem(
     val p2pFileIdx: Int?
         get() = fileIdx ?: torrentSchemeUri.extractTorrentSchemeFileIdx()
 
+    /** `tracker:` sources plus the `tr=` trackers of the source's own magnet, which the verifier already announces to. */
     val p2pTrackers: List<String>
-        get() = sources
+        get() = (sources
             .asSequence()
             .filter { it.startsWith("tracker:") }
-            .map { it.removePrefix("tracker:").trim() }
+            .map { it.removePrefix("tracker:").trim() } +
+            torrentMagnetUri.magnetTrackers())
             .filter { it.isNotEmpty() }
             .distinct()
             .toList()
@@ -180,6 +183,18 @@ private fun String?.extractBtihInfoHash(): String? {
     return raw.substring(start, end)
         .trim()
         .takeIf { it.isNotEmpty() }
+}
+
+/**
+ * The `tr` values of a magnet. Only those parameters are decoded, one at a time; a value with an invalid
+ * escape is skipped, so a malformed `dn` (e.g. `100% Wolf`) can never throw. `+` is kept literally:
+ * tracker URLs contain no spaces and magnet generators often leave `+` unencoded.
+ */
+private fun String?.magnetTrackers(): Sequence<String> {
+    val raw = this?.trim()?.takeIf { it.startsWith("magnet:", ignoreCase = true) } ?: return emptySequence()
+    return raw.substringAfter('?', "").split('&').asSequence()
+        .filter { '=' in it && it.substringBefore('=').equals("tr", ignoreCase = true) }
+        .mapNotNull { runCatching { it.substringAfter('=').decodeURLPart() }.getOrNull()?.trim() }
 }
 
 fun StreamItem.isSelectableForPlayback(debridEnabled: Boolean): Boolean =

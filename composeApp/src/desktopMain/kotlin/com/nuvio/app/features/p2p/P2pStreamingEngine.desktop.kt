@@ -56,7 +56,9 @@ actual object P2pStreamingEngine {
     private var cleanupJob: Job? = null
     private var currentHash: String? = null
     private var streamGeneration = 0L
-    private val binary = TorrServerBinary()
+    private val binary = TorrServerBinary(
+        canRestart = { !hasActiveDownloads() && synchronized(lifecycleLock) { currentHash == null && torrentLeases.isEmpty() } },
+    )
     private val api = TorrServerApi(binary)
     private val activeDownloadCount = java.util.concurrent.atomic.AtomicInteger(0)
     private val torrentLeases = mutableMapOf<String, Int>()
@@ -103,6 +105,9 @@ actual object P2pStreamingEngine {
                 runCatching {
                     runBlocking { stopStreamNow(stopBinary = true) }
                 }
+                // The application is exiting: downloads and verifications end with it, and the
+                // server outlives players, so it must not be left running even if they were active.
+                runCatching { binary.stop() }
             }.apply {
                 name = "nuvio-torrserver-shutdown"
             },
@@ -343,7 +348,6 @@ actual object P2pStreamingEngine {
     private val DEFAULT_TRACKERS = listOf(
         "udp://tracker.opentrackr.org:1337/announce",
         "udp://open.stealth.si:80/announce",
-        "udp://tracker.openbittorrent.com:6969/announce",
         "udp://exodus.desync.com:6969/announce",
         "udp://tracker.torrent.eu.org:451/announce",
     )
@@ -351,6 +355,13 @@ actual object P2pStreamingEngine {
     internal class TorrServerBinary(
         private val preferredPort: Int = 8092,
         private val configDirectory: File = DesktopStorage.rootDir.resolve("torrserver").toFile(),
+        // The user's P2P cache size and a higher peer limit (see TorrServerSettings.kt) for an instance directory.
+        private val settingsJson: (File) -> String = { configDir ->
+            P2pSettingsRepository.ensureLoaded()
+            torrServerSettingsJson(P2pSettingsRepository.uiState.value.cacheSize, configDir.resolve("cache"))
+        },
+        // Whether a running server may be restarted to apply changed settings (nothing is using it).
+        private val canRestart: () -> Boolean = { true },
     ) {
         private val log = Logger.withTag("TorrServerBinary")
         private val healthClient = HttpClient.newBuilder()
@@ -359,6 +370,8 @@ actual object P2pStreamingEngine {
         private val lifecycleMutex = Mutex()
         @Volatile private var process: Process? = null
         @Volatile private var port: Int = preferredPort
+        @Volatile private var launchedSettings: String? = null
+        private var orphanCheckDone = false
 
         val baseUrl: String get() = "http://127.0.0.1:$port"
         internal val ownedProcessId: Long? get() = process?.takeIf { it.isAlive }?.pid()
@@ -369,11 +382,18 @@ actual object P2pStreamingEngine {
 
         private suspend fun startLocked() {
             if (isRunning()) {
-                log.d { "Owned TorrServer already running on port $port" }
-                return
+                // The server outlives the player; settings.json is only read at launch, so a changed
+                // P2P setting (cache size) restarts it once nothing is using it.
+                val current = settingsJson(configDirectory.resolve("instances/$port"))
+                if (current == launchedSettings || !canRestart()) {
+                    log.d { "Owned TorrServer already running on port $port" }
+                    return
+                }
+                log.d { "Restarting owned TorrServer to apply changed settings" }
             }
 
             stopOwnedProcess()
+            terminateOrphanedServersOnce()
             // Never reuse or shut down Nuvio's server, or another BOATFLIX instance.
             // A busy preferred port gets a separate loopback port for this process.
             port = availableLoopbackPort(preferredPort)
@@ -388,10 +408,9 @@ actual object P2pStreamingEngine {
             // running directly in the storage root after an application upgrade.
             val configDir = configDirectory.resolve("instances/$port").also { it.mkdirs() }
             // Written on every launch: the user's P2P cache size and a higher peer limit (see TorrServerSettings.kt).
-            P2pSettingsRepository.ensureLoaded()
-            configDir.resolve("settings.json").writeText(
-                torrServerSettingsJson(P2pSettingsRepository.uiState.value.cacheSize, configDir.resolve("cache")),
-            )
+            val settings = settingsJson(configDir)
+            configDir.resolve("settings.json").writeText(settings)
+            launchedSettings = settings
             val processBuilder = ProcessBuilder(
                 binaryFile.absolutePath,
                 "--port",
@@ -408,6 +427,8 @@ actual object P2pStreamingEngine {
             process = processBuilder.start()
 
             val proc = process!!
+            // Lets a later launch find this server if the application dies without stopping it.
+            runCatching { configDir.resolve(PID_RECORD).writeText("${proc.pid()} ${ProcessHandle.current().pid()}") }
             Thread {
                 try {
                     proc.inputStream.bufferedReader().forEachLine { line ->
@@ -460,6 +481,7 @@ actual object P2pStreamingEngine {
 
         private fun stopOwnedProcess() {
             val proc = process ?: return
+            configDirectory.resolve("instances/$port/$PID_RECORD").delete()
             if (!proc.isAlive) {
                 process = null
                 return
@@ -482,6 +504,37 @@ actual object P2pStreamingEngine {
             }
             process = null
             log.d { "TorrServer stopped" }
+        }
+
+        /**
+         * The server outlives players, so a killed or crashed application leaves it running. On the first
+         * launch, terminate recorded servers whose owning application is gone and whose executable is the
+         * binary we launch; never on a pid alone. Records of servers that are gone are removed.
+         */
+        private fun terminateOrphanedServersOnce() {
+            if (orphanCheckDone) return
+            orphanCheckDone = true
+            val records = configDirectory.resolve("instances").listFiles().orEmpty()
+                .map { it.resolve(PID_RECORD) }.filter { it.isFile }
+            if (records.isEmpty()) return
+            val binaryFile = runCatching { resolveBinaryFile() }.getOrNull() ?: return
+            records.forEach { record ->
+                runCatching {
+                    val pids = record.readText().trim().split(' ').mapNotNull { it.toLongOrNull() }
+                    val server = pids.getOrNull(0)?.let { ProcessHandle.of(it).orElse(null) }
+                    val ownerAlive = pids.getOrNull(1)?.let { ProcessHandle.of(it).map(ProcessHandle::isAlive).orElse(false) } ?: false
+                    when {
+                        server == null || !server.isAlive -> record.delete()
+                        isOrphanedTorrServer(true, server.info().command().orElse(null), binaryFile, ownerAlive) -> {
+                            log.w { "Terminating orphaned TorrServer pid=${server.pid()}" }
+                            server.destroyForcibly()
+                            server.onExit().get(3, TimeUnit.SECONDS)
+                            record.delete()
+                        }
+                        else -> Unit
+                    }
+                }
+            }
         }
 
         private fun isProcessAlive(proc: Process?): Boolean =
@@ -555,6 +608,7 @@ actual object P2pStreamingEngine {
         companion object {
             private const val STARTUP_TIMEOUT_MS = 15_000L
             private const val HEALTH_CHECK_INTERVAL_MS = 200L
+            private const val PID_RECORD = "boatflix-torrserver.pid"
         }
     }
 
@@ -717,6 +771,15 @@ actual object P2pStreamingEngine {
 }
 
 internal data class VerifiedTorrentFile(val id: Int, val path: String, val length: Long)
+
+/**
+ * A recorded TorrServer may be terminated only when it is alive, the application that launched it is
+ * gone (another running BOATFLIX instance keeps its server), and it runs exactly our binary.
+ */
+internal fun isOrphanedTorrServer(serverAlive: Boolean, serverCommand: String?, ourBinary: File, ownerAlive: Boolean): Boolean {
+    if (!serverAlive || ownerAlive || serverCommand.isNullOrBlank()) return false
+    return runCatching { Files.isSameFile(File(serverCommand).toPath(), ourBinary.toPath()) }.getOrDefault(false)
+}
 
 private fun JsonObject.stringOrNull(key: String): String? =
     this[key]?.jsonPrimitive?.contentOrNull

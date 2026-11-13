@@ -32,7 +32,7 @@ class TorrServerSettingsTest {
 
     @Test fun `peer limit is raised above TorrServer's default of 25 and the port stays dynamic`() {
         val settings = bitTorr(P2pCacheSize.GB_2)
-        assertEquals(100, settings["ConnectionsLimit"]!!.jsonPrimitive.content.toInt())
+        assertEquals(200, settings["ConnectionsLimit"]!!.jsonPrimitive.content.toInt())
         assertEquals(0, settings["PeersListenPort"]!!.jsonPrimitive.content.toInt())
         assertEquals(95, settings["ReaderReadAHead"]!!.jsonPrimitive.content.toInt())
     }

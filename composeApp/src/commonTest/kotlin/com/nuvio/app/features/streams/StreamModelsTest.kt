@@ -311,6 +311,52 @@ class StreamModelsTest {
     // Helper
     // -----------------------------------------------------------------------
 
+    @Test
+    fun `p2pTrackers adds the source magnet trackers to tracker sources without duplicates`() {
+        val stream = stream(
+            url = "magnet:?xt=urn:btih:$hexHash&dn=Name&tr=udp%3A%2F%2Ftracker.one%3A1337%2Fannounce" +
+                "&tr=udp%3A%2F%2Fshared.example%3A80&tr=udp%3A%2F%2Ftracker.one%3A1337%2Fannounce",
+        ).copy(sources = listOf("tracker:udp://shared.example:80", "dht:$hexHash", "tracker:http://source.only/announce"))
+
+        assertEquals(
+            listOf("udp://shared.example:80", "http://source.only/announce", "udp://tracker.one:1337/announce"),
+            stream.p2pTrackers,
+        )
+    }
+
+    @Test
+    fun `p2pTrackers is empty for a bare info hash`() {
+        assertEquals(emptyList<String>(), stream(infoHash = hexHash).p2pTrackers)
+    }
+
+    @Test
+    fun `p2pTrackers survives an invalid percent escape in the display name`() {
+        val stream = stream(url = "magnet:?xt=urn:btih:$hexHash&dn=100% Wolf 50%off&tr=udp%3A%2F%2Ftracker.one%3A1337")
+        assertEquals(listOf("udp://tracker.one:1337"), stream.p2pTrackers)
+    }
+
+    @Test
+    fun `p2pTrackers skips an undecodable tracker and keeps the valid one`() {
+        val stream = stream(url = "magnet:?xt=urn:btih:$hexHash&tr=udp%3A%2F%2Fbad%ZZ&tr=udp%3A%2F%2Fgood.example%3A80")
+        assertEquals(listOf("udp://good.example:80"), stream.p2pTrackers)
+    }
+
+    @Test
+    fun `p2pTrackers reads the tr key case-insensitively and deduplicates`() {
+        val stream = stream(
+            url = "magnet:?xt=urn:btih:$hexHash&TR=udp%3A%2F%2Fone.example%3A80&Tr=udp://one.example:80&tr=udp://two.example:80",
+        )
+        assertEquals(listOf("udp://one.example:80", "udp://two.example:80"), stream.p2pTrackers)
+    }
+
+    @Test
+    fun `p2pTrackers keeps a plus sign in a tracker URL literally`() {
+        // Tracker URLs never contain spaces and magnet generators often leave '+' unencoded, so '+' is
+        // not form-decoded to a space: that would corrupt a valid passkey-style tracker URL.
+        val stream = stream(url = "magnet:?xt=urn:btih:$hexHash&tr=http%3A%2F%2Ft.example%2Fannounce%3Fk%3Da+b&tr=http://u.example/a+b")
+        assertEquals(listOf("http://t.example/announce?k=a+b", "http://u.example/a+b"), stream.p2pTrackers)
+    }
+
     private fun stream(
         url: String? = null,
         infoHash: String? = null,

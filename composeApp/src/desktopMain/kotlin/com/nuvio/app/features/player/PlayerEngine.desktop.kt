@@ -29,13 +29,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.LocalNuvioPlatformDensity
+import com.nuvio.app.features.p2p.P2pStreamingEngine
+import com.nuvio.app.features.p2p.P2pStreamingState
 import com.nuvio.app.features.player.desktop.DesktopHostOs
 import com.nuvio.app.features.player.desktop.DesktopPlayerPictureInPicture
 import com.nuvio.app.features.player.desktop.NativePlayerController
 import com.nuvio.app.features.player.desktop.NativePlayerHost
 import com.nuvio.app.features.player.desktop.desktopFullscreenChanges
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 
 @Composable
 actual fun PlatformPlayerSurface(
@@ -225,6 +229,14 @@ private fun NativePlayerSurface(
         } else {
             controller.pause()
         }
+    }
+
+    // The buffering hold applies only while this surface plays the active TorrServer stream.
+    LaunchedEffect(controller, sourceUrl) {
+        P2pStreamingEngine.state
+            .map { state -> (state as? P2pStreamingState.Streaming)?.localUrl == sourceUrl }
+            .distinctUntilChanged()
+            .collect { isP2pStream -> controller.setBufferingHoldEnabled(isP2pStream) }
     }
 
     LaunchedEffect(controller, resizeMode) {
