@@ -90,6 +90,9 @@ internal actual object DownloadsPlatformDownloader {
         return true
     }
 
+    // The scheduler removes partial files only after the transfer released them (see remove()).
+    actual fun removeLeftoverPartialFiles(currentItems: () -> List<DownloadItem>) = Unit
+
     actual fun resolveLocalFileUri(localFileUri: String?, destinationFileName: String): String? {
         localFileUri
             ?.toLocalFileOrNull()

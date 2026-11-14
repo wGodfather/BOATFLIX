@@ -1,0 +1,4 @@
+<resources>
+    <string name="downloads_state_waiting_for_playback">Waiting while a video plays</string>
+    <string name="downloads_error_not_enough_space">Not enough free disk space for this download. It needs %1$s more. Free up space and try again.</string>
+</resources>

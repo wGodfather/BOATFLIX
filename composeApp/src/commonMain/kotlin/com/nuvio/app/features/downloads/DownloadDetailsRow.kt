@@ -40,7 +40,7 @@ internal fun DownloadDetailsRow(item: DownloadItem, subtitle: String, onOpen: ()
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(downloadStateLabel(item.status), style = MaterialTheme.typography.labelMedium,
+                    Text(downloadItemStateLabel(item), style = MaterialTheme.typography.labelMedium,
                         color = if (item.status == DownloadStatus.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                 }
                 BoxWithConstraints {

@@ -12,4 +12,10 @@ internal actual object DownloadsStorage {
     actual fun savePayload(payload: String) {
         NSUserDefaults.standardUserDefaults.setObject(payload, forKey = ProfileScopedKey.of(payloadKey))
     }
+
+    actual fun backupUnreadablePayload(payload: String) {
+        val backupKey = ProfileScopedKey.of(payloadKey) + UnreadableDownloadsPayloadSuffix
+        val defaults = NSUserDefaults.standardUserDefaults
+        if (defaults.objectForKey(backupKey) == null) defaults.setObject(payload, forKey = backupKey)
+    }
 }

@@ -4,6 +4,8 @@ internal data class DownloadPlatformRequest(
     val item: DownloadItem,
     val refreshHlsSource: (suspend () -> DownloadPlatformRequest?)? = null,
     val onTorrentFileSelected: (TorrentDownloadSelection) -> Unit = {},
+    /** True while the transfer holds back for active P2P playback, false once it continues. */
+    val onWaitingForPlayback: (Boolean) -> Unit = {},
 ) {
     val sourceUrl: String get() = item.sourceUrl
     val sourceHeaders: Map<String, String> get() = item.sourceHeaders
@@ -34,6 +36,12 @@ internal expect object DownloadsPlatformDownloader {
     fun removeFile(localFileUri: String?): Boolean
 
     fun removePartialFile(destinationFileName: String): Boolean
+
+    /**
+     * Startup sweep of partial files that no download record references (leftovers of older
+     * versions or of a removal the app could not finish). [currentItems] are the in-memory records.
+     */
+    fun removeLeftoverPartialFiles(currentItems: () -> List<DownloadItem>)
 
     fun resolveLocalFileUri(localFileUri: String?, destinationFileName: String): String?
 

@@ -126,6 +126,8 @@ internal class AndroidDownloadScheduler(val context: Context) {
                     File(directory, "$fileName.part").delete()
                     File(directory, "$fileName.part.torrent_identity").delete()
                     DownloadSubtitleStorage(File(directory, fileName).toURI().toString()).remove()
+                    // The engine of a torrent transfer is shut down by now (execute holds this lock).
+                    androidTorrentDownloadDirectories(context, fileName).toList().forEach { it.deleteRecursively() }
                 }
             }
         }

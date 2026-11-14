@@ -30,10 +30,7 @@ internal class NuvioEngineDownloadSession(private val context: Context) : Androi
 
     override suspend fun prepare(item: DownloadItem): AndroidTorrentDownloadRoute = withContext(Dispatchers.IO) {
         check(engine == null)
-        val key = MessageDigest.getInstance("SHA-256").digest(item.fileName.toByteArray())
-            .joinToString("") { "%02x".format(it) }
-        val state = File(context.noBackupFilesDir, "download-torrents/$key")
-        val cache = File(context.cacheDir, "download-torrents/$key")
+        val (state, cache) = androidTorrentDownloadDirectories(context, item.fileName)
         check(state.isDirectory || state.mkdirs()) { "Cannot create torrent state directory" }
         check(cache.isDirectory || cache.mkdirs()) { "Cannot create torrent cache directory" }
         P2pSettingsRepository.ensureLoaded()
@@ -72,6 +69,13 @@ internal class NuvioEngineDownloadSession(private val context: Context) : Androi
             activeEngine.shutdown()
         }
     }
+}
+
+/** A torrent download's own engine state and piece cache (state, cache), kept across pause and resume. */
+internal fun androidTorrentDownloadDirectories(context: Context, fileName: String): Pair<File, File> {
+    val key = MessageDigest.getInstance("SHA-256").digest(fileName.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+    return File(context.noBackupFilesDir, "download-torrents/$key") to File(context.cacheDir, "download-torrents/$key")
 }
 
 internal suspend fun transferAndroidTorrentDownload(

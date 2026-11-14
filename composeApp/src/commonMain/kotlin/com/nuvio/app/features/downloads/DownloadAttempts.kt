@@ -26,11 +26,14 @@ internal class DownloadAttemptRegistry {
         val wasCurrent: Boolean,
         /** A download that waited for this attempt to finish and should start now. */
         val next: DownloadItem?,
+        /** The download was removed while this attempt was still running; its files must be removed now. */
+        val removed: DownloadItem? = null,
     )
 
     private val lock = SynchronizedObject()
     private val live = mutableMapOf<String, Entry>()
     private val queued = mutableMapOf<String, DownloadItem>()
+    private val removed = mutableMapOf<String, DownloadItem>()
 
     /** The attempt that may start now, or null when [item] was queued behind an attempt still unwinding. */
     fun reserve(item: DownloadItem): DownloadAttempt? = synchronized(lock) {
@@ -67,6 +70,20 @@ internal class DownloadAttemptRegistry {
         entry.handle
     }
 
+    /**
+     * Detaches the attempt of a download that is being removed (cancel, replace). A running or
+     * unwinding attempt still holds its partial file open, so its terminal [finish] returns [item]
+     * as [Completion.removed] and the caller removes the files again once the transfer has stopped.
+     */
+    fun remove(item: DownloadItem): DownloadsTaskHandle? = synchronized(lock) {
+        queued.remove(item.id)
+        val entry = live[item.id] ?: return@synchronized null
+        removed[item.id] = item
+        if (entry.detached) return@synchronized null
+        entry.detached = true
+        entry.handle
+    }
+
     fun detachAll(): List<DownloadsTaskHandle> = synchronized(lock) {
         queued.clear()
         live.values.filterNot { it.detached }.onEach { it.detached = true }.mapNotNull { it.handle }
@@ -77,8 +94,15 @@ internal class DownloadAttemptRegistry {
         val entry = live[attempt.downloadId]?.takeIf { it.attempt === attempt }
             ?: return@synchronized Completion(wasCurrent = false, next = null)
         live.remove(attempt.downloadId)
-        Completion(wasCurrent = !entry.detached, next = queued.remove(attempt.downloadId))
+        Completion(
+            wasCurrent = !entry.detached,
+            next = queued.remove(attempt.downloadId),
+            removed = removed.remove(attempt.downloadId),
+        )
     }
+
+    /** True while any attempt of [downloadId] runs or unwinds. */
+    fun isLive(downloadId: String): Boolean = synchronized(lock) { live.containsKey(downloadId) }
 
     /** Ids whose current attempt is running (an attempt that is only unwinding does not count). */
     fun currentIds(): Set<String> = synchronized(lock) {

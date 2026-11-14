@@ -119,6 +119,15 @@ internal fun downloadStateLabel(status: DownloadStatus?): String = stringResourc
     null -> Res.string.downloads_preparing
 })
 
+/** The state label; a torrent download holding back for a playing video says so instead of looking stalled. */
+@Composable
+internal fun downloadItemStateLabel(item: DownloadItem): String =
+    if (item.status == DownloadStatus.Downloading && item.waitingForPlayback) {
+        stringResource(Res.string.downloads_state_waiting_for_playback)
+    } else {
+        downloadStateLabel(item.status)
+    }
+
 @Composable
 internal fun rememberDownloadNow(item: DownloadItem): Long {
     val now by produceState(DownloadsClock.nowEpochMs(), item.id, item.status) {
@@ -132,7 +141,7 @@ internal fun rememberDownloadNow(item: DownloadItem): Long {
 
 @Composable
 internal fun downloadSpeedLabel(item: DownloadItem, now: Long): String {
-    if (item.status != DownloadStatus.Downloading) return downloadStateLabel(item.status)
+    if (item.status != DownloadStatus.Downloading || item.waitingForPlayback) return downloadItemStateLabel(item)
     val rate = item.currentSpeed(now)
     return if (rate != null) stringResource(Res.string.downloads_speed_value, formatDownloadBytes(rate))
     else "—"
@@ -141,7 +150,7 @@ internal fun downloadSpeedLabel(item: DownloadItem, now: Long): String {
 /** Narrow-column speed (`143 KB/s` rather than `143.2 KB/s`); the state label when not downloading. */
 @Composable
 internal fun downloadSpeedCompactLabel(item: DownloadItem, now: Long): String {
-    if (item.status != DownloadStatus.Downloading) return downloadStateLabel(item.status)
+    if (item.status != DownloadStatus.Downloading || item.waitingForPlayback) return downloadItemStateLabel(item)
     val rate = item.currentSpeed(now) ?: return "—"
     return stringResource(Res.string.downloads_speed_value, formatDownloadBytes(rate, compact = true))
 }

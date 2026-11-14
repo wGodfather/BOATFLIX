@@ -1,21 +1,32 @@
 package com.nuvio.app.features.downloads
 
+import com.nuvio.app.core.diagnostics.DesktopDiagnosticsLog
 import com.nuvio.app.core.i18n.localizedDownloadIncompleteSize
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.features.p2p.P2pStreamingEngine
+import com.nuvio.app.features.p2p.P2pStreamingState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.supervisorScope
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.downloads_error_not_enough_space
+import org.jetbrains.compose.resources.getString
 import java.awt.Desktop
 import java.io.File
 import java.io.FileOutputStream
@@ -29,6 +40,7 @@ import java.nio.ByteBuffer
 import java.time.Duration
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -111,13 +123,16 @@ internal actual object DownloadsPlatformDownloader {
         return runCatching { file.delete() }.getOrDefault(false)
     }
 
-    actual fun removePartialFile(destinationFileName: String): Boolean {
-        val tempFile = File(downloadsDir, "$destinationFileName.part")
-        val stateFile = File(downloadsDir, "$destinationFileName.hls_state")
-        if (stateFile.exists()) stateFile.delete()
-        File(downloadsDir, "$destinationFileName.part.torrent_identity").delete()
-        if (!tempFile.exists()) return true
-        return runCatching { tempFile.delete() }.getOrDefault(false)
+    actual fun removePartialFile(destinationFileName: String): Boolean =
+        removeDownloadPartialFiles(downloadsDir, destinationFileName)
+
+    actual fun removeLeftoverPartialFiles(currentItems: () -> List<DownloadItem>) {
+        removeLeftoverDownloadPartials(
+            directory = downloadsDir,
+            storedRecords = { loadAllProfileDownloadRecords() },
+            currentItems = currentItems,
+            log = { line -> DesktopDiagnosticsLog.append("downloads.log", line) },
+        )
     }
 
     actual fun resolveLocalFileUri(localFileUri: String?, destinationFileName: String): String? {
@@ -144,7 +159,28 @@ internal actual object DownloadsPlatformDownloader {
         return openDirectoryWithPlatformCommand(directory)
     }
 
-    private suspend fun CoroutineScope.downloadViaTorrServer(
+    private suspend fun downloadViaTorrServer(
+        request: DownloadPlatformRequest,
+        downloadsDir: File,
+        onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
+        onSuccess: (localFileUri: String, totalBytes: Long?) -> Unit,
+    ) {
+        P2pStreamingEngine.incrementActiveDownloads()
+        try {
+            // Playback and downloads share the bundled TorrServer and the connection: while a P2P
+            // stream plays, the download releases its torrent and waits, then resumes its partial file.
+            runYieldingToPlayback(
+                playbackActive = P2pStreamingEngine.state.map { it is P2pStreamingState.Streaming },
+                onWaiting = request.onWaitingForPlayback,
+            ) {
+                transferViaTorrServer(request, downloadsDir, onProgress, onSuccess)
+            }
+        } finally {
+            P2pStreamingEngine.decrementActiveDownloads()
+        }
+    }
+
+    private suspend fun CoroutineScope.transferViaTorrServer(
         request: DownloadPlatformRequest,
         downloadsDir: File,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
@@ -155,7 +191,6 @@ internal actual object DownloadsPlatformDownloader {
         var torrentHash: String? = null
 
         try {
-            P2pStreamingEngine.incrementActiveDownloads()
             P2pStreamingEngine.ensureTorrServerRunning()
 
             val magnet = if (request.sourceUrl.startsWith("magnet:", ignoreCase = true)) {
@@ -205,7 +240,6 @@ internal actual object DownloadsPlatformDownloader {
         } finally {
             withContext(NonCancellable) {
                 torrentHash?.let { hash -> runCatching { P2pStreamingEngine.dropTorrent(hash) } }
-                P2pStreamingEngine.decrementActiveDownloads()
             }
         }
     }
@@ -267,6 +301,11 @@ internal actual object DownloadsPlatformDownloader {
             contentRangeHeader = response.headers().firstValue("Content-Range").orElse(null),
             contentLength = response.headers().firstValue("Content-Length").orElse(null)?.toLongOrNull(),
         )
+        val remainingBytes = totalBytes?.minus(startingBytes)
+        if (!hasRoomForDownload(tempFile.absoluteFile.parentFile?.usableSpace ?: 0L, remainingBytes)) {
+            response.body().close()
+            error(notEnoughSpaceMessage(remainingBytes ?: 0L))
+        }
         var downloadedBytes = startingBytes
         onProgress(downloadedBytes, totalBytes)
         var lastProgressAt = System.nanoTime()
@@ -617,6 +656,118 @@ internal fun hlsRetryAfterMillis(value: String?, nowEpochMs: Long = System.curre
         }.getOrNull() ?: return null
     }
     return millis.coerceIn(0, 120_000L)
+}
+
+/** Free space kept beyond the download itself (the torrent disk cache and the OS need room too). */
+private const val DownloadDiskReserveBytes = 256L * 1024 * 1024
+
+/**
+ * False only when the remaining size is known and does not fit. An unknown size, or a free-space
+ * reading of 0 (Java reports 0 when it cannot tell), never blocks a download.
+ */
+internal fun hasRoomForDownload(usableBytes: Long, remainingBytes: Long?): Boolean =
+    remainingBytes == null || remainingBytes <= 0L || usableBytes <= 0L ||
+        usableBytes - DownloadDiskReserveBytes >= remainingBytes
+
+private fun notEnoughSpaceMessage(remainingBytes: Long): String {
+    val needed = formatDownloadBytes(remainingBytes + DownloadDiskReserveBytes)
+    return runCatching { runBlocking { getString(Res.string.downloads_error_not_enough_space, needed) } }
+        .getOrDefault("Not enough free disk space for this download. It needs $needed more. Free up space and try again.")
+}
+
+/**
+ * Deletes a download's partial file and its sidecars. A partial file the transfer has not released
+ * yet (Windows refuses to delete an open file) leaves a removal marker, which the startup sweep
+ * honours; a later successful call removes the marker again.
+ */
+internal fun removeDownloadPartialFiles(directory: File, destinationFileName: String): Boolean {
+    val removed = listOf(".part", ".hls_state", ".part.torrent_identity")
+        .map { suffix -> File(directory, destinationFileName + suffix) }
+        .map { file -> !file.exists() || runCatching { file.delete() }.getOrDefault(false) || !file.exists() }
+        .all { it }
+    val marker = File(directory, destinationFileName + DownloadRemovalMarkerSuffix)
+    if (removed) marker.delete() else runCatching { marker.createNewFile() }
+    return removed
+}
+
+/**
+ * The desktop startup sweep (see [selectLeftoverPartialFiles] for what qualifies). The directory
+ * is listed before the records are read: a file created after the listing is no candidate, and a
+ * listed file got its record (stored, or in memory) before it was created. Not recursive.
+ */
+internal fun removeLeftoverDownloadPartials(
+    directory: File,
+    storedRecords: () -> Pair<DownloadRecordsLoad, List<DownloadItem>>,
+    currentItems: () -> List<DownloadItem>,
+    nowEpochMs: Long = System.currentTimeMillis(),
+    log: (String) -> Unit,
+): List<String> {
+    val listing = directory.listFiles().orEmpty().filter { it.isFile }
+        .map { DownloadDirectoryFile(it.name, it.length(), it.lastModified()) }
+    val (load, stored) = storedRecords()
+    if (load == DownloadRecordsLoad.Failed) log("Leftover partial download sweep skipped: the downloads list could not be read")
+    if (load == DownloadRecordsLoad.UnreadableBackup) {
+        log("Leftover partial download sweep skipped: a copy of an unreadable downloads list is kept")
+    }
+    val failedBases = mutableSetOf<String>()
+    val deleted = mutableListOf<String>()
+    for (file in selectLeftoverPartialFiles(listing, stored + currentItems(), load, nowEpochMs)) {
+        val base = downloadPartialBaseName(file.name) ?: continue
+        if (file.name.endsWith(DownloadRemovalMarkerSuffix) && base in failedBases) continue
+        if (runCatching { File(directory, file.name).delete() }.getOrDefault(false)) {
+            deleted += file.name
+            log("Removed leftover partial download ${file.name} (${file.sizeBytes} bytes)")
+        } else {
+            failedBases += base
+            log("Could not remove leftover partial download ${file.name} (${file.sizeBytes} bytes)")
+        }
+    }
+    return deleted
+}
+
+/**
+ * Runs [transfer] while [playbackActive] is false. When playback starts, the running pass is
+ * cancelled (its finally blocks release the torrent) and [onWaiting] reports the wait; once
+ * playback ends a new pass resumes the partial file. A pass that finished is never repeated, a
+ * failure is not a yield, and a cancellation of the caller (pause, remove) is never swallowed.
+ */
+internal suspend fun runYieldingToPlayback(
+    playbackActive: Flow<Boolean>,
+    onWaiting: (Boolean) -> Unit,
+    transfer: suspend CoroutineScope.() -> Unit,
+) {
+    while (true) {
+        if (playbackActive.first()) {
+            onWaiting(true)
+            playbackActive.first { !it }
+            onWaiting(false)
+        }
+        val finished = supervisorScope {
+            val completed = AtomicBoolean(false)
+            val yieldRequested = AtomicBoolean(false)
+            val pass = async {
+                transfer(this)
+                completed.set(true)
+            }
+            val watcher = launch {
+                playbackActive.first { it }
+                yieldRequested.set(true)
+                pass.cancel()
+            }
+            try {
+                pass.await()
+                true
+            } catch (error: Throwable) {
+                if (completed.get()) return@supervisorScope true
+                if (!yieldRequested.get()) throw error
+                ensureActive()
+                false
+            } finally {
+                watcher.cancel()
+            }
+        }
+        if (finished) return
+    }
 }
 
 private fun openDirectoryWithPlatformCommand(directory: File): Boolean {

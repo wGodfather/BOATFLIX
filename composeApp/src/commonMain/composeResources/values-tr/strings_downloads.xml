@@ -1,0 +1,4 @@
+<resources>
+    <string name="downloads_state_waiting_for_playback">Video oynatılırken bekliyor</string>
+    <string name="downloads_error_not_enough_space">Bu indirme için yeterli boş disk alanı yok. %1$s daha gerekiyor. Yer açıp tekrar deneyin.</string>
+</resources>

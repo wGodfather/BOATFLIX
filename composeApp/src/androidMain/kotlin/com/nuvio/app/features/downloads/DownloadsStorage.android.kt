@@ -23,4 +23,10 @@ internal actual object DownloadsStorage {
             ?.putString(ProfileScopedKey.of(payloadKey), payload)
             ?.apply()
     }
+
+    actual fun backupUnreadablePayload(payload: String) {
+        val backupKey = ProfileScopedKey.of(payloadKey) + UnreadableDownloadsPayloadSuffix
+        val current = preferences ?: return
+        if (!current.contains(backupKey)) current.edit().putString(backupKey, payload).apply()
+    }
 }
