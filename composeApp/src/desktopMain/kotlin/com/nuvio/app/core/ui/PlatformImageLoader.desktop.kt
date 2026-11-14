@@ -7,5 +7,7 @@ internal actual val platformProvidesImageLoader: Boolean = false
 internal actual fun ImageLoader.Builder.configurePlatformImageLoader(): ImageLoader.Builder {
     return components {
         add(SkiaGifDecoder.Factory())
+        add(TmdbDisplaySizeMapper())
+        add(DesktopRasterImageDecoder.Factory())
     }
 }

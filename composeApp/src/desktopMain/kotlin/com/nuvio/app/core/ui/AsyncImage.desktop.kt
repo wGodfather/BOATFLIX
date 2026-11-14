@@ -2,53 +2,23 @@ package com.nuvio.app.core.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.DefaultAlpha
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asComposeImageBitmap
-import androidx.compose.ui.graphics.asSkiaBitmap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import coil3.BitmapImage
-import coil3.Image
 import coil3.PlatformContext
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
+import coil3.compose.rememberConstraintsSizeResolver
 import coil3.request.ImageRequest
 import coil3.request.NullRequestDataException
-import org.jetbrains.skia.Bitmap
-import org.jetbrains.skia.FilterMipmap
-import org.jetbrains.skia.FilterMode
-import org.jetbrains.skia.Image as SkiaImage
-import org.jetbrains.skia.MipmapMode
-import kotlin.math.max
-import kotlin.math.roundToInt
-
-// CPU resampling never runs in DrawScope; only two workers can resample at once.
-private val DesktopResamplingDispatcher = Dispatchers.Default.limitedParallelism(2)
-private val DesktopResamplingScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-
-private const val MinCustomDownscaleRatio = 1.08f
-private const val MaxDesktopSourceSizePx = 1536
-private const val MaxScaledBitmapPixels = 1_250_000L
+import coil3.size.Dimension
+import coil3.size.Precision
+import coil3.size.Size
+import coil3.size.SizeResolver
 
 private val IsWindowsDesktop: Boolean =
     System.getProperty("os.name")
@@ -78,29 +48,26 @@ internal actual fun NuvioAsyncImage(
     val effectiveDesktopImageScaling = remember(desktopImageScaling) {
         if (IsWindowsDesktop) desktopImageScaling else NuvioDesktopImageScaling.Disabled
     }
-    val requestModel = remember(context, model, effectiveDesktopImageScaling) {
-        if (effectiveDesktopImageScaling == NuvioDesktopImageScaling.Disabled) {
-            model
+    val constraintsSizeResolver = rememberConstraintsSizeResolver()
+    val bucketedSize = effectiveDesktopImageScaling != NuvioDesktopImageScaling.Disabled
+    val requestModel = remember(context, model, bucketedSize, constraintsSizeResolver) {
+        if (bucketedSize) {
+            model.withDisplayBucketSize(context, constraintsSizeResolver)
         } else {
-            model.withDesktopHighQualitySize(context)
+            model
         }
     }
     val transform: (AsyncImagePainter.State) -> AsyncImagePainter.State = remember(
         placeholder,
         error,
         fallback,
-        effectiveDesktopImageScaling,
     ) {
         { state ->
             when (state) {
                 is AsyncImagePainter.State.Loading -> {
                     placeholder?.let { state.copy(painter = it) } ?: state
                 }
-                is AsyncImagePainter.State.Success -> {
-                    state.result.image.toScaledBitmapPainter(effectiveDesktopImageScaling)
-                        ?.let { state.copy(painter = it) }
-                        ?: state
-                }
+                is AsyncImagePainter.State.Success -> state
                 is AsyncImagePainter.State.Error -> {
                     val fallbackPainter = if (state.result.throwable is NullRequestDataException) {
                         fallback ?: error
@@ -131,7 +98,7 @@ internal actual fun NuvioAsyncImage(
     AsyncImage(
         model = requestModel,
         contentDescription = contentDescription,
-        modifier = modifier,
+        modifier = if (bucketedSize) modifier.then(constraintsSizeResolver) else modifier,
         transform = transform,
         onState = onState,
         alignment = alignment,
@@ -143,172 +110,34 @@ internal actual fun NuvioAsyncImage(
     )
 }
 
-private fun Any?.withDesktopHighQualitySize(context: PlatformContext): Any? {
+// Requests the drawn size (layout px, density included) rounded up to a bucket. INEXACT lets a
+// larger cached bitmap of the same URL serve smaller requests instead of re-decoding per size.
+private fun Any?.withDisplayBucketSize(context: PlatformContext, constraints: SizeResolver): Any? {
     if (this == null) return null
 
+    val sizeResolver = DisplayBucketSizeResolver(constraints)
     return if (this is ImageRequest) {
-        newBuilder()
-            .size(MaxDesktopSourceSizePx)
-            .build()
+        if (defined.sizeResolver != null) return this
+        val builder = newBuilder().size(sizeResolver)
+        if (defined.precision == null) builder.precision(Precision.INEXACT)
+        builder.build()
     } else {
         ImageRequest.Builder(context)
             .data(this)
-            .size(MaxDesktopSourceSizePx)
+            .size(sizeResolver)
+            .precision(Precision.INEXACT)
             .build()
     }
 }
 
-private fun Image.toScaledBitmapPainter(desktopImageScaling: NuvioDesktopImageScaling): Painter? {
-    if (desktopImageScaling == NuvioDesktopImageScaling.Disabled) return null
-
-    return (this as? BitmapImage)
-        ?.bitmap
-        ?.asComposeImageBitmap()
-        ?.let { imageBitmap -> ScaledBitmapPainter(imageBitmap) }
-}
-
-private class ScaledBitmapPainter(
-    private val image: ImageBitmap,
-) : Painter() {
-    private var cachedSize: IntSize? = null
-    private var cachedBitmap: ImageBitmap? by mutableStateOf(null)
-    private var requestedSize: IntSize? = null
-    private var resampleJob: Job? = null
-    private var alpha: Float = DefaultAlpha
-    private var colorFilter: ColorFilter? = null
-
-    override val intrinsicSize: Size =
-        Size(image.width.toFloat(), image.height.toFloat())
-
-    override fun DrawScope.onDraw() {
-        val drawSize = IntSize(
-            width = size.width.roundToInt().coerceAtLeast(1),
-            height = size.height.roundToInt().coerceAtLeast(1),
-        )
-        if (!shouldUseScaledBitmap(drawSize)) {
-            drawSource(drawSize)
-            return
-        }
-
-        val cacheSize = drawSize.cacheSize()
-        if (cacheSize.pixelCount() > MaxScaledBitmapPixels) {
-            drawSource(drawSize)
-            return
-        }
-
-        val bitmap = scaledBitmap(cacheSize)
-        if (bitmap == null) {
-            drawSource(drawSize)
-            return
-        }
-
-        drawImage(
-            image = bitmap,
-            srcOffset = IntOffset.Zero,
-            srcSize = cacheSize,
-            dstOffset = IntOffset.Zero,
-            dstSize = drawSize,
-            alpha = alpha,
-            colorFilter = colorFilter,
-            filterQuality = if (cacheSize == drawSize) FilterQuality.None else FilterQuality.Medium,
-        )
+private class DisplayBucketSizeResolver(
+    private val constraints: SizeResolver,
+) : SizeResolver {
+    override suspend fun size(): Size {
+        val size = constraints.size()
+        return Size(size.width.toDisplayBucket(), size.height.toDisplayBucket())
     }
 
-    override fun applyAlpha(alpha: Float): Boolean {
-        this.alpha = alpha
-        return true
-    }
-
-    override fun applyColorFilter(colorFilter: ColorFilter?): Boolean {
-        this.colorFilter = colorFilter
-        return true
-    }
-
-    private fun scaledBitmap(size: IntSize): ImageBitmap? {
-        val ready = cachedBitmap // A completed result invalidates draw, not composition.
-        if (cachedSize == size && ready != null) return ready
-        if (requestedSize != size || resampleJob?.isActive != true) {
-            requestedSize = size
-            resampleJob?.cancel()
-            resampleJob = DesktopResamplingScope.launch {
-                val scaled = try {
-                    withContext(DesktopResamplingDispatcher) { image.scale(size.width, size.height) }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null // Keep the original image if optional high-quality scaling fails.
-                }
-                if (requestedSize == size && scaled != null) {
-                    cachedSize = size
-                    cachedBitmap = scaled
-                }
-            }
-        }
-        return null
-    }
-
-    private fun DrawScope.drawSource(drawSize: IntSize) {
-        drawImage(
-            image = image,
-            srcOffset = IntOffset.Zero,
-            srcSize = IntSize(image.width, image.height),
-            dstOffset = IntOffset.Zero,
-            dstSize = drawSize,
-            alpha = alpha,
-            colorFilter = colorFilter,
-            filterQuality = FilterQuality.High,
-        )
-    }
-
-    private fun shouldUseScaledBitmap(drawSize: IntSize): Boolean {
-        if (drawSize.pixelCount() > MaxScaledBitmapPixels) return false
-
-        val widthScale = image.width.toFloat() / drawSize.width.toFloat()
-        val heightScale = image.height.toFloat() / drawSize.height.toFloat()
-        return max(widthScale, heightScale) >= MinCustomDownscaleRatio
-    }
-
-    private fun IntSize.cacheSize(): IntSize {
-        val quantum = cacheQuantum()
-        return IntSize(
-            width = width.roundUpTo(quantum),
-            height = height.roundUpTo(quantum),
-        )
-    }
-
-    private fun IntSize.cacheQuantum(): Int {
-        val longestSide = max(width, height)
-        return when {
-            longestSide >= 1200 -> 16
-            longestSide >= 600 -> 8
-            longestSide >= 200 -> 4
-            else -> 2
-        }
-    }
-
-    private fun Int.roundUpTo(quantum: Int): Int =
-        ((this + quantum - 1) / quantum) * quantum
-
-    private fun IntSize.pixelCount(): Long =
-        width.toLong() * height.toLong()
-
-    private fun ImageBitmap.scale(width: Int, height: Int): ImageBitmap {
-        val image = SkiaImage.makeFromBitmap(asSkiaBitmap())
-        return try {
-            image.scale(width, height)
-        } finally {
-            image.close()
-        }
-    }
-
-    private fun SkiaImage.scale(width: Int, height: Int): ImageBitmap {
-        val bitmap = Bitmap()
-        bitmap.allocN32Pixels(width, height)
-        scalePixels(
-            bitmap.peekPixels()!!,
-            FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR),
-            false,
-        )
-        return bitmap.asComposeImageBitmap()
-    }
+    private fun Dimension.toDisplayBucket(): Dimension =
+        pxOrNull()?.let { Dimension(displayImageBucketPx(it)) } ?: this
 }

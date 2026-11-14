@@ -15,6 +15,13 @@ internal enum class NuvioDesktopImageScaling {
     Disabled,
 }
 
+// Request sizes in device pixels; includes the TMDB widths so a bucket maps to one TMDB size.
+private val DisplayImageBucketsPx = intArrayOf(92, 154, 185, 256, 342, 500, 640, 780, 1024, 1280, 1536, 1920, 2560, 3840)
+
+/** Rounds a drawn size in device pixels up to a request bucket, capped at the largest bucket. */
+internal fun displayImageBucketPx(displayPx: Int): Int =
+    DisplayImageBucketsPx.firstOrNull { it >= displayPx } ?: DisplayImageBucketsPx.last()
+
 @Composable
 internal expect fun NuvioAsyncImage(
     model: Any?,
