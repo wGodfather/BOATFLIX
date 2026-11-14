@@ -37,7 +37,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], shadows = [ReplacingRenameAtomicFile::class, PortableFileProviderRoots::class])
 class DownloadSubtitlesTest {
     @get:Rule val temporary = TemporaryFolder()
 

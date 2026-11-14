@@ -84,7 +84,12 @@ class ProviderFilterRowTest {
         compose.onNodeWithText("Pending").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals("pending", state.value.selectedFilter)
-            state.value = state.value.copy(groups = listOf(ready, pending.copy(isLoading = false)), isAnyLoading = false)
+            // The chips are shown only while two or more providers have results, so keep a second one.
+            val other = AddonStreamGroup("Other", "other", listOf(stream.copy(addonId = "other")))
+            state.value = state.value.copy(
+                groups = listOf(ready, other, pending.copy(isLoading = false)),
+                isAnyLoading = false,
+            )
         }
         compose.onNodeWithText("Pending").assertDoesNotExist()
         compose.runOnIdle { assertNull(state.value.selectedFilter) }

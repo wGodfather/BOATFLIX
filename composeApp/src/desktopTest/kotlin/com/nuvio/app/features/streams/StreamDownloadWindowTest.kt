@@ -11,6 +11,7 @@ import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.window.WindowExceptionHandler
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.downloads.downloadSourceKey
+import com.nuvio.app.features.downloads.DownloadSourceSlotWidth
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadStatus
 import java.awt.event.InputEvent
@@ -66,7 +67,8 @@ class StreamDownloadWindowTest {
         }
         fun sendMouse(id: Int, modifiers: Int = 0, button: Int = MouseEvent.NOBUTTON) {
             SwingUtilities.invokeAndWait {
-                val x = window.contentPane.width - 38
+                // The button is centred in the download slot, inside the card's 14dp end padding (dp == AWT px at UI scale 1).
+                val x = window.contentPane.width - 14 - (DownloadSourceSlotWidth.value / 2).toInt()
                 val y = 38
                 val component = SwingUtilities.getDeepestComponentAt(window.contentPane, x, y)
                 val point = SwingUtilities.convertPoint(window.contentPane, x, y, component)

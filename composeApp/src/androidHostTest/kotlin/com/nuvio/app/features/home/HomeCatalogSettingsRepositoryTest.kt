@@ -31,7 +31,9 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -74,7 +76,7 @@ class HomeCatalogSettingsRepositoryTest {
         HomeCatalogSettingsRepository.syncCatalogs(addons.map { it.copy() })
 
         assertEquals(editCount, preferences.editCount)
-        assertEquals("test:movie:popular", HomeCatalogSettingsRepository.uiState.value.items.single().key)
+        assertEquals("test:movie:popular", itemsWithoutBuiltInGenres().single().key)
     }
 
     @Test
@@ -86,7 +88,7 @@ class HomeCatalogSettingsRepositoryTest {
         HomeCatalogSettingsRepository.syncCollections(collections.map { it.copy() })
 
         assertEquals(editCount, preferences.editCount)
-        assertEquals("Favorites", HomeCatalogSettingsRepository.uiState.value.items.single().defaultTitle)
+        assertEquals("Favorites", itemsWithoutBuiltInGenres().single().defaultTitle)
     }
 
     @Test
@@ -114,7 +116,7 @@ class HomeCatalogSettingsRepositoryTest {
         HomeCatalogSettingsRepository.syncCatalogs(addons)
 
         assertTrue(HomeCatalogSettingsRepository.uiState.value.items.none { it.isCollection })
-        assertEquals("test:movie:popular", HomeCatalogSettingsRepository.uiState.value.items.single().key)
+        assertEquals("test:movie:popular", itemsWithoutBuiltInGenres().single().key)
     }
 
     @Test
@@ -167,10 +169,11 @@ class HomeCatalogSettingsRepositoryTest {
                 HomeCatalogSettingsRepository.syncCollections(CollectionRepository.collections.value)
 
                 withTimeout(5_000) { HomeRepository.uiState.first { it.heroItems.singleOrNull()?.id == "new" } }
-                assertEquals(editCount + 1, preferences.editCount)
+                // Folder sources are not part of the stored settings, so applying them writes nothing.
+                assertEquals(editCount, preferences.editCount)
                 HomeCatalogSettingsRepository.syncCatalogs(addons)
                 HomeCatalogSettingsRepository.syncCollections(CollectionRepository.collections.value)
-                assertEquals(editCount + 1, preferences.editCount)
+                assertEquals(editCount, preferences.editCount)
                 assertEquals(3, server.requestCount)
             } finally {
                 HomeRepository.clear()
@@ -186,6 +189,7 @@ class HomeCatalogSettingsRepositoryTest {
         HomeCatalogSettingsRepository.syncCollections(listOf(collection))
         val editCount = preferences.editCount
         val settings = HomeCatalogSettingsRepository.uiState.value
+        val snapshot = HomeCatalogSettingsRepository.snapshot()
         val changed = collection.copy(
             folders = collection.folders.map { folder ->
                 folder.copy(sources = listOf(CollectionSource(addonId = "other", type = "movie", catalogId = "new")))
@@ -194,7 +198,10 @@ class HomeCatalogSettingsRepositoryTest {
 
         HomeCatalogSettingsRepository.syncCollections(listOf(changed))
 
-        assertTrue(preferences.editCount > editCount)
+        // The change is applied (the settings are published again for the home rows), but the
+        // stored settings do not hold folder sources, so nothing is rewritten.
+        assertNotSame(snapshot, HomeCatalogSettingsRepository.snapshot())
+        assertEquals(editCount, preferences.editCount)
         assertEquals(settings, HomeCatalogSettingsRepository.uiState.value)
     }
 
@@ -205,13 +212,27 @@ class HomeCatalogSettingsRepositoryTest {
         HomeCatalogSettingsRepository.syncCatalogs(addons)
         HomeCatalogSettingsRepository.syncCollections(collections)
         val editCount = preferences.editCount
+        val englishCatalogTitle = catalogItem().defaultTitle
+        val englishCollectionSubtitle = collectionItem().addonName
 
         Locale.setDefault(Locale.FRENCH)
         HomeCatalogSettingsRepository.syncCatalogs(addons)
         HomeCatalogSettingsRepository.syncCollections(collections)
 
-        assertEquals(editCount + 2, preferences.editCount)
+        assertNotEquals(englishCatalogTitle, catalogItem().defaultTitle)
+        assertNotEquals(englishCollectionSubtitle, collectionItem().addonName)
+        // Labels are not part of the stored settings, so rebuilding them writes nothing.
+        assertEquals(editCount, preferences.editCount)
     }
+
+    private fun catalogItem() =
+        HomeCatalogSettingsRepository.uiState.value.items.single { it.key == "test:movie:popular" }
+
+    private fun collectionItem() = HomeCatalogSettingsRepository.uiState.value.items.single { it.isCollection }
+
+    // Built-in TMDB genre rows are added to every catalog list (BOATFLIX 1.40).
+    private fun itemsWithoutBuiltInGenres() =
+        HomeCatalogSettingsRepository.uiState.value.items.filterNot { it.key.startsWith("boatflix:genre:") }
 
     @Test
     fun profileChangesRebuildTheSameCatalogAndCollectionInputs(): Unit = runBlocking {

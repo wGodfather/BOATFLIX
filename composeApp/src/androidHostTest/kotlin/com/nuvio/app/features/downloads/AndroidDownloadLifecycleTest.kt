@@ -19,7 +19,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34, 36])
+// SDK 36 sandboxes need Java 21; the project builds and tests on Java 17, and the scheduler has no
+// branch above API 34.
+@Config(sdk = [34], shadows = [ReplacingRenameAtomicFile::class])
 class AndroidDownloadLifecycleTest {
     @get:Rule val temporary = TemporaryFolder()
 

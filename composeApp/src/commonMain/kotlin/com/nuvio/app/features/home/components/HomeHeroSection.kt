@@ -52,6 +52,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -331,15 +332,20 @@ private fun HeroContentLayers(
         itemCount = items.size,
         includePagerNeighbors = includePagerNeighbors,
     )
+    val currentPage = pagerState.currentPage
 
     layerPages.forEach { page ->
         Box(
-            modifier = Modifier.graphicsLayer {
-                val pageOffset = heroPageOffset(pagerState, page)
+            modifier = Modifier
+                .graphicsLayer {
+                    val pageOffset = heroPageOffset(pagerState, page)
 
-                alpha = heroPageVisibility(pageOffset)
-                translationX = -pageOffset * heroWidthPx * HERO_CONTENT_PARALLAX
-            },
+                    alpha = heroPageVisibility(pageOffset)
+                    translationX = -pageOffset * heroWidthPx * HERO_CONTENT_PARALLAX
+                }
+                // Neighbouring pages are composed only for the swipe transition and are mostly
+                // transparent; expose only the current title to accessibility services.
+                .then(if (page == currentPage) Modifier else Modifier.clearAndSetSemantics {}),
         ) {
             HeroContentBlock(
                 item = items[page % items.size],
