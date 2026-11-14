@@ -198,6 +198,37 @@ class PluginSyncTest {
     }
 
     @Test
+    fun refreshWithMismatchedCodeDigestKeepsInstalledCodeAndRetriesSooner(): Unit = runBlocking {
+        seedPlugins()
+        respond(manifestWithCodeDigest("0".repeat(64)))
+        respond("module.exports = { tampered: true }")
+
+        refreshAllAndWait()
+
+        val scraper = PluginRepository.uiState.value.scrapers.single()
+        assertEquals("module.exports = {}", scraper.code)
+        assertEquals("1.0.0", scraper.version)
+        assertEquals("module.exports = {}", PluginStorage.loadScraperCode(1, scraper.id))
+        val lastUpdated = PluginRepository.uiState.value.repositories.single().lastUpdated
+        assertTrue(isPluginRepositoryRefreshDue(lastUpdated, System.currentTimeMillis() + PLUGIN_REPOSITORY_RETRY_INTERVAL_MS))
+    }
+
+    @Test
+    fun refreshWithMatchingCodeDigestInstallsTheNewCode(): Unit = runBlocking {
+        seedPlugins()
+        val code = "module.exports = { version: 2 }"
+        respond(manifestWithCodeDigest(sha256Hex(code)))
+        respond(code)
+
+        refreshAllAndWait()
+
+        val scraper = PluginRepository.uiState.value.scrapers.single()
+        assertEquals(code, scraper.code)
+        assertEquals("2", scraper.version)
+        assertEquals(code, PluginStorage.loadScraperCode(1, scraper.id))
+    }
+
+    @Test
     fun explicitRemovalStillUploadsTheUpdatedPlugins(): Unit = runBlocking {
         seedPlugins()
         respond("{}")
@@ -272,6 +303,20 @@ class PluginSyncTest {
 
     private fun respond(body: String) {
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(body))
+    }
+
+    private fun manifestWithCodeDigest(sha256: String): String =
+        """{"name":"Refreshed plugin","version":"2","scrapers":[{"id":"scraper","name":"Scraper","version":"2","filename":"scraper.js","supportedTypes":["movie"],"sha256":"$sha256"}]}"""
+
+    private fun sha256Hex(value: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+
+    private suspend fun refreshAllAndWait() {
+        PluginRepository.refreshAll()
+        withTimeout(5_000) {
+            PluginRepository.uiState.first { state -> state.repositories.none { it.isRefreshing } }
+        }
     }
 
     private fun assertPullsOnly(table: String, count: Int = 1) {

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.plugins
 
 import com.nuvio.app.features.plugins.runtime.PluginRuntime
+import com.nuvio.app.features.plugins.runtime.network.pluginFetchAllowedLocalOrigins
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.util.concurrent.CountDownLatch
@@ -35,6 +36,8 @@ class BoatInteractiveProviderTest {
             exchange.close()
         }
         server.start()
+        val allowedOrigins = pluginFetchAllowedLocalOrigins
+        pluginFetchAllowedLocalOrigins = allowedOrigins + "http://127.0.0.1:${server.address.port}"
         try {
             val base = "http://127.0.0.1:${server.address.port}"
             val bundle = javaClass.getResourceAsStream("/boat-provider-1.11.0.js")!!.bufferedReader().use { it.readText() }
@@ -55,6 +58,7 @@ class BoatInteractiveProviderTest {
             assertEquals(3, requested.size)
             assertTrue(requested.all { it.endsWith("/series/tt1632701:2:9.json") })
         } finally {
+            pluginFetchAllowedLocalOrigins = allowedOrigins
             gate.countDown()
             server.stop(0)
             executor.shutdownNow()

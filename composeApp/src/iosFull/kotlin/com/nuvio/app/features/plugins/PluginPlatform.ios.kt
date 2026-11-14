@@ -145,3 +145,7 @@ internal fun currentPluginPlatformTags(): Set<String> = setOf(currentPluginPlatf
 
 internal fun currentEpochMillis(): Long =
     (platform.Foundation.NSDate().timeIntervalSince1970 * 1000.0).toLong()
+
+/** Not resolved on iOS: plugin fetches are checked by URL only there. */
+@Suppress("UNUSED_PARAMETER", "RedundantSuspendModifier")
+internal suspend fun resolvePluginHostAddresses(host: String): List<ByteArray>? = null

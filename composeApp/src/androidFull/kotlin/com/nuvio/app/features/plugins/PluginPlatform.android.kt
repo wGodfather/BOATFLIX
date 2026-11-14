@@ -2,6 +2,10 @@ package com.nuvio.app.features.plugins
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.InetAddress
+import java.net.UnknownHostException
 
 internal object PluginStorage {
     private const val preferencesName = "nuvio_plugins"
@@ -55,3 +59,10 @@ internal fun currentPluginPlatform(): String = "android"
 internal fun currentPluginPlatformTags(): Set<String> = setOf(currentPluginPlatform())
 
 internal fun currentEpochMillis(): Long = System.currentTimeMillis()
+
+/** Addresses [host] resolves to, so plugin fetches to names pointing at local addresses can be refused. */
+internal suspend fun resolvePluginHostAddresses(host: String): List<ByteArray>? =
+    withContext(Dispatchers.IO) {
+        // An unresolvable name is left to the HTTP client, which fails the request.
+        try { InetAddress.getAllByName(host).map { it.address } } catch (_: UnknownHostException) { null }
+    }

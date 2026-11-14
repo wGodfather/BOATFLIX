@@ -1,6 +1,10 @@
 package com.nuvio.app.features.plugins
 
 import com.nuvio.app.core.storage.DesktopStorage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.InetAddress
+import java.net.UnknownHostException
 import java.util.Locale
 
 internal object PluginStorage {
@@ -60,3 +64,10 @@ internal fun currentPluginPlatformTags(): Set<String> {
 }
 
 internal fun currentEpochMillis(): Long = System.currentTimeMillis()
+
+/** Addresses [host] resolves to, so plugin fetches to names pointing at local addresses can be refused. */
+internal suspend fun resolvePluginHostAddresses(host: String): List<ByteArray>? =
+    withContext(Dispatchers.IO) {
+        // An unresolvable name is left to the HTTP client, which fails the request (or hands it to a proxy).
+        try { InetAddress.getAllByName(host).map { it.address } } catch (_: UnknownHostException) { null }
+    }

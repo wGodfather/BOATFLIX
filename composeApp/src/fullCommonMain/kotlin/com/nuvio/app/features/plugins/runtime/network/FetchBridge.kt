@@ -3,6 +3,7 @@ package com.nuvio.app.features.plugins.runtime.network
 import co.touchlab.kermit.Logger
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
+import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.plugins.runtime.host.HostModule
 import kotlinx.coroutines.CancellationException
@@ -25,6 +26,8 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 
 private const val MAX_FETCH_HEADER_VALUE_CHARS = 8 * 1024
 private const val FETCH_TRUNCATION_SUFFIX = "\n...[truncated]"
+private const val MAX_FETCH_REDIRECTS = 20
+private val FETCH_REDIRECT_STATUSES = setOf(300, 301, 302, 303, 307, 308)
 
 internal class FetchBridge : HostModule {
     private val log = Logger.withTag("PluginRuntime")
@@ -112,14 +115,7 @@ internal class FetchBridge : HostModule {
             headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
         }
 
-        val response = httpRequestRaw(
-            method = method,
-            url = url,
-            headers = headers,
-            body = if (bodyKind == "text") body else "",
-            followRedirects = followRedirects,
-            bodyBytes = decodeBinaryBody(bodyKind, body),
-        )
+        val response = requestWithCheckedRedirects(url, method, headers, bodyKind, body, followRedirects)
 
         val responseHeaders = response.headers.mapKeys { (key, _) -> key.lowercase() }
             .mapValues { (_, value) -> truncateString(value, MAX_FETCH_HEADER_VALUE_CHARS) }
@@ -135,6 +131,58 @@ internal class FetchBridge : HostModule {
             ),
         )
         return result.toString()
+    }
+
+    /** Sends the request with client redirects off and checks every hop against the local-network policy. */
+    private suspend fun requestWithCheckedRedirects(
+        url: String,
+        method: String,
+        headers: Map<String, String>,
+        bodyKind: String,
+        body: String,
+        followRedirects: Boolean,
+    ): RawHttpResponse {
+        var currentUrl = url
+        var currentMethod = method
+        var currentHeaders = headers
+        var textBody = if (bodyKind == "text") body else ""
+        var bodyBytes = decodeBinaryBody(bodyKind, body)
+        repeat(MAX_FETCH_REDIRECTS + 1) {
+            requirePluginFetchAllowed(currentUrl)
+            val response = httpRequestRaw(
+                method = currentMethod,
+                url = currentUrl,
+                headers = currentHeaders,
+                body = textBody,
+                followRedirects = false,
+                bodyBytes = bodyBytes,
+            )
+            // A client that follows redirects on its own (iOS) must still not hand a local response to the plugin.
+            if (response.url.isNotBlank() && response.url != currentUrl) {
+                pluginFetchUrlBlockReason(response.url)?.let { throw PluginFetchBlockedException(it) }
+            }
+            val location = response.headers["location"]
+            if (!followRedirects || response.status !in FETCH_REDIRECT_STATUSES || location.isNullOrBlank()) {
+                return response
+            }
+            val nextUrl = resolvePluginRedirectUrl(currentUrl, location)
+            if (nextUrl == null || nextUrl.substringBefore(':').lowercase() !in setOf("http", "https")) return response
+            if (response.status != 307 && response.status != 308 &&
+                currentMethod.uppercase() !in setOf("GET", "HEAD", "PROPFIND")
+            ) {
+                currentMethod = "GET"
+                textBody = ""
+                bodyBytes = null
+                currentHeaders = currentHeaders.filterKeys { name ->
+                    listOf("Content-Type", "Content-Length", "Transfer-Encoding").none { it.equals(name, ignoreCase = true) }
+                }
+            }
+            if (parsePluginFetchTarget(currentUrl)?.origin != parsePluginFetchTarget(nextUrl)?.origin) {
+                currentHeaders = currentHeaders.filterKeys { !it.equals("Authorization", ignoreCase = true) }
+            }
+            currentUrl = nextUrl
+        }
+        error("Too many redirects")
     }
 
     @OptIn(ExperimentalEncodingApi::class)

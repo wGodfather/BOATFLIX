@@ -2,6 +2,7 @@ package com.nuvio.app.features.plugins
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.features.addons.encodeUnsafeHttpUrlCharacters
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -236,7 +237,11 @@ actual object PluginRepository {
             pushToServer()
             AddPluginRepositoryResult.Success(repo)
         } catch (error: Throwable) {
-            AddPluginRepositoryResult.Error(error.message ?: getString(Res.string.plugins_repository_install_failed))
+            log.w(error) { "addRepository() failed" }
+            AddPluginRepositoryResult.Error(
+                error.toUserMessage(Res.string.plugins_repository_install_failed)
+                    ?: getString(Res.string.plugins_repository_install_failed),
+            )
         }
     }
 
@@ -284,6 +289,10 @@ actual object PluginRepository {
                     val previous = _uiState.value.scrapers.associateBy { it.id }
                     fetchRepositoryData(manifestUrl, previous)
                 }
+                val failureMessage = result.exceptionOrNull()?.let { error ->
+                    log.w(error) { "refreshRepository() failed" }
+                    error.toUserMessage(Res.string.plugins_repository_refresh_failed)
+                }
 
                 _uiState.update { state ->
                     if (state.repositories.none { it.manifestUrl == manifestUrl }) return@update state
@@ -297,13 +306,13 @@ actual object PluginRepository {
                                 scrapers = state.scrapers.filterNot { it.repositoryUrl == manifestUrl } + scrapers,
                             )
                         },
-                        onFailure = { error ->
+                        onFailure = {
                             state.copy(
                                 repositories = state.repositories.map { existing ->
                                     if (existing.manifestUrl == manifestUrl) {
                                         existing.copy(
                                             isRefreshing = false,
-                                            errorMessage = error.message ?: runBlocking { getString(Res.string.plugins_repository_refresh_failed) },
+                                            errorMessage = failureMessage,
                                         )
                                     } else {
                                         existing
@@ -451,19 +460,20 @@ actual object PluginRepository {
         return withContext(Dispatchers.Default) {
             val payload = httpGetText(manifestUrl)
             val manifest = PluginManifestParser.parse(payload)
-            val baseUrl = manifestUrl.substringBefore("?").removeSuffix("/manifest.json")
+            var hadScraperFailures = false
 
             val scrapers = manifest.scrapers
                 .filter { scraper -> scraper.isSupportedOnCurrentPlatform() }
                 .mapNotNull { info ->
-                    val codeUrl = if (info.filename.startsWith("http://") || info.filename.startsWith("https://")) {
-                        info.filename
-                    } else {
-                        "$baseUrl/${info.filename.trimStart('/')}"
-                    }
+                    val scraperId = "${manifestUrl.lowercase()}:${info.id}"
                     runCatching {
+                        val codeUrl = requireNotNull(resolvePluginCodeUrl(manifestUrl, info.filename)) {
+                            "Refused plugin code URL for ${info.id}"
+                        }
                         val code = httpGetText(codeUrl)
-                        val scraperId = "${manifestUrl.lowercase()}:${info.id}"
+                        require(isPluginCodeDigestAccepted(info.sha256, pluginDigestHex("SHA256", code))) {
+                            "Plugin code for ${info.id} does not match its manifest sha256"
+                        }
                         val cached = PluginStorage.saveScraperCode(
                             profileId = storageProfileId,
                             scraperId = scraperId,
@@ -496,7 +506,14 @@ actual object PluginRepository {
                             formats = info.formats ?: info.supportedFormats,
                             code = code,
                         )
-                    }.getOrNull()
+                    }.getOrElse { error ->
+                        // Keep the last good installed copy; the repository is retried sooner.
+                        hadScraperFailures = true
+                        log.w { "Plugin scraper $scraperId not updated: ${error.message}" }
+                        previousScrapers[scraperId]?.let { previous ->
+                            previous.copy(enabled = previous.enabled && info.enabled, manifestEnabled = info.enabled)
+                        }
+                    }
                 }
 
             val repo = PluginRepositoryItem(
@@ -505,7 +522,7 @@ actual object PluginRepository {
                 description = manifest.description,
                 version = manifest.version,
                 scraperCount = scrapers.size,
-                lastUpdated = currentEpochMillis(),
+                lastUpdated = pluginRepositoryLastUpdated(currentEpochMillis(), hadScraperFailures),
                 isRefreshing = false,
                 errorMessage = null,
             )

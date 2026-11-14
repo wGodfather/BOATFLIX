@@ -1,6 +1,7 @@
 package com.nuvio.app.features.plugins
 
 import com.nuvio.app.features.plugins.runtime.PluginRuntime
+import com.nuvio.app.features.plugins.runtime.network.pluginFetchAllowedLocalOrigins
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -76,7 +77,10 @@ class PluginFetchTimeoutTest {
         val executor = Executors.newCachedThreadPool()
         server.executor = executor
         server.start()
-        try { block(server, "http://127.0.0.1:${server.address.port}") }
-        finally { server.stop(0); executor.shutdownNow() }
+        val url = "http://127.0.0.1:${server.address.port}"
+        val allowedOrigins = pluginFetchAllowedLocalOrigins
+        pluginFetchAllowedLocalOrigins = allowedOrigins + url
+        try { block(server, url) }
+        finally { pluginFetchAllowedLocalOrigins = allowedOrigins; server.stop(0); executor.shutdownNow() }
     }
 }

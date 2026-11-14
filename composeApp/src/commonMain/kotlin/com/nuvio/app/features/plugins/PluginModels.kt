@@ -11,6 +11,42 @@ internal fun isPluginRepositoryRefreshDue(
 ): Boolean = lastUpdatedEpochMs <= 0L ||
     nowEpochMs - lastUpdatedEpochMs >= PLUGIN_REPOSITORY_REFRESH_INTERVAL_MS
 
+internal const val PLUGIN_REPOSITORY_RETRY_INTERVAL_MS = 15 * 60 * 1_000L
+
+/** A refresh in which some scraper code failed is due again after the retry interval, not the full interval. */
+internal fun pluginRepositoryLastUpdated(nowEpochMs: Long, hadScraperFailures: Boolean): Long =
+    if (hadScraperFailures) {
+        nowEpochMs - PLUGIN_REPOSITORY_REFRESH_INTERVAL_MS + PLUGIN_REPOSITORY_RETRY_INTERVAL_MS
+    } else {
+        nowEpochMs
+    }
+
+/**
+ * Where a manifest entry's code is downloaded from, or null when the app refuses it. Relative names stay on the
+ * manifest's origin; absolute URLs (allowed by the manifest format) must be https, or http on the same host
+ * as an http manifest.
+ */
+internal fun resolvePluginCodeUrl(manifestUrl: String, filename: String): String? {
+    if (!filename.startsWith("http://") && !filename.startsWith("https://")) {
+        val baseUrl = manifestUrl.substringBefore("?").removeSuffix("/manifest.json")
+        return "$baseUrl/${filename.trimStart('/')}"
+    }
+    if (filename.startsWith("https://")) return filename
+    val manifestIsHttp = manifestUrl.startsWith("http://", ignoreCase = true)
+    return filename.takeIf { manifestIsHttp && urlHost(it) == urlHost(manifestUrl) }
+}
+
+/** Whether downloaded code matches the manifest digest; entries without a digest are accepted. */
+internal fun isPluginCodeDigestAccepted(expectedSha256: String?, actualSha256: String): Boolean =
+    expectedSha256 == null || expectedSha256.trim().equals(actualSha256, ignoreCase = true)
+
+private fun urlHost(url: String): String {
+    val hostAndPort = url.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
+        .substringBefore('\\').substringAfterLast('@')
+    val host = if (hostAndPort.startsWith("[")) hostAndPort.substringBefore(']') + "]" else hostAndPort.substringBefore(':')
+    return host.lowercase()
+}
+
 @Serializable
 data class PluginManifest(
     val name: String,
@@ -38,6 +74,8 @@ data class PluginManifestScraper(
     @SerialName("supportedFormats") val supportedFormats: List<String>? = null,
     @SerialName("supportsExternalPlayer") val supportsExternalPlayer: Boolean? = null,
     val limited: Boolean? = null,
+    /** Lower-case hex SHA-256 of the UTF-8 code file; when present the downloaded code must match it. */
+    val sha256: String? = null,
 )
 
 data class PluginRepositoryItem(
