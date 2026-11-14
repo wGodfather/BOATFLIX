@@ -28,6 +28,7 @@ data class AppUpdate(
     val assetName: String,
     val assetUrl: String,
     val assetSizeBytes: Long?,
+    val checksumsUrl: String? = null,
 )
 
 data class AppUpdaterUiState(
@@ -216,6 +217,8 @@ class AppUpdaterController internal constructor(
             val result = AppUpdaterPlatform.downloadUpdateAsset(
                 assetUrl = update.assetUrl,
                 assetName = update.assetName,
+                checksumsUrl = update.checksumsUrl,
+                expectedSizeBytes = update.assetSizeBytes,
             ) { downloadedBytes, totalBytes ->
                 downloadContext.ensureActive()
                 val progress = if (totalBytes != null && totalBytes > 0L) {

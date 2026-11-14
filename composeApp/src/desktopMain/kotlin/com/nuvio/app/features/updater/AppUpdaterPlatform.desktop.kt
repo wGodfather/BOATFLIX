@@ -17,6 +17,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.security.MessageDigest
 import java.time.Duration
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -86,6 +87,8 @@ actual object AppUpdaterPlatform {
     actual suspend fun downloadUpdateAsset(
         assetUrl: String,
         assetName: String,
+        checksumsUrl: String?,
+        expectedSizeBytes: Long?,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
@@ -93,6 +96,14 @@ actual object AppUpdaterPlatform {
             val safeName = assetName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
             val destination = File(updatesDir(), safeName)
             val tempFile = File(updatesDir(), "$safeName.part")
+
+            // The installer is only ever launched from a file whose digest matched the
+            // release's SHA256SUMS.txt, so a release without one is refused up front.
+            val expectedSha256 = checksumsUrl
+                ?.let { fetchChecksums(it) }
+                ?.let { findSha256ForAsset(it, assetName) }
+                ?: error(updateIntegrityErrorMessage(UpdateIntegrityResult.CHECKSUM_MISSING))
+            val digest = MessageDigest.getInstance("SHA-256")
 
             val request = HttpRequest.newBuilder()
                 .uri(URI(assetUrl))
@@ -115,6 +126,7 @@ actual object AppUpdaterPlatform {
                             val read = input.read(buffer)
                             if (read <= 0) break
                             output.write(buffer, 0, read)
+                            digest.update(buffer, 0, read)
                             downloadedBytes += read.toLong()
                             onProgress(downloadedBytes, totalBytes)
                         }
@@ -126,6 +138,14 @@ actual object AppUpdaterPlatform {
                     error(runBlocking { getString(Res.string.updates_download_failed) })
                 }
 
+                val integrity = checkDownloadedUpdate(
+                    expectedSha256 = expectedSha256,
+                    actualSha256 = digest.digest().toLowerHex(),
+                    expectedSizeBytes = expectedSizeBytes,
+                    actualSizeBytes = downloadedBytes,
+                )
+                if (!integrity.allowsInstall) error(updateIntegrityErrorMessage(integrity))
+
                 if (!tempFile.renameTo(destination)) {
                     tempFile.copyTo(destination, overwrite = true)
                     tempFile.delete()
@@ -133,9 +153,19 @@ actual object AppUpdaterPlatform {
                 destination.absolutePath
             } catch (t: Throwable) {
                 if (tempFile.exists()) tempFile.delete()
+                if (destination.exists()) destination.delete()
                 throw t
             }
         }
+    }
+
+    private fun fetchChecksums(url: String): String? {
+        val request = HttpRequest.newBuilder()
+            .uri(URI(url))
+            .GET()
+            .build()
+        val response = desktopUpdaterHttpClient.send(request, HttpResponse.BodyHandlers.ofString())
+        return response.body().takeIf { response.statusCode() in 200..299 }
     }
 
     actual fun canInstallDownloadedUpdate(): Boolean = true

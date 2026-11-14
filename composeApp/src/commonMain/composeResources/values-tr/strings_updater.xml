@@ -1,0 +1,4 @@
+<resources>
+    <string name="updates_checksum_missing">Sürümde bu dosyanın sağlama değeri olmadığı için güncelleme doğrulanamadı. Hiçbir şey kurulmadı. Daha sonra tekrar deneyin.</string>
+    <string name="updates_checksum_mismatch">İndirilen güncelleme bütünlük denetimini geçemedi ve silindi. Hiçbir şey kurulmadı. Tekrar deneyin.</string>
+</resources>

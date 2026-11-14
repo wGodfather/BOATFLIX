@@ -21,6 +21,7 @@ import okhttp3.Request
 import org.jetbrains.compose.resources.getString
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 object AndroidAppUpdaterPlatform {
@@ -71,47 +72,87 @@ object AndroidAppUpdaterPlatform {
     suspend fun downloadUpdateAsset(
         assetUrl: String,
         assetName: String,
+        checksumsUrl: String?,
+        expectedSizeBytes: Long?,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val context = requireContext()
             val safeName = assetName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
             val destination = File(File(context.cacheDir, "updates"), safeName)
+            val tempFile = File(destination.parentFile, "$safeName.part")
             destination.parentFile?.mkdirs()
             if (destination.exists()) {
                 destination.delete()
             }
 
+            // Only a file whose digest matched the release's SHA256SUMS.txt is ever
+            // moved to the name the installer is handed.
+            val expectedSha256 = checksumsUrl
+                ?.let { fetchChecksums(it) }
+                ?.let { findSha256ForAsset(it, assetName) }
+                ?: error(updateIntegrityErrorMessage(UpdateIntegrityResult.CHECKSUM_MISSING))
+            val digest = MessageDigest.getInstance("SHA-256")
+            var downloadedBytes = 0L
+
             val request = Request.Builder()
                 .url(assetUrl)
                 .build()
 
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    error(runBlocking { getString(Res.string.updates_download_failed_http, response.code) })
-                }
+            try {
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        error(runBlocking { getString(Res.string.updates_download_failed_http, response.code) })
+                    }
 
-                val body = response.body ?: error(runBlocking { getString(Res.string.updates_empty_download_body) })
-                val totalBytes = body.contentLength().takeIf { it > 0L }
-                body.byteStream().use { input ->
-                    FileOutputStream(destination).use { output ->
-                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        var downloadedBytes = 0L
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            val read = input.read(buffer)
-                            currentCoroutineContext().ensureActive()
-                            if (read <= 0) break
-                            output.write(buffer, 0, read)
-                            downloadedBytes += read
-                            onProgress(downloadedBytes, totalBytes)
+                    val body = response.body ?: error(runBlocking { getString(Res.string.updates_empty_download_body) })
+                    val totalBytes = body.contentLength().takeIf { it > 0L }
+                    body.byteStream().use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val read = input.read(buffer)
+                                currentCoroutineContext().ensureActive()
+                                if (read <= 0) break
+                                output.write(buffer, 0, read)
+                                digest.update(buffer, 0, read)
+                                downloadedBytes += read
+                                onProgress(downloadedBytes, totalBytes)
+                            }
+                            output.flush()
                         }
-                        output.flush()
                     }
                 }
+
+                val integrity = checkDownloadedUpdate(
+                    expectedSha256 = expectedSha256,
+                    actualSha256 = digest.digest().toLowerHex(),
+                    expectedSizeBytes = expectedSizeBytes,
+                    actualSizeBytes = downloadedBytes,
+                )
+                if (!integrity.allowsInstall) error(updateIntegrityErrorMessage(integrity))
+
+                if (!tempFile.renameTo(destination)) {
+                    tempFile.copyTo(destination, overwrite = true)
+                    tempFile.delete()
+                }
+            } catch (t: Throwable) {
+                if (tempFile.exists()) tempFile.delete()
+                if (destination.exists()) destination.delete()
+                throw t
             }
 
             destination.absolutePath
+        }
+    }
+
+    private fun fetchChecksums(url: String): String? {
+        val request = Request.Builder()
+            .url(url)
+            .build()
+        return httpClient.newCall(request).execute().use { response ->
+            response.body?.string()?.takeIf { response.isSuccessful }
         }
     }
 

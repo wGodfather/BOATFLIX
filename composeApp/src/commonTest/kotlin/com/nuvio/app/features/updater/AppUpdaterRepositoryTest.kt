@@ -92,6 +92,43 @@ class AppUpdaterRepositoryTest {
         )
     }
 
+    @Test
+    fun updateCarriesTheChecksumFileAndSizeOfItsOwnRelease() {
+        val response = """[
+            {"tag_name": "1.44", "prerelease": true, "assets": [
+                {"name": "BOATFLIX-Windows-x64-1.44.msi", "size": 123,
+                 "browser_download_url": "https://example.com/1.44/BOATFLIX-Windows-x64-1.44.msi"},
+                {"name": "BOATFLIX-Windows-x64-1.44.msi.sha256",
+                 "browser_download_url": "https://example.com/1.44/BOATFLIX-Windows-x64-1.44.msi.sha256"},
+                {"name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/1.44/SHA256SUMS.txt"}]},
+            {"tag_name": "1.43", "assets": [
+                {"name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/1.43/SHA256SUMS.txt"}]}
+        ]"""
+
+        val update = AppUpdaterRepository.selectUpdate(
+            responseBody = response,
+            channel = UpdateChannel.ALL_RELEASES,
+            supportedAbis = emptyList(),
+            selector = AppUpdateAssetSelector(fileExtensions = listOf(".msi", ".exe")),
+        )
+
+        assertEquals("BOATFLIX-Windows-x64-1.44.msi", update?.assetName)
+        assertEquals("https://example.com/1.44/SHA256SUMS.txt", update?.checksumsUrl)
+        assertEquals(123L, update?.assetSizeBytes)
+    }
+
+    @Test
+    fun releaseWithoutChecksumFileHasNoChecksumsUrl() {
+        val response = """{
+            "tag_name": "1.1.0", "assets": [
+                {"name": "app.apk", "browser_download_url": "https://example.com/app.apk"},
+                {"name": "SHA256SUMS-Linux.txt", "browser_download_url": "https://example.com/SHA256SUMS-Linux.txt"}]
+        }"""
+
+        assertNull(select(response, UpdateChannel.STABLE)?.checksumsUrl)
+        assertEquals("app.apk", select(response, UpdateChannel.STABLE)?.assetName)
+    }
+
     private fun select(response: String, channel: UpdateChannel): AppUpdate? =
         AppUpdaterRepository.selectUpdate(response, channel, listOf("arm64-v8a"))
 }

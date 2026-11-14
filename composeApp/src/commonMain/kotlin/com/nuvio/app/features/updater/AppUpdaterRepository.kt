@@ -150,6 +150,9 @@ internal object AppUpdaterRepository {
                 assetName = asset.name,
                 assetUrl = asset.downloadUrl,
                 assetSizeBytes = asset.size,
+                checksumsUrl = release.assets
+                    .firstOrNull { it.name == updateChecksumsAssetName }
+                    ?.browserDownloadUrl,
             )
         }
     }

@@ -1,0 +1,4 @@
+<resources>
+    <string name="updates_checksum_missing">The update could not be verified because the release has no checksum for this file. Nothing was installed. Try again later.</string>
+    <string name="updates_checksum_mismatch">The downloaded update failed its integrity check and was deleted. Nothing was installed. Try again.</string>
+</resources>
