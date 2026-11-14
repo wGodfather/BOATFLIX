@@ -8,12 +8,9 @@ internal actual object PlatformLocalAccountDataCleaner {
         "nuvio_library",
         "nuvio_library_display_settings",
         "nuvio_home_catalog_settings",
-        "nuvio_player_settings",
-        "torrent_settings",
         "nuvio_profile_cache",
         "nuvio_avatar_cache",
         "nuvio_profile_pin_cache",
-        "nuvio_theme_settings",
         "nuvio_poster_card_style",
         "nuvio_debrid_settings",
         "nuvio_mdblist_settings",
@@ -40,6 +37,13 @@ internal actual object PlatformLocalAccountDataCleaner {
         "nuvio_member_access",
     )
 
+    // These also hold device-level keys (app language, playback brightness); only
+    // profile-scoped keys are removed from them.
+    private val profileScopedKeyPreferenceNames = listOf(
+        "nuvio_theme_settings",
+        "nuvio_player_settings",
+    )
+
     private var appContext: Context? = null
 
     fun initialize(context: Context) {
@@ -53,6 +57,14 @@ internal actual object PlatformLocalAccountDataCleaner {
                 .edit()
                 .clear()
                 .apply()
+        }
+        profileScopedKeyPreferenceNames.forEach { name ->
+            val preferences = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+            val editor = preferences.edit()
+            preferences.all.keys
+                .filter(::isProfileScopedStorageKey)
+                .forEach { key -> editor.remove(key) }
+            editor.apply()
         }
         context.filesDir.resolve("nuvio_plugin_scrapers").deleteRecursively()
     }

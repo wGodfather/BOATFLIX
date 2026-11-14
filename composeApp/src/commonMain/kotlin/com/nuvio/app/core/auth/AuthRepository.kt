@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
@@ -36,6 +38,7 @@ object AuthRepository {
     private var initialized = false
     private var sessionStatusJob: Job? = null
     private var validatedRemoteUserId: String? = null
+    private val sessionCheckMutex = Mutex()
 
     fun initialize() {
         if (initialized) return
@@ -58,6 +61,7 @@ object AuthRepository {
                         val user = status.session.user
                         val userId = user?.id.orEmpty()
                         if (!validateRemoteSession(userId)) return@collect
+                        claimLocalAccountData(userId)
                         _state.value = AuthState.Authenticated(
                             userId = userId,
                             email = user?.email,
@@ -88,13 +92,51 @@ object AuthRepository {
             validatedRemoteUserId = userId
             true
         }.getOrElse { e ->
-            if (isInvalidRemoteSessionError(e)) {
-                log.w(e) { "Stored Supabase session no longer belongs to an active account; clearing local auth" }
+            if (e is CancellationException) throw e
+            if (!SessionInvalidationPolicy.shouldVerifySession(sessionErrorInfo(e))) {
+                log.w(e) { "Unable to validate stored Supabase session; keeping cached auth state" }
+                return true
+            }
+            if (isCurrentSessionRejected()) {
+                log.w(e) { "Stored Supabase session was rejected on refresh; signing out and keeping local data" }
                 clearLocalSessionAfterRemoteInvalidation()
                 false
             } else {
-                log.w(e) { "Unable to validate stored Supabase session; keeping cached auth state" }
+                // The refresh did not reject the session; do not re-check on every session update.
+                validatedRemoteUserId = userId
+                log.w(e) { "Supabase session check failed but the session was not rejected; keeping auth state" }
                 true
+            }
+        }
+    }
+
+    private suspend fun isCurrentSessionRejected(): Boolean {
+        val auth = SupabaseProvider.client.auth
+        val refreshTokenAtFailure = auth.currentSessionOrNull()?.refreshToken ?: return false
+        return sessionCheckMutex.withLock {
+            // Another check already refreshed the session while this one waited.
+            if (auth.currentSessionOrNull()?.refreshToken != refreshTokenAtFailure) return@withLock false
+            SessionInvalidationPolicy.isSessionRejected(
+                refreshSession = { auth.refreshCurrentSession() },
+                describe = ::sessionErrorInfo,
+                sessionChangedSinceCheckStarted = {
+                    auth.currentSessionOrNull()?.refreshToken != refreshTokenAtFailure
+                },
+            )
+        }
+    }
+
+    private fun claimLocalAccountData(userId: String) {
+        if (userId.isBlank()) return
+        val previousOwner = runCatching { AuthStorage.loadAccountDataOwnerId() }.getOrNull()
+        when (SessionInvalidationPolicy.accountDataActionForSignIn(previousOwner, userId)) {
+            AccountDataAction.Keep -> Unit
+            AccountDataAction.Claim -> runCatching { AuthStorage.saveAccountDataOwnerId(userId) }
+            AccountDataAction.WipeThenClaim -> {
+                log.i { "A different account signed in; clearing the previous account's local data" }
+                runCatching { LocalAccountDataCleaner.wipe() }
+                    .onSuccess { runCatching { AuthStorage.saveAccountDataOwnerId(userId) } }
+                    .onFailure { error -> log.e(error) { "Failed to clear the previous account's local data" } }
             }
         }
     }
@@ -102,6 +144,12 @@ object AuthRepository {
     @OptIn(ExperimentalUuidApi::class)
     fun signInAnonymously() {
         _error.value = null
+        val previousOwner = runCatching { AuthStorage.loadAccountDataOwnerId() }.getOrNull()
+        if (SessionInvalidationPolicy.guestMustClearAccountData(previousOwner)) {
+            // Also removes the owner marker, which lives in the account auth store.
+            runCatching { LocalAccountDataCleaner.wipe() }
+                .onFailure { error -> log.e(error) { "Failed to clear the previous account's local data" } }
+        }
         val userId = Uuid.random().toString()
         AuthStorage.saveAnonymousUserId(userId)
         _state.value = AuthState.Authenticated(
@@ -197,14 +245,28 @@ object AuthRepository {
         initialize()
     }
 
+    /**
+     * Called when an ordinary request failed. The failure alone never signs out: an auth-looking
+     * error only triggers a session refresh, and only a definitive rejection of that refresh does.
+     */
     suspend fun signOutIfSessionInvalid(error: Throwable, source: String): Boolean {
-        if (!isInvalidRemoteSessionError(error)) return false
+        if (error is CancellationException) return false
+        if (!SessionInvalidationPolicy.shouldVerifySession(sessionErrorInfo(error))) return false
+        if (!isCurrentSessionRejected()) {
+            log.w(error) { "$source failed, but the Supabase session was not rejected; staying signed in" }
+            return false
+        }
 
-        log.w(error) { "$source failed because the current Supabase account/session is no longer valid; clearing local auth" }
+        log.w(error) { "$source failed and the Supabase session was rejected on refresh; signing out and keeping local data" }
         clearLocalSessionAfterRemoteInvalidation()
         return true
     }
 
+    /**
+     * Forced sign-out: removes only the session credentials. Local library, history and profiles stay,
+     * so signing in again with the same account continues where it was. A different account signing in
+     * clears them at that moment (see [claimLocalAccountData]).
+     */
     private suspend fun clearLocalSessionAfterRemoteInvalidation() {
         _error.value = null
         AuthStorage.clearAnonymousUserId()
@@ -214,11 +276,7 @@ object AuthRepository {
         }.onFailure { e ->
             log.w(e) { "Failed to clear Supabase session after remote invalidation; continuing local reset" }
         }
-        val localCleanup = runCatching { LocalAccountDataCleaner.wipe() }
         _state.value = AuthState.Unauthenticated
-        localCleanup.onFailure { error ->
-            log.e(error) { "Local account cleanup failed after remote session invalidation" }
-        }
     }
 
     suspend fun deleteAccount(): Result<Unit> = runCatching {
@@ -240,11 +298,9 @@ object AuthRepository {
         _error.value = null
     }
 
-    private fun isInvalidRemoteSessionError(error: Throwable): Boolean {
+    private fun sessionErrorInfo(error: Throwable): SessionErrorInfo {
         val restError = error.findCause<RestException>()
-        if (restError?.statusCode == 401 || restError?.statusCode == 403) return true
-
-        val message = buildString {
+        val text = buildString {
             append(error.message.orEmpty())
             if (restError != null) {
                 append(' ')
@@ -252,18 +308,12 @@ object AuthRepository {
                 append(' ')
                 append(restError.description)
             }
-        }.lowercase()
-
-        return (
-            "jwt" in message &&
-                ("invalid" in message || "expired" in message || "malformed" in message)
-            ) || (
-            "user" in message &&
-                ("does not exist" in message || "not found" in message || "deleted" in message)
-            ) || (
-            "foreign key" in message &&
-                ("auth.users" in message || "user_id" in message)
-            )
+        }
+        return SessionErrorInfo(
+            statusCode = restError?.statusCode,
+            errorCode = restError?.error,
+            text = text,
+        )
     }
 
     private inline fun <reified T : Throwable> Throwable.findCause(): T? {

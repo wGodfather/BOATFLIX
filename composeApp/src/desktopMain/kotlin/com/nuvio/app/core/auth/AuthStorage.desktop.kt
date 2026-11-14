@@ -15,4 +15,11 @@ internal actual object AuthStorage {
     actual fun clearAnonymousUserId() {
         store.remove("anonymous_user_id")
     }
+
+    actual fun loadAccountDataOwnerId(): String? =
+        store.getString("account_data_owner_id")
+
+    actual fun saveAccountDataOwnerId(userId: String) {
+        store.putString("account_data_owner_id", userId)
+    }
 }

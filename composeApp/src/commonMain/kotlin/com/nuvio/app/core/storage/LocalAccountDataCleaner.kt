@@ -95,6 +95,22 @@ internal object LocalAccountDataCleaner {
     }
 }
 
+/**
+ * Keys written through [ProfileScopedKey] (`<base>_<profileId>`). Stores that mix such per-profile
+ * account settings with device-level keys (app language, playback brightness, ...) are cleared by
+ * removing only these keys.
+ */
+internal fun isProfileScopedStorageKey(key: String): Boolean {
+    val separator = key.lastIndexOf('_')
+    if (separator <= 0) return false
+    val profileId = key.substring(separator + 1).toIntOrNull() ?: return false
+    return profileId in 1..MAX_PROFILES
+}
+
+/**
+ * Removes account-scoped local data only (an explicit allow-list per platform). It must never touch
+ * downloads, download records, logs, TorrServer data or device-level settings.
+ */
 internal expect object PlatformLocalAccountDataCleaner {
     fun wipe()
 }

@@ -1,11 +1,19 @@
 package com.nuvio.app.core.storage
 
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.attribute.FileTime
 import java.nio.file.Path
+import java.util.Collections
+import java.util.Properties
+import kotlin.streams.toList
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class DesktopStorageTest {
     @Test
@@ -56,6 +64,155 @@ class DesktopStorageTest {
         } finally {
             Files.deleteIfExists(file)
             Files.deleteIfExists(directory)
+        }
+    }
+
+    @Test
+    fun account_wipe_keeps_downloads_logs_torrserver_and_device_settings() {
+        val root = Files.createTempDirectory("desktop-storage-wipe")
+        try {
+            val stores = mutableMapOf<String, DesktopStorage.Store>()
+            val storeFor = { name: String ->
+                stores.getOrPut(name) { DesktopStorage.Store(root.resolve("$name.properties")) }
+            }
+            storeFor("nuvio_library").putString("library_payload_1", "[movie]")
+            storeFor("nuvio_watch_progress").putString("watch_progress_payload_1", "[progress]")
+            storeFor("nuvio_auth").putString("anonymous_user_id", "anonymous")
+            storeFor("nuvio_downloads").putString("downloads_payload_1", "[download]")
+            storeFor("nuvio_window_state").putString("maximized", "true")
+            storeFor("nuvio_player_runtime").putString("volume", "80")
+            storeFor("nuvio_theme_settings").putString("selected_app_language", "tr")
+            storeFor("nuvio_theme_settings").putString("selected_theme_1", "DARK")
+            storeFor("nuvio_player_settings").putString("pending_external_playback", "pending")
+            storeFor("nuvio_player_settings").putString("subtitle_bold_2", "true")
+            val keptFiles = listOf(
+                "downloads/Movie (2024)/movie.mkv",
+                "downloads/episode.mkv.part",
+                "logs/desktop.log",
+                "torrserver/bin/windows/TorrServer.exe",
+                "torrserver/config.db",
+                "updates/BOATFLIX-setup.msi",
+            ).map { relative -> root.resolve(relative) }
+            keptFiles.forEach { path ->
+                Files.createDirectories(path.parent)
+                Files.writeString(path, "keep")
+            }
+
+            DesktopStorage.wipeAccountData(storeFor)
+
+            assertFalse(Files.exists(root.resolve("nuvio_library.properties")))
+            assertFalse(Files.exists(root.resolve("nuvio_watch_progress.properties")))
+            assertFalse(Files.exists(root.resolve("nuvio_auth.properties")))
+            assertNull(storeFor("nuvio_library").getString("library_payload_1"))
+            keptFiles.forEach { path -> assertEquals("keep", Files.readString(path)) }
+
+            fun reread(name: String) = DesktopStorage.Store(root.resolve("$name.properties"))
+            assertEquals("[download]", reread("nuvio_downloads").getString("downloads_payload_1"))
+            assertEquals("true", reread("nuvio_window_state").getString("maximized"))
+            assertEquals("80", reread("nuvio_player_runtime").getString("volume"))
+            assertEquals("tr", reread("nuvio_theme_settings").getString("selected_app_language"))
+            assertNull(reread("nuvio_theme_settings").getString("selected_theme_1"))
+            assertEquals("pending", reread("nuvio_player_settings").getString("pending_external_playback"))
+            assertNull(reread("nuvio_player_settings").getString("subtitle_bold_2"))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun device_level_stores_are_never_in_the_account_wipe_lists() {
+        val deviceStores = listOf(
+            "nuvio_downloads",
+            "nuvio_window_state",
+            "nuvio_player_runtime",
+            "nuvio_desktop_renderer",
+            "nuvio_updater",
+            "nuvio_sentry_settings",
+            "server_configuration",
+            "nuvio_sync_client_identity",
+            "nuvio_resume_prompt",
+            "nuvio_app_icon",
+            "nuvio_discord_rich_presence",
+            "torrent_settings",
+        )
+        deviceStores.forEach { name ->
+            assertFalse(name in DesktopStorage.accountStoreNames, name)
+            assertFalse(name in DesktopStorage.profileScopedKeyStoreNames, name)
+        }
+    }
+
+    @Test
+    fun interrupted_write_keeps_the_previous_file_readable() {
+        val directory = Files.createTempDirectory("desktop-storage-atomic")
+        val file = directory.resolve("preferences.properties")
+        try {
+            DesktopStorage.Store(file).putString("history", "old")
+            val interrupted = DesktopStorage.Store(file) { _, _ -> throw IOException("power lost before the move") }
+
+            assertFailsWith<IOException> { interrupted.putString("history", "new") }
+
+            assertEquals("old", DesktopStorage.Store(file).getString("history"))
+            assertEquals(listOf(file), Files.list(directory).use { it.toList() })
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun stale_temp_files_from_a_crashed_write_are_ignored_and_removed() {
+        val directory = Files.createTempDirectory("desktop-storage-stale")
+        val file = directory.resolve("preferences.properties")
+        try {
+            DesktopStorage.Store(file).putString("history", "old")
+            val stale = directory.resolve("preferences.properties.123.tmp")
+            Files.writeString(stale, "history=ha")
+            Files.setLastModifiedTime(stale, FileTime.fromMillis(1_000L))
+            val inFlight = directory.resolve("preferences.properties.456.tmp")
+            Files.writeString(inFlight, "history=in-flight")
+
+            assertEquals("old", DesktopStorage.Store(file).getString("history"))
+            assertFalse(Files.exists(stale))
+            assertTrue(Files.exists(inFlight))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun concurrent_writers_do_not_corrupt_the_file() {
+        val directory = Files.createTempDirectory("desktop-storage-concurrent")
+        val file = directory.resolve("preferences.properties")
+        val failures = Collections.synchronizedList(mutableListOf<Throwable>())
+        fun runThreads(count: Int, body: (Int) -> Unit) {
+            val threads = (0 until count).map { index ->
+                Thread { runCatching { body(index) }.onFailure { failures += it } }
+            }
+            threads.forEach(Thread::start)
+            threads.forEach(Thread::join)
+        }
+        try {
+            val shared = DesktopStorage.Store(file)
+            runThreads(8) { writer ->
+                repeat(50) { round -> shared.putString("key_$writer", "value_${writer}_$round") }
+            }
+            val reloaded = DesktopStorage.Store(file)
+            (0 until 8).forEach { writer -> assertEquals("value_${writer}_49", reloaded.getString("key_$writer")) }
+
+            // Two independent stores on the same file (e.g. a second app instance).
+            val racers = listOf(DesktopStorage.Store(file), DesktopStorage.Store(file))
+            runThreads(racers.size) { racer ->
+                repeat(50) { round -> racers[racer].putString("racer_$racer", round.toString()) }
+            }
+
+            assertTrue(failures.isEmpty(), failures.joinToString { it.toString() })
+            val properties = Properties().apply { Files.newInputStream(file).use { load(it) } }
+            (0 until 8).forEach { writer ->
+                assertEquals("value_${writer}_49", properties.getProperty("key_$writer"))
+            }
+            assertTrue(properties.getProperty("racer_0") == "49" || properties.getProperty("racer_1") == "49")
+            assertEquals(listOf(file), Files.list(directory).use { it.toList() })
+        } finally {
+            directory.toFile().deleteRecursively()
         }
     }
 }

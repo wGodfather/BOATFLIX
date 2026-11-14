@@ -12,6 +12,7 @@ internal actual object PlatformLocalAccountDataCleaner {
         "profile_payload",
         "avatar_catalog_payload",
         "anonymous_user_id",
+        "account_data_owner_id",
         "member_access_payload",
     )
     private val profilePinCachePrefixes = listOf("profile_pin_cache_")
@@ -46,9 +47,6 @@ internal actual object PlatformLocalAccountDataCleaner {
         "show_file_size_badges",
         "stream_badge_placement",
         "debrid_stream_badge_rules",
-        "p2p_enabled",
-        "enable_upload",
-        "hide_torrent_stats",
         "mdblist_enabled",
         "mdblist_api_key",
         "mdblist_use_imdb",
