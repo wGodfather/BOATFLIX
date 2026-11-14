@@ -157,7 +157,7 @@ internal class FetchBridge : HostModule {
                 followRedirects = false,
                 bodyBytes = bodyBytes,
             )
-            // A client that follows redirects on its own (iOS) must still not hand a local response to the plugin.
+            // Redirects are off on every platform; this only guards against a client that still follows one.
             if (response.url.isNotBlank() && response.url != currentUrl) {
                 pluginFetchUrlBlockReason(response.url)?.let { throw PluginFetchBlockedException(it) }
             }

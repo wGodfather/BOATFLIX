@@ -1,8 +1,12 @@
 package com.nuvio.app.features.plugins
 
+import com.nuvio.app.core.network.DesktopIPv4FirstDns
 import com.nuvio.app.core.storage.DesktopStorage
+import com.nuvio.app.features.plugins.runtime.network.LOCAL_NETWORK_BLOCKED
+import com.nuvio.app.features.plugins.runtime.network.isBlockedPluginAddress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Dns
 import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.Locale
@@ -65,9 +69,26 @@ internal fun currentPluginPlatformTags(): Set<String> {
 
 internal fun currentEpochMillis(): Long = System.currentTimeMillis()
 
+/** Name lookups for plugin fetches, both the policy check and the connection; tests replace it. */
+internal var pluginHostDns: Dns = DesktopIPv4FirstDns()
+
 /** Addresses [host] resolves to, so plugin fetches to names pointing at local addresses can be refused. */
 internal suspend fun resolvePluginHostAddresses(host: String): List<ByteArray>? =
     withContext(Dispatchers.IO) {
         // An unresolvable name is left to the HTTP client, which fails the request (or hands it to a proxy).
-        try { InetAddress.getAllByName(host).map { it.address } } catch (_: UnknownHostException) { null }
+        try { pluginHostDns.lookup(host).map { it.address } } catch (_: UnknownHostException) { null }
     }
+
+/**
+ * DNS of the client that sends plugin fetches: the name is resolved once and the request fails unless every
+ * address passes the plugin network policy, so OkHttp connects only to checked addresses and a second, different
+ * answer (DNS rebinding) cannot reach a local address. TLS still uses the URL host name. IP literals never get
+ * here (OkHttp does not resolve them); their URL check already covers them.
+ */
+internal object PluginFetchDns : Dns {
+    override fun lookup(hostname: String): List<InetAddress> {
+        val addresses = pluginHostDns.lookup(hostname)
+        if (addresses.any { isBlockedPluginAddress(it.address) }) throw UnknownHostException(LOCAL_NETWORK_BLOCKED)
+        return addresses
+    }
+}

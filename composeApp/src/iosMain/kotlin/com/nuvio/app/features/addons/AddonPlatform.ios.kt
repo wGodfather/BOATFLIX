@@ -81,6 +81,9 @@ private val addonHttpClient = HttpClient(Darwin) {
     expectSuccess = false
 }
 
+// Only plugin fetches turn redirects off; they follow and check every hop themselves.
+private val addonNoRedirectHttpClient = addonHttpClient.config { followRedirects = false }
+
 actual suspend fun httpGetText(url: String): String =
     addonHttpClient
         .get(url) {
@@ -171,7 +174,7 @@ actual suspend fun httpRequestRaw(
     maxResponseBodyBytes: Int,
     bodyBytes: ByteArray?,
 ): RawHttpResponse =
-    addonHttpClient
+    (if (followRedirects) addonHttpClient else addonNoRedirectHttpClient)
         .request {
             url(url)
             this.method = HttpMethod.parse(method.uppercase())

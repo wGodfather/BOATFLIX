@@ -2,6 +2,7 @@ package com.nuvio.app.features.addons
 
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.network.DesktopIPv4FirstDns
+import com.nuvio.app.features.plugins.PluginFetchDns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -116,7 +117,9 @@ actual suspend fun httpRequestRaw(
     val client = if (followRedirects) {
         desktopHttpClient
     } else {
+        // Only plugin fetches turn redirects off; they check every hop and connect only to checked addresses.
         desktopHttpClient.newBuilder()
+            .dns(PluginFetchDns)
             .followRedirects(false)
             .followSslRedirects(false)
             .build()

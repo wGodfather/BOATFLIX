@@ -11,7 +11,7 @@ internal const val BOAT_DESKTOP_HELPER_ORIGIN = "http://127.0.0.1:18765"
 /** Exact origins (scheme://host:port) plugin fetches may reach although they are local. */
 internal var pluginFetchAllowedLocalOrigins: Set<String> = setOf(BOAT_DESKTOP_HELPER_ORIGIN)
 
-private const val LOCAL_NETWORK_BLOCKED = "Blocked plugin request to a local or private network address"
+internal const val LOCAL_NETWORK_BLOCKED ="Blocked plugin request to a local or private network address"
 private const val INVALID_URL_BLOCKED = "Blocked plugin request: only valid http and https URLs are allowed"
 private val blockedHostSuffixes = listOf(".localhost", ".local", ".internal", ".home.arpa", ".lan")
 

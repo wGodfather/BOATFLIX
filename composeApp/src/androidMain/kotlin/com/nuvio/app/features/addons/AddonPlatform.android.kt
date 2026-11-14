@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.nuvio.app.core.diagnostics.SentryNetworkBreadcrumbInterceptor
 import com.nuvio.app.core.network.IPv4FirstDns
+import com.nuvio.app.features.plugins.PluginFetchDns
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -293,7 +294,9 @@ actual suspend fun httpRequestRaw(
         val client = if (followRedirects) {
             AddonHttpClientProvider.get()
         } else {
+            // Only plugin fetches turn redirects off; they check every hop and connect only to checked addresses.
             AddonHttpClientProvider.get().newBuilder()
+                .dns(PluginFetchDns)
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .build()

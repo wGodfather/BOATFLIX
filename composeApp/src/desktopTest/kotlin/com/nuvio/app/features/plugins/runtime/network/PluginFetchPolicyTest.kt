@@ -1,9 +1,14 @@
 package com.nuvio.app.features.plugins.runtime.network
 
+import com.nuvio.app.features.plugins.PluginFetchDns
+import com.nuvio.app.features.plugins.pluginHostDns
 import com.nuvio.app.features.plugins.runtime.PluginRuntime
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
+import okhttp3.Dns
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.UnknownHostException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
@@ -11,6 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PluginFetchPolicyTest {
     @Test fun `local private and non-http targets are refused`() {
@@ -88,6 +94,54 @@ class PluginFetchPolicyTest {
             """.trimIndent(), "1", "movie", null, null, "local-block-test", false)
             assertEquals("0|false", results.single().title)
             assertEquals(0, requests.get())
+        }
+    }
+
+    @Test fun `plugin fetch DNS returns checked answers and refuses any local one`() {
+        val public = InetAddress.getByAddress("public.test", byteArrayOf(93, 184.toByte(), 216.toByte(), 34))
+        val local = InetAddress.getByAddress("mixed.test", byteArrayOf(10, 0, 0, 1))
+        val systemDns = pluginHostDns
+        pluginHostDns = object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> =
+                if (hostname == "public.test") listOf(public) else listOf(public, local)
+        }
+        try {
+            assertEquals(listOf(public), PluginFetchDns.lookup("public.test"))
+            assertFailsWith<UnknownHostException> { PluginFetchDns.lookup("mixed.test") }
+        } finally {
+            pluginHostDns = systemDns
+        }
+    }
+
+    @Test fun `a name answered public for the check and local afterwards never reaches the local address`() = runBlocking {
+        withServer { server, url ->
+            val requests = AtomicInteger()
+            server.createContext("/") { requests.incrementAndGet(); it.sendResponseHeaders(200, -1); it.close() }
+            val lookups = AtomicInteger()
+            val systemDns = pluginHostDns
+            pluginHostDns = object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> {
+                    if (hostname != "rebind.test") throw UnknownHostException(hostname)
+                    val first = lookups.getAndIncrement() == 0
+                    val address = if (first) byteArrayOf(93, 184.toByte(), 216.toByte(), 34) else byteArrayOf(127, 0, 0, 1)
+                    return listOf(InetAddress.getByAddress(hostname, address))
+                }
+            }
+            try {
+                val port = url.substringAfterLast(':')
+                val results = PluginRuntime.executePlugin("""
+                    module.exports.getStreams = async function() {
+                        var response = await fetch('http://rebind.test:$port/secret');
+                        return [{title: response.status + '|' + response.ok, url: 'https://example.test/rebind.mp4'}];
+                    };
+                """.trimIndent(), "1", "movie", null, null, "rebind-test", false)
+                assertEquals("0|false", results.single().title)
+                // One lookup for the policy check, at least one more when OkHttp connects: both went through the plugin DNS.
+                assertTrue(lookups.get() >= 2, "lookups: ${lookups.get()}")
+                assertEquals(0, requests.get())
+            } finally {
+                pluginHostDns = systemDns
+            }
         }
     }
 
