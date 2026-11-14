@@ -14,13 +14,21 @@ internal actual object TraktAuthStorage {
         preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
     }
 
-    actual fun loadPayload(profileId: Int): String? =
-        preferences?.getString(ProfileScopedKey.of(payloadKey, profileId), null)
+    actual fun loadPayload(profileId: Int): String? {
+        val prefs = preferences ?: return null
+        val key = ProfileScopedKey.of(payloadKey, profileId)
+        val stored = TraktAuthPayloadCodec.decode(prefs.getString(key, null), AndroidTraktTokenCipher)
+        stored.replacement?.let { prefs.edit().putString(key, it).apply() }
+        return stored.payload
+    }
 
     actual fun savePayload(profileId: Int, payload: String) {
         preferences
             ?.edit()
-            ?.putString(ProfileScopedKey.of(payloadKey, profileId), payload)
+            ?.putString(
+                ProfileScopedKey.of(payloadKey, profileId),
+                TraktAuthPayloadCodec.encode(payload, AndroidTraktTokenCipher),
+            )
             ?.apply()
     }
 

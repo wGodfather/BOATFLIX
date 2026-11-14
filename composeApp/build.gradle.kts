@@ -1251,6 +1251,9 @@ kotlin {
                 implementation(compose.desktop.currentOs)
                 if (!isWindowsHost) {
                     implementation(project(":composeMediaPlayer"))
+                } else {
+                    // DPAPI (Crypt32) for Trakt token storage, used by src/windowsDesktopMain.
+                    implementation(libs.jna.platform)
                 }
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.ktor.client.cio)

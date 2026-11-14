@@ -7,13 +7,20 @@ internal actual object TraktAuthStorage {
     private val store = DesktopStorage.store("nuvio_trakt_auth")
     private const val legacyPayloadKey = "trakt_auth"
     private const val payloadKey = "trakt_auth_payload"
+    private val cipher = desktopTraktTokenCipher()
 
-    actual fun loadPayload(profileId: Int): String? =
-        store.getString(ProfileScopedKey.of(payloadKey, profileId))
-            ?: migrateLegacyPrimaryProfilePayload(profileId)
+    actual fun loadPayload(profileId: Int): String? {
+        val key = ProfileScopedKey.of(payloadKey, profileId)
+        val stored = TraktAuthPayloadCodec.decode(
+            store.getString(key) ?: migrateLegacyPrimaryProfilePayload(profileId),
+            cipher,
+        )
+        stored.replacement?.let { store.putString(key, it) }
+        return stored.payload
+    }
 
     actual fun savePayload(profileId: Int, payload: String) {
-        store.putString(ProfileScopedKey.of(payloadKey, profileId), payload)
+        store.putString(ProfileScopedKey.of(payloadKey, profileId), TraktAuthPayloadCodec.encode(payload, cipher))
     }
 
     actual fun removeProfile(profileId: Int) {
