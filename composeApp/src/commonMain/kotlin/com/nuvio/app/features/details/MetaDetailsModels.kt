@@ -41,6 +41,8 @@ data class MetaDetails(
     val links: List<MetaLink> = emptyList(),
     val seasonPosters: Map<Int, String> = emptyMap(),
     val videos: List<MetaVideo> = emptyList(),
+    /** TMDB vote average (0-10). Never shown as an IMDb rating. */
+    val tmdbRating: String? = null,
 )
 
 enum class MoreLikeThisSource {

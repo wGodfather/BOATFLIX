@@ -804,7 +804,7 @@ object TmdbMetadataService {
             releaseInfo = enrichment.releaseInfo,
             lastAirDate = enrichment.lastAirDate,
             status = enrichment.status,
-            imdbRating = enrichment.rating?.formatRating(),
+            tmdbRating = enrichment.rating?.formatRating(),
             ageRating = enrichment.ageRating,
             runtime = enrichment.runtimeMinutes?.formatRuntime(),
             genres = enrichment.genres,
@@ -844,8 +844,7 @@ object TmdbMetadataService {
             updated = updated.copy(
                 name = enrichment.localizedTitle ?: updated.name,
                 description = enrichment.description ?: updated.description,
-                imdbRating = updated.imdbRating?.takeIf { it.isNotBlank() }
-                    ?: enrichment.rating?.formatRating(),
+                tmdbRating = enrichment.rating?.formatRating() ?: updated.tmdbRating,
                 genres = enrichment.genres.ifEmpty { updated.genres },
             )
         }
@@ -1260,7 +1259,7 @@ object TmdbMetadataService {
                     description = recommendation.overview?.trim()?.takeIf(String::isNotBlank),
                     releaseInfo = (recommendation.releaseDate ?: recommendation.firstAirDate)?.take(4),
                     rawReleaseDate = recommendation.releaseDate ?: recommendation.firstAirDate,
-                    imdbRating = recommendation.voteAverage?.formatRating(),
+                    tmdbRating = recommendation.voteAverage?.formatRating(),
                 )
             }
             .take(12)
@@ -1296,7 +1295,7 @@ object TmdbMetadataService {
                     description = part.overview?.trim()?.takeIf(String::isNotBlank),
                     releaseInfo = part.releaseDate?.take(4),
                     rawReleaseDate = part.releaseDate,
-                    imdbRating = part.voteAverage?.formatRating(),
+                    tmdbRating = part.voteAverage?.formatRating(),
                 )
             }
 

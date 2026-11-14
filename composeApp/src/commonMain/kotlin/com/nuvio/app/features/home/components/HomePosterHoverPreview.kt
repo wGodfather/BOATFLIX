@@ -100,6 +100,7 @@ import nuvio.composeapp.generated.resources.hero_mark_watched
 import nuvio.composeapp.generated.resources.hero_remove_from_library
 import nuvio.composeapp.generated.resources.home_view_details
 import nuvio.composeapp.generated.resources.poster_logo_content_description
+import nuvio.composeapp.generated.resources.source_tmdb
 import nuvio.composeapp.generated.resources.tracking_lists_update_failed
 import org.jetbrains.compose.resources.stringResource
 
@@ -475,7 +476,7 @@ private fun HomePosterPreviewCard(
             verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s10),
         ) {
             Text(
-                text = item.previewMetadataLine(),
+                text = item.previewMetadataLine(tmdbLabel = stringResource(Res.string.source_tmdb)),
                 style = MaterialTheme.typography.labelLarge,
                 color = tokens.colors.textSecondary,
                 maxLines = 1,
@@ -578,7 +579,7 @@ private fun HomePosterPreviewCard(
     }
 }
 
-private fun MetaPreview.previewMetadataLine(): String =
+internal fun MetaPreview.previewMetadataLine(tmdbLabel: String): String =
     buildList {
         add(type.replaceFirstChar(Char::uppercase))
         releaseInfo
@@ -586,10 +587,10 @@ private fun MetaPreview.previewMetadataLine(): String =
             ?.let(::formatReleaseDateForDisplay)
             ?.takeIf { it.isNotBlank() }
             ?.let(::add)
-        imdbRating
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { add("IMDb $it") }
+        // A TMDB score keeps its own label; only a real IMDb rating is labelled IMDb.
+        val rating = imdbRating?.trim()?.takeIf { it.isNotBlank() }?.let { "IMDb $it" }
+            ?: tmdbRating?.trim()?.takeIf { it.isNotBlank() }?.let { "$tmdbLabel $it" }
+        rating?.let(::add)
     }.joinToString(" • ")
 
 private class HomePosterPreviewPositionProvider(

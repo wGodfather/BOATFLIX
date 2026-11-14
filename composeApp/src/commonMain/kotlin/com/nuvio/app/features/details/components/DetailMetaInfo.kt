@@ -41,6 +41,7 @@ import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.isDesktop
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaExternalRating
+import com.nuvio.app.features.details.TitleRatingSource
 import com.nuvio.app.features.details.formatRuntimeForDisplay
 import com.nuvio.app.features.details.formatMetaReleaseLineForDetails
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_AUDIENCE
@@ -86,13 +87,13 @@ fun DetailMetaInfo(
         val releaseLine = formatMetaReleaseLineForDetails(meta)
         val runtimeText = formatRuntimeForDisplay(meta.runtime)
         val ageBadge = meta.ageRating?.trim()?.takeIf { it.isNotBlank() }
-        val validImdbRating = meta.imdbRating
-            ?.takeIf { showOverallRatings && !isMdbListActive }
-            ?.takeIf { raw -> raw.toDoubleOrNull()?.let { it > 0.0 } == true }
+        val showTitleRating = showOverallRatings && !isMdbListActive
+        val titleRating = rememberTitleRating(meta = meta, lookupEnabled = showTitleRating)
+            ?.takeIf { showTitleRating }
         val hasMetaRow = releaseLine != null ||
             runtimeText != null ||
             ageBadge != null ||
-            validImdbRating != null
+            titleRating != null
         if (hasMetaRow) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -117,23 +118,28 @@ fun DetailMetaInfo(
                 ageBadge?.let { badge ->
                     DetailHeroMetaBadge(text = badge)
                 }
-                if (validImdbRating != null) {
+                if (titleRating != null) {
                     val imdbTextStyle = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.sp,
                     )
+                    val isImdb = titleRating.source == TitleRatingSource.IMDB
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ImdbRatingSourceLabel(
-                            storeTextStyle = imdbTextStyle,
-                            storeTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        if (isImdb) {
+                            ImdbRatingSourceLabel(
+                                storeTextStyle = imdbTextStyle,
+                                storeTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            TmdbRatingSourceLabel()
+                        }
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = validImdbRating,
+                            text = titleRating.value,
                             style = imdbTextStyle,
-                            color = ImdbYellow,
+                            color = if (isImdb) ImdbYellow else TmdbRatingBlue,
                         )
                     }
                 }

@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
+import kotlin.math.roundToInt
 
 /** A declared TMDB catalog is executed locally: GitHub Raw cannot execute Stremio routes. */
 internal object TmdbCatalogTransport {
@@ -254,7 +255,10 @@ internal class TmdbCatalogClient(
         item.text(if (type == "movie") "release_date" else "first_air_date")?.takeIf { it.length >= 4 }?.let {
             put("releaseInfo", it.take(4)); put("released", "${it}T00:00:00.000Z")
         }
-        item.text("vote_average")?.let { put("imdbRating", it) }
+        // TMDB's own score: it must never be presented as an IMDb rating.
+        (item["vote_average"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it > 0.0 }?.let {
+            put("tmdbRating", ((it * 10).roundToInt() / 10.0).toString())
+        }
         put("genres", JsonArray(item.array("genre_ids").mapNotNull { value -> tmdbGenres(type).entries.firstOrNull { it.value == value.jsonPrimitive.intOrNull }?.key }.map(::JsonPrimitive)))
     }
 

@@ -45,7 +45,8 @@ class TmdbMetadataServiceTest {
         assertEquals("movie", result.type)
         assertEquals("TMDB Movie", result.name)
         assertEquals("TMDB description", result.description)
-        assertEquals("8.4", result.imdbRating)
+        assertEquals("8.4", result.tmdbRating)
+        assertNull(result.imdbRating)
         assertEquals("105m", result.runtime)
         assertEquals("US, GB", result.country)
         assertEquals(listOf("Cast Member"), result.cast.map { it.name })
@@ -109,7 +110,8 @@ class TmdbMetadataServiceTest {
         assertEquals("Localized", result.name)
         assertEquals("TMDB description", result.description)
         assertEquals(listOf("Drama", "Mystery"), result.genres)
-        assertEquals("8.4", result.imdbRating)
+        assertEquals("8.4", result.tmdbRating)
+        assertNull(result.imdbRating)
         assertEquals("TV-MA", result.ageRating)
         assertEquals("52m", result.runtime)
         assertEquals(listOf("Director Name"), result.director)
@@ -118,6 +120,41 @@ class TmdbMetadataServiceTest {
         assertEquals("Pilot", result.videos.first().title)
         assertEquals(58, result.videos.first().runtime)
         assertEquals("2023-12-31T19:00:00Z", result.videos.first().released)
+    }
+
+    @Test
+    fun `applyEnrichment keeps the addon IMDb rating and stores the TMDB score separately`() {
+        val base = MetaDetails(id = "tt1234567", type = "movie", name = "Original", imdbRating = "7.9")
+        val enrichment = TmdbEnrichment(
+            localizedTitle = null,
+            description = null,
+            genres = emptyList(),
+            backdrop = null,
+            logo = null,
+            poster = null,
+            people = emptyList(),
+            director = emptyList(),
+            writer = emptyList(),
+            releaseInfo = null,
+            rating = 6.27,
+            runtimeMinutes = null,
+            ageRating = null,
+            status = null,
+            countries = emptyList(),
+            language = null,
+            productionCompanies = emptyList(),
+            networks = emptyList(),
+        )
+
+        val result = TmdbMetadataService.applyEnrichment(
+            meta = base,
+            enrichment = enrichment,
+            episodeMap = emptyMap(),
+            settings = TmdbSettings(enabled = true),
+        )
+
+        assertEquals("7.9", result.imdbRating)
+        assertEquals("6.3", result.tmdbRating)
     }
 
     @Test

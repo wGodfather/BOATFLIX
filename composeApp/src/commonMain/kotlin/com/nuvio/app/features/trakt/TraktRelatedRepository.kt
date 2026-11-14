@@ -12,7 +12,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlin.math.roundToInt
 
 private const val BASE_URL = "https://api.trakt.tv"
 private const val RELATED_LIMIT = 20
@@ -266,7 +265,6 @@ private fun TraktRelatedMovieDto.toMetaPreview(): MetaPreview? {
         description = overview?.trim()?.takeIf(String::isNotBlank),
         releaseInfo = year?.toString() ?: released?.take(4),
         rawReleaseDate = released,
-        imdbRating = rating?.formatTraktRating(),
         genres = genres.orEmpty(),
     )
 }
@@ -289,7 +287,6 @@ private fun TraktRelatedShowDto.toMetaPreview(): MetaPreview? {
         description = overview?.trim()?.takeIf(String::isNotBlank),
         releaseInfo = year?.toString() ?: firstAired?.take(4),
         rawReleaseDate = firstAired,
-        imdbRating = rating?.formatTraktRating(),
         genres = genres.orEmpty(),
     )
 }
@@ -322,6 +319,3 @@ private fun extractTmdbId(value: String?): Int? {
         ?.substringBefore('/')
         ?.toIntOrNull()
 }
-
-private fun Double.formatTraktRating(): String =
-    ((this * 10).roundToInt() / 10.0).toString()

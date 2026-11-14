@@ -2051,6 +2051,7 @@ private fun MetaDetails.toMetaPreview(): MetaPreview =
         releaseInfo = releaseInfo,
         imdbRating = imdbRating,
         genres = genres,
+        tmdbRating = tmdbRating,
     )
 
 private fun LazyListScope.configuredMetaSectionItems(

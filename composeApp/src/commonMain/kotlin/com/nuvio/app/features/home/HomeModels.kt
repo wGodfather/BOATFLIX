@@ -20,6 +20,8 @@ data class MetaPreview(
     val genres: List<String> = emptyList(),
     val rawPosterUrl: String? = null,
     val landscapePoster: String? = null,
+    /** TMDB vote average (0-10). Never shown as an IMDb rating. */
+    val tmdbRating: String? = null,
 )
 
 fun MetaPreview.stableKey(): String = "$type:$id"

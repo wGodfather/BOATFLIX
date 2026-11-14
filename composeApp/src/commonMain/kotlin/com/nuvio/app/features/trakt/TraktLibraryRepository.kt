@@ -756,7 +756,6 @@ object TraktLibraryRepository {
             logo = logo,
             description = media.overview,
             releaseInfo = media.year?.toString(),
-            imdbRating = media.rating?.toString(),
             genres = media.genres.orEmpty(),
             traktRank = item.rank,
             imdbId = ids?.imdb?.takeIf { it.isNotBlank() },

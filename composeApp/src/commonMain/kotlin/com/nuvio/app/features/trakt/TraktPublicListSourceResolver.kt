@@ -33,7 +33,6 @@ import nuvio.composeapp.generated.resources.collections_trakt_public_list
 import nuvio.composeapp.generated.resources.collections_trakt_rate_limit_reached
 import nuvio.composeapp.generated.resources.collections_trakt_request_failed
 import org.jetbrains.compose.resources.getString
-import kotlin.math.roundToInt
 
 data class TraktPublicListImportMetadata(
     val title: String? = null,
@@ -216,7 +215,6 @@ object TraktPublicListSourceResolver {
             description = overview?.takeIf { it.isNotBlank() },
             releaseInfo = year?.toString() ?: released?.take(4),
             rawReleaseDate = released,
-            imdbRating = rating?.formatRating(),
             genres = genres.orEmpty(),
         )
     }
@@ -241,7 +239,6 @@ object TraktPublicListSourceResolver {
             description = overview?.takeIf { it.isNotBlank() },
             releaseInfo = year?.toString() ?: firstAired?.take(4),
             rawReleaseDate = firstAired,
-            imdbRating = rating?.formatRating(),
             genres = genres.orEmpty(),
         )
     }
@@ -320,9 +317,6 @@ object TraktPublicListSourceResolver {
         }
     }
 }
-
-private fun Double.formatRating(): String =
-    ((this * 10).roundToInt() / 10.0).toString()
 
 @Serializable
 private data class PublicTraktSearchResultDto(

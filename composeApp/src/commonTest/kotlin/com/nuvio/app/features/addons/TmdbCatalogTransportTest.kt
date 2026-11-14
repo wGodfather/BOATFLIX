@@ -96,6 +96,23 @@ class TmdbCatalogTransportTest {
         assertEquals(listOf("Francis Ford Coppola"), meta.director)
     }
 
+    @Test fun `TMDB vote average is exposed as a TMDB rating and never as an IMDb rating`() = runBlocking {
+        val client = client { url ->
+            when {
+                url.encodedPath == "/3/movie/238/external_ids" -> """{"imdb_id":"tt0068646"}"""
+                url.encodedPath.endsWith("external_ids") -> """{"imdb_id":null}"""
+                url.encodedPath == "/3/movie/238" -> """{"id":238,"title":"Baba","vote_average":8.687,"external_ids":{"imdb_id":"tt0068646"}}"""
+                else -> """{"total_pages":1,"results":[{"id":238,"title":"Baba","vote_average":8.687,"genre_ids":[]},{"id":239,"title":"Unrated","vote_average":0,"genre_ids":[]}]}"""
+            }
+        }
+        val items = HomeCatalogParser.parseCatalog(client.catalog("movie", "tmdb_trending_movies", emptyMap()).toString())
+        assertEquals(listOf("8.7", null), items.map { it.tmdbRating })
+        assertTrue(items.all { it.imdbRating == null })
+        val meta = MetaDetailsParser.parse(client.meta("movie", "tmdb:238").toString())
+        assertEquals("8.7", meta.tmdbRating)
+        assertNull(meta.imdbRating)
+    }
+
     @Test fun `static addon pagination retains existing raw count behavior`() {
         assertEquals(40, catalogNextSkip("""{"metas":[]}""", 20, 20))
         assertNull(catalogNextSkip("""{"metas":[],"nuvioNextSkip":null}""", 20, 7))
