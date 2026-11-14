@@ -2,6 +2,7 @@ package com.nuvio.app.features.player
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.enabledAddons
@@ -424,7 +425,8 @@ object PlayerStreamsRepository {
                         },
                         onFailure = { err ->
                             log.w(err) { "failed $panelName request=$requestKey addon=$displayName" }
-                            AddonStreamGroup(displayName, addon.addonId, emptyList(), isLoading = false, error = err.message)
+                            val fallback = getString(Res.string.streams_failed_to_load_scraper, displayName)
+                            AddonStreamGroup(displayName, addon.addonId, emptyList(), isLoading = false, error = err.toUserMessage(fallback) ?: fallback)
                         },
                     )
                     publishCompletion(StreamLoadCompletion.Addon(group))
@@ -464,10 +466,11 @@ object PlayerStreamsRepository {
                             },
                             onFailure = { error ->
                                 log.w(error) { "failed $panelName request=$requestKey plugin=${scraper.name}" }
+                                val fallback = getString(Res.string.streams_failed_to_load_scraper, scraper.name)
                                 StreamLoadCompletion.PluginScraper(
                                     addonId = providerGroup.addonId,
                                     streams = emptyList(),
-                                    error = error.message ?: getString(Res.string.streams_failed_to_load_scraper, scraper.name),
+                                    error = error.toUserMessage(fallback) ?: fallback,
                                 )
                             },
                         )

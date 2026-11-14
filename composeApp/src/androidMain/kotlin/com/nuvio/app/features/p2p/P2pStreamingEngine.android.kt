@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import com.nuvio.app.core.i18n.localizedP2pUnknownTorrentError
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.engine.NuvioEngine
 import com.nuvio.engine.NuvioEngineConfig
 import com.nuvio.engine.NuvioEventType
@@ -320,7 +321,7 @@ actual object P2pStreamingEngine {
                 error,
             )
             val terminalState = P2pStreamingState.Error(
-                error.message ?: localizedP2pUnknownTorrentError()
+                error.toUserMessage(localizedP2pUnknownTorrentError()) ?: localizedP2pUnknownTorrentError()
             )
             withContext(NonCancellable) {
                 cleanupFailedStart(
@@ -548,7 +549,8 @@ actual object P2pStreamingEngine {
                                 requestId = event.requestId,
                                 eventTorrentId = event.torrentId,
                                 currentTorrentId = currentTorrentId,
-                                message = event.message,
+                                // Engine text is English and technical; it is logged above.
+                                message = null,
                                 fallbackMessage = fallbackMessage,
                             ) ?: return@synchronized
                             streamGeneration += 1
@@ -566,7 +568,8 @@ actual object P2pStreamingEngine {
                                 requestId = event.requestId,
                                 eventStreamId = event.streamId,
                                 currentStreamId = currentStreamId,
-                                message = event.message,
+                                // Engine text is English and technical; it is logged above.
+                                message = null,
                                 fallbackMessage = fallbackMessage,
                             ) ?: return@synchronized
                             streamGeneration += 1

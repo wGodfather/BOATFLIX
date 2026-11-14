@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
@@ -176,7 +177,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         } catch (error: Exception) {
             errorMessage = getString(
                 Res.string.player_error_failed_start_torrent,
-                error.message ?: genericUnknownLabel,
+                error.toUserMessage(genericUnknownLabel) ?: genericUnknownLabel,
             )
             controlsVisible = !playerControlsLocked
             initialLoadCompleted = true

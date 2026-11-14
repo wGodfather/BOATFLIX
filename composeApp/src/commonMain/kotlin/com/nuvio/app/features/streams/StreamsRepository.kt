@@ -2,6 +2,7 @@ package com.nuvio.app.features.streams
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.enabledAddons
@@ -485,12 +486,13 @@ object StreamsRepository {
                         },
                         onFailure = { err ->
                             log.w(err) { "Failed to fetch streams from ${displayName}" }
+                            val fallback = getString(Res.string.streams_failed_to_load_scraper, displayName)
                             AddonStreamGroup(
                                 addonName = displayName,
                                 addonId = addon.addonId,
                                 streams = emptyList(),
                                 isLoading = false,
-                                error = err.message,
+                                error = err.toUserMessage(fallback) ?: fallback,
                             )
                         },
                     )
@@ -538,7 +540,10 @@ object StreamsRepository {
                         publishCompletion(StreamLoadCompletion.PluginScraper(
                             addonId = providerGroup.addonId,
                             streams = emptyList(),
-                            error = result.exceptionOrNull()?.let { it.message ?: getString(Res.string.streams_failed_to_load_scraper, scraper.name) },
+                            error = result.exceptionOrNull()?.let { failure ->
+                                val fallback = getString(Res.string.streams_failed_to_load_scraper, scraper.name)
+                                failure.toUserMessage(fallback) ?: fallback
+                            },
                         ))
                     }
                 }

@@ -7,4 +7,9 @@
     <string name="error_rate_limited">Çok fazla istek gönderildi. Biraz bekleyip tekrar dene.</string>
     <string name="error_invalid_response">Sunucu beklenmeyen bir yanıt gönderdi. Tekrar dene.</string>
     <string name="error_generic">Bir şeyler ters gitti. Tekrar dene.</string>
+    <string name="error_auth_invalid_credentials">E-posta veya şifre hatalı. Kontrol edip tekrar dene.</string>
+    <string name="error_auth_email_registered">Bu e-posta adresiyle kayıtlı bir hesap zaten var. Giriş yapmayı dene.</string>
+    <string name="error_auth_email_not_confirmed">E-posta adresin henüz doğrulanmamış. Sana gönderdiğimiz doğrulama bağlantısını açtıktan sonra giriş yap.</string>
+    <string name="error_auth_weak_password">Bu şifre çok zayıf. Daha uzun ve tahmin edilmesi zor bir şifre seç.</string>
+    <string name="error_auth_invalid_email">Geçerli bir e-posta adresi gir.</string>
 </resources>

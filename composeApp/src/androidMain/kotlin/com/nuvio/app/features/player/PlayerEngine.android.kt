@@ -65,6 +65,7 @@ import androidx.media3.ui.SubtitleView
 import androidx.media3.ui.CaptionStyleCompat
 import com.nuvio.app.R
 import com.nuvio.app.core.ui.VideoContentFrameRate
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.features.streams.normalizeStreamType
 import `is`.xyz.mpv.BaseMPVView
 import `is`.xyz.mpv.MPV
@@ -557,7 +558,12 @@ private fun ExoPlayerSurface(
                 }
                 DecoderErrorAction.Report -> Unit
             }
-            latestOnError.value(error.localizedMessage ?: runBlocking { getString(Res.string.player_unable_to_play_stream) })
+            latestOnError.value(
+                runBlocking {
+                    error.toUserMessage(Res.string.player_unable_to_play_stream)
+                        ?: getString(Res.string.player_unable_to_play_stream)
+                },
+            )
         }
 
         val listener = object : Player.Listener {
@@ -1272,7 +1278,7 @@ private fun LibmpvPlayerSurface(
                     initialize(viewContext.filesDir.path, viewContext.cacheDir.path)
                 }.onFailure { error ->
                     Log.e(TAG, "Failed to initialize libmpv", error)
-                    latestOnError.value(error.localizedMessage ?: "libmpv unavailable")
+                    latestOnError.value(runBlocking { getString(Res.string.player_unable_to_play_stream) })
                 }
                 playerViewRef = this
             }

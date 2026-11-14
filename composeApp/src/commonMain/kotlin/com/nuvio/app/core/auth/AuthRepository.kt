@@ -2,9 +2,10 @@ package com.nuvio.app.core.auth
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.network.classifyAuthError
+import com.nuvio.app.core.network.messageResource
 import com.nuvio.app.core.storage.LocalAccountDataCleaner
 import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.auth.exception.AuthRestException
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.exceptions.RestException
@@ -23,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import nuvio.composeapp.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 
 object AuthRepository {
@@ -168,8 +170,7 @@ object AuthRepository {
         Unit
     }.onFailure { e ->
         log.e(e) { "Email sign-up failed" }
-        _error.value = e.safeAuthErrorDescription()
-            ?: getString(Res.string.auth_sign_up_failed)
+        _error.value = e.authErrorMessage(Res.string.auth_sign_up_failed)
     }
 
     suspend fun signInWithEmail(email: String, password: String): Result<Unit> = runCatching {
@@ -180,8 +181,7 @@ object AuthRepository {
         }
     }.onFailure { e ->
         log.e(e) { "Email sign-in failed" }
-        _error.value = e.safeAuthErrorDescription()
-            ?: getString(Res.string.auth_sign_in_failed)
+        _error.value = e.authErrorMessage(Res.string.auth_sign_in_failed)
     }
 
     suspend fun signOut(): Result<Unit> {
@@ -217,8 +217,8 @@ object AuthRepository {
             Result.success(Unit)
         } else {
             log.e(failure) { "Sign-out did not complete cleanly; all local cleanup steps were attempted" }
-            _error.value = failure.message ?: runCatching {
-                getString(Res.string.auth_sign_out_failed)
+            _error.value = runCatching {
+                failure.authErrorMessage(Res.string.auth_sign_out_failed)
             }.getOrDefault("Sign out failed")
             Result.failure(failure)
         }
@@ -291,7 +291,7 @@ object AuthRepository {
         }
     }.onFailure { e ->
         log.e(e) { "Account deletion failed" }
-        _error.value = e.message ?: getString(Res.string.auth_account_deletion_failed)
+        _error.value = e.authErrorMessage(Res.string.auth_account_deletion_failed)
     }
 
     fun clearError() {
@@ -325,13 +325,10 @@ object AuthRepository {
         return null
     }
 
-    private fun Throwable.safeAuthErrorDescription(): String? =
-        findCause<AuthRestException>()
-            ?.errorDescription
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-            ?: findCause<RestException>()
-                ?.description
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
+    /** Localized text for a failed account request; the server and library text is only logged. */
+    private suspend fun Throwable.authErrorMessage(fallback: StringResource): String {
+        val restError = findCause<RestException>()
+        val category = classifyAuthError(this, restError?.error, restError?.statusCode, restError?.description)
+        return getString(category?.messageResource() ?: fallback)
+    }
 }

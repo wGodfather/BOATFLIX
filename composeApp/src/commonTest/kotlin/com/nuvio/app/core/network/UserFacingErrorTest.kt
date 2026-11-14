@@ -12,6 +12,7 @@ private class UnknownHostException(message: String) : Exception(message)
 private class SocketTimeoutException(message: String) : Exception(message)
 private class HttpRequestTimeoutException(message: String) : Exception(message)
 private class JsonDecodingException(message: String) : Exception(message)
+private class HttpRequestException(message: String) : Exception(message)
 
 class UserFacingErrorTest {
     @Test
@@ -105,6 +106,102 @@ class UserFacingErrorTest {
             UserErrorCategory.Unauthorized,
             UserErrorCategory.RateLimited,
             UserErrorCategory.InvalidResponse,
+            UserErrorCategory.InvalidCredentials,
+            UserErrorCategory.EmailAlreadyRegistered,
+            UserErrorCategory.EmailNotConfirmed,
+            UserErrorCategory.WeakPassword,
+            UserErrorCategory.InvalidEmail,
         ).forEach { assertNotNull(it.messageResource(), it.name) }
+    }
+
+    private val restFailure = Exception("Supabase rest failure")
+
+    @Test
+    fun `auth error codes map to sign-in and sign-up messages`() {
+        assertEquals(
+            UserErrorCategory.InvalidCredentials,
+            classifyAuthError(restFailure, "invalid_credentials", 400, "Invalid login credentials"),
+        )
+        // Servers without error_code: the client falls back to the HTTP reason as the code.
+        assertEquals(
+            UserErrorCategory.InvalidCredentials,
+            classifyAuthError(restFailure, "Bad Request", 400, "Invalid login credentials"),
+        )
+        assertEquals(
+            UserErrorCategory.EmailNotConfirmed,
+            classifyAuthError(restFailure, "email_not_confirmed", 400, "Email not confirmed"),
+        )
+        assertEquals(
+            UserErrorCategory.EmailNotConfirmed,
+            classifyAuthError(restFailure, "invalid_grant", 400, "Email not confirmed"),
+        )
+        assertEquals(
+            UserErrorCategory.EmailAlreadyRegistered,
+            classifyAuthError(restFailure, "user_already_exists", 422, "User already registered"),
+        )
+        assertEquals(
+            UserErrorCategory.EmailAlreadyRegistered,
+            classifyAuthError(restFailure, "email_exists", 422, "A user with this email address has already been registered"),
+        )
+        assertEquals(
+            UserErrorCategory.WeakPassword,
+            classifyAuthError(restFailure, "weak_password", 422, "Password should be at least 8 characters."),
+        )
+        assertEquals(
+            UserErrorCategory.InvalidEmail,
+            classifyAuthError(restFailure, "email_address_invalid", 400, "Email address is invalid"),
+        )
+        assertEquals(
+            UserErrorCategory.InvalidEmail,
+            classifyAuthError(restFailure, "validation_failed", 400, "Unable to validate email address: invalid format"),
+        )
+    }
+
+    @Test
+    fun `auth rate limits and server failures`() {
+        assertEquals(
+            UserErrorCategory.RateLimited,
+            classifyAuthError(restFailure, "over_request_rate_limit", 429, "Request rate limit reached"),
+        )
+        assertEquals(
+            UserErrorCategory.RateLimited,
+            classifyAuthError(restFailure, "over_email_send_rate_limit", 429, "email rate limit exceeded"),
+        )
+        assertEquals(UserErrorCategory.RateLimited, classifyAuthError(restFailure, "Unknown Error", 429, ""))
+        assertEquals(
+            UserErrorCategory.ServerError,
+            classifyAuthError(restFailure, "unexpected_failure", 500, "Error sending confirmation email"),
+        )
+        // Unknown server answers use the screen fallback; a 401 never asks to sign in again on the sign-in screen.
+        assertNull(classifyAuthError(restFailure, "signup_disabled", 422, "Signups not allowed for this instance"))
+        assertNull(classifyAuthError(restFailure, "Unauthorized", 401, "Invalid API key"))
+    }
+
+    @Test
+    fun `auth failures without a response`() {
+        assertEquals(
+            UserErrorCategory.NoConnection,
+            classifyAuthError(UnknownHostException("Unable to resolve host \"example.supabase.co\""), null, null, null),
+        )
+        assertEquals(
+            UserErrorCategory.NoConnection,
+            classifyAuthError(
+                HttpRequestException("HTTP request to https://example.supabase.co/auth/v1/token (POST) failed with message: "),
+                null,
+                null,
+                null,
+            ),
+        )
+        assertEquals(
+            UserErrorCategory.NoConnection,
+            classifyAuthError(RuntimeException("wrapper", HttpRequestException("failed")), null, null, null),
+        )
+        assertEquals(
+            UserErrorCategory.Timeout,
+            classifyAuthError(HttpRequestTimeoutException("Request timeout has expired"), null, null, null),
+        )
+        // Short library messages are never shown on the sign-in screen.
+        assertNull(classifyAuthError(IllegalStateException("Auth plugin is not installed"), null, null, null))
+        assertNull(classifyAuthError(RuntimeException("Something odd"), null, null, null))
     }
 }

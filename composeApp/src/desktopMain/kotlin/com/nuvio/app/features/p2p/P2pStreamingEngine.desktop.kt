@@ -2,6 +2,7 @@ package com.nuvio.app.features.p2p
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.diagnostics.DesktopDiagnosticsLog
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.i18n.localizedP2pMetadataUnavailable
 import com.nuvio.app.core.i18n.localizedP2pUnknownTorrentError
 import com.nuvio.app.core.storage.DesktopStorage
@@ -165,7 +166,11 @@ actual object P2pStreamingEngine {
             throw e
         } catch (e: Exception) {
             if (isCurrentGeneration(generation)) {
-                _state.value = P2pStreamingState.Error(e.message ?: localizedP2pUnknownTorrentError())
+                // The TorrServer / library text is only logged; the player shows localized text.
+                log.w(e) { "Torrent stream start failed" }
+                _state.value = P2pStreamingState.Error(
+                    e.toUserMessage(localizedP2pUnknownTorrentError()) ?: localizedP2pUnknownTorrentError()
+                )
             }
             throw e
         }
@@ -292,7 +297,8 @@ actual object P2pStreamingEngine {
         }
 
         if (files.isEmpty()) {
-            throw P2pStreamingException(localizedP2pMetadataUnavailable())
+            // A localized message (IllegalStateException), so the player shows it as is.
+            error(localizedP2pMetadataUnavailable())
         }
 
         // TorrServer IDs are one-based; list order can differ from torrent order.

@@ -7,4 +7,9 @@
     <string name="error_rate_limited">Too many requests. Wait a moment and try again.</string>
     <string name="error_invalid_response">The server sent an unexpected response. Try again.</string>
     <string name="error_generic">Something went wrong. Try again.</string>
+    <string name="error_auth_invalid_credentials">Incorrect email or password. Check them and try again.</string>
+    <string name="error_auth_email_registered">An account with this email already exists. Sign in instead.</string>
+    <string name="error_auth_email_not_confirmed">Your email address is not confirmed yet. Open the confirmation link we sent you, then sign in.</string>
+    <string name="error_auth_weak_password">This password is too weak. Choose a longer password that is harder to guess.</string>
+    <string name="error_auth_invalid_email">Enter a valid email address.</string>
 </resources>

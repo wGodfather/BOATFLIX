@@ -4,6 +4,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.serialization.SerializationException
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.error_auth_email_not_confirmed
+import nuvio.composeapp.generated.resources.error_auth_email_registered
+import nuvio.composeapp.generated.resources.error_auth_invalid_credentials
+import nuvio.composeapp.generated.resources.error_auth_invalid_email
+import nuvio.composeapp.generated.resources.error_auth_weak_password
 import nuvio.composeapp.generated.resources.error_generic
 import nuvio.composeapp.generated.resources.error_invalid_response
 import nuvio.composeapp.generated.resources.error_no_connection
@@ -25,6 +30,13 @@ enum class UserErrorCategory {
     Unauthorized,
     RateLimited,
     InvalidResponse,
+
+    // Sign-in / sign-up failures; only produced by [classifyAuthError].
+    InvalidCredentials,
+    EmailAlreadyRegistered,
+    EmailNotConfirmed,
+    WeakPassword,
+    InvalidEmail,
 
     /**
      * A plain IllegalStateException / IllegalArgumentException (error(), require(), check()) with a short
@@ -62,6 +74,44 @@ fun httpStatusFromErrorMessage(message: String): Int? =
         pattern.find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()
     }
 
+/**
+ * Category for a failed sign-in, sign-up or other account request. [errorCode], [statusCode] and [description]
+ * are the fields of the Supabase RestException in the cause chain (the GoTrue error code such as
+ * "invalid_credentials", the HTTP status and the server text); all null when no response arrived.
+ * Null means nothing specific is known and the caller shows its own fallback text.
+ */
+fun classifyAuthError(
+    error: Throwable,
+    errorCode: String?,
+    statusCode: Int?,
+    description: String?,
+): UserErrorCategory? {
+    val code = errorCode?.trim()?.lowercase().orEmpty()
+    val text = description?.lowercase().orEmpty()
+    return when {
+        // Older servers report an unconfirmed email as invalid_grant, so this is checked first.
+        code == "email_not_confirmed" || "email not confirmed" in text -> UserErrorCategory.EmailNotConfirmed
+        code == "invalid_credentials" || "invalid login credentials" in text -> UserErrorCategory.InvalidCredentials
+        code in AUTH_EMAIL_EXISTS_CODES || AUTH_EMAIL_EXISTS_MARKERS.any { it in text } ->
+            UserErrorCategory.EmailAlreadyRegistered
+        code == "weak_password" || "password should" in text -> UserErrorCategory.WeakPassword
+        code == "email_address_invalid" || "unable to validate email address" in text -> UserErrorCategory.InvalidEmail
+        (code.startsWith("over_") && code.endsWith("_rate_limit")) ||
+            statusCode == 429 ||
+            RATE_LIMIT_MARKERS.any { it in text } -> UserErrorCategory.RateLimited
+        statusCode != null -> if (statusCode in 500..599) UserErrorCategory.ServerError else null
+        else -> when (val category = classifyUserError(error)) {
+            UserErrorCategory.NoConnection,
+            UserErrorCategory.Timeout,
+            UserErrorCategory.ServerError,
+            UserErrorCategory.RateLimited,
+            UserErrorCategory.InvalidResponse -> category
+            // Supabase reports every request that got no response as HttpRequestException.
+            else -> if (hasCauseNamed(error, "HttpRequestException")) UserErrorCategory.NoConnection else null
+        }
+    }
+}
+
 /** String resource for a category, or null when the category has no fixed message. */
 fun UserErrorCategory.messageResource(): StringResource? = when (this) {
     UserErrorCategory.NoConnection -> Res.string.error_no_connection
@@ -71,6 +121,11 @@ fun UserErrorCategory.messageResource(): StringResource? = when (this) {
     UserErrorCategory.Unauthorized -> Res.string.error_unauthorized
     UserErrorCategory.RateLimited -> Res.string.error_rate_limited
     UserErrorCategory.InvalidResponse -> Res.string.error_invalid_response
+    UserErrorCategory.InvalidCredentials -> Res.string.error_auth_invalid_credentials
+    UserErrorCategory.EmailAlreadyRegistered -> Res.string.error_auth_email_registered
+    UserErrorCategory.EmailNotConfirmed -> Res.string.error_auth_email_not_confirmed
+    UserErrorCategory.WeakPassword -> Res.string.error_auth_weak_password
+    UserErrorCategory.InvalidEmail -> Res.string.error_auth_invalid_email
     UserErrorCategory.Cancelled,
     UserErrorCategory.AppMessage,
     UserErrorCategory.Generic -> null
@@ -136,6 +191,18 @@ private fun isAppMessage(error: Throwable): Boolean {
         "Exception" !in message
 }
 
+private fun hasCauseNamed(error: Throwable, simpleName: String): Boolean {
+    var current: Throwable? = error
+    var depth = 0
+    while (current != null && depth < MAX_CAUSE_DEPTH) {
+        if (current::class.simpleName == simpleName) return true
+        val next = current.cause
+        current = if (next === current) null else next
+        depth++
+    }
+    return false
+}
+
 private const val MAX_CAUSE_DEPTH = 8
 private const val MAX_APP_MESSAGE_LENGTH = 200
 
@@ -176,6 +243,10 @@ private val CONNECTION_MARKERS = listOf(
 )
 
 private val RATE_LIMIT_MARKERS = listOf("rate limit", "too many requests")
+
+private val AUTH_EMAIL_EXISTS_CODES = setOf("user_already_exists", "email_exists")
+
+private val AUTH_EMAIL_EXISTS_MARKERS = listOf("already registered", "already been registered")
 
 private val INVALID_RESPONSE_TYPE_NAMES = setOf(
     "MissingFieldException",
