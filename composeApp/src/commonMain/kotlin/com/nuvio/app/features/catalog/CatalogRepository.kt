@@ -1,5 +1,6 @@
 package com.nuvio.app.features.catalog
 
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.collection.CollectionRepository
@@ -109,7 +110,7 @@ object CatalogRepository {
             } catch (error: Exception) {
                 if (activeRequest != request) return@launch
                 _uiState.value = CatalogUiState(
-                    errorMessage = error.message ?: getString(Res.string.catalog_load_failed),
+                    errorMessage = error.toUserMessage(Res.string.catalog_load_failed),
                 )
             }
         }
@@ -188,7 +189,7 @@ object CatalogRepository {
                         items = if (reset) emptyList() else current.items,
                         isLoading = false,
                         nextSkip = null,
-                        errorMessage = error.message ?: getString(Res.string.catalog_load_failed),
+                        errorMessage = error.toUserMessage(Res.string.catalog_load_failed),
                     )
                 },
             )

@@ -1,0 +1,10 @@
+<resources>
+    <string name="error_no_connection">No internet connection. Check your connection and try again.</string>
+    <string name="error_timeout">The server took too long to respond. Try again.</string>
+    <string name="error_server">The server is having problems right now. Try again later.</string>
+    <string name="error_not_found">The requested content could not be found.</string>
+    <string name="error_unauthorized">Access was denied. Sign in again and try once more.</string>
+    <string name="error_rate_limited">Too many requests. Wait a moment and try again.</string>
+    <string name="error_invalid_response">The server sent an unexpected response. Try again.</string>
+    <string name="error_generic">Something went wrong. Try again.</string>
+</resources>

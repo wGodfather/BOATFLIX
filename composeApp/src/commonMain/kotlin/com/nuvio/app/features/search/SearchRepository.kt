@@ -2,6 +2,7 @@ package com.nuvio.app.features.search
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.i18n.localizedMediaTypeLabel
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.features.addons.AddonCatalog
 import com.nuvio.app.features.addons.AddonExtraProperty
 import com.nuvio.app.features.addons.ManagedAddon
@@ -184,7 +185,9 @@ object SearchRepository {
 
             val completedResults = results.filterNotNull()
             val sections = results.orderedSections()
-            val firstFailure = completedResults.firstNotNullOfOrNull { it.error?.message }
+            val firstFailure = completedResults.firstNotNullOfOrNull {
+                it.error?.toUserMessage(Res.string.compose_search_empty_failed_message)
+            }
             val allFailed = completedResults.isNotEmpty() && completedResults.all { it.error != null }
 
             _uiState.value = SearchUiState(
@@ -581,7 +584,7 @@ object SearchRepository {
                         isLoading = false,
                         nextSkip = null,
                         emptyStateReason = DiscoverEmptyStateReason.RequestFailed,
-                        errorMessage = error.message ?: getString(Res.string.discover_empty_load_failed_message),
+                        errorMessage = error.toUserMessage(Res.string.discover_empty_load_failed_message),
                     )
                 },
             )

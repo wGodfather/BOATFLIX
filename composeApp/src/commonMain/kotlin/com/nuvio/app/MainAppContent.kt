@@ -60,6 +60,7 @@ import com.nuvio.app.core.deeplink.AppDeepLinkRepository
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.sync.AppForegroundMonitor
 import com.nuvio.app.core.sync.AppVisibility
 import com.nuvio.app.core.sync.ProfileSettingsSync
@@ -1751,18 +1752,15 @@ internal fun MainAppContent(
                                                                 retry = removeMembershipWithAnimation,
                                                                 onApplied = {},
                                                                 onFailure = { error ->
-                                                                    NuvioToastController.show(
-                                                                        error.message
-                                                                            ?: trackingListsUpdateFailedMessage,
-                                                                    )
+                                                                    error.toUserMessage(trackingListsUpdateFailedMessage)
+                                                                        ?.let { NuvioToastController.show(it) }
                                                                 },
                                                             )
                                                         }
                                                     },
                                                     onFailure = { error ->
-                                                        NuvioToastController.show(
-                                                            error.message ?: trackingListsUpdateFailedMessage,
-                                                        )
+                                                        error.toUserMessage(trackingListsUpdateFailedMessage)
+                                                            ?.let { NuvioToastController.show(it) }
                                                     },
                                                 )
                                             }
@@ -1792,7 +1790,7 @@ internal fun MainAppContent(
                                                         tab.key to (snapshot[tab.key] == true)
                                                     }
                                                 }.onFailure { error ->
-                                                    pickerError = error.message ?: getString(Res.string.trakt_lists_load_failed)
+                                                    pickerError = error.toUserMessage(Res.string.trakt_lists_load_failed)
                                                 }
                                                 pickerPending = false
                                             }
@@ -1972,7 +1970,7 @@ internal fun MainAppContent(
                                         retry = applyMembership,
                                         onApplied = completeMembershipUpdate,
                                         onFailure = { error ->
-                                            pickerError = error.message ?: trackingListsUpdateFailedMessage
+                                            pickerError = error.toUserMessage(trackingListsUpdateFailedMessage)
                                         },
                                     )
                                 } else {
@@ -1980,7 +1978,7 @@ internal fun MainAppContent(
                                 }
                             },
                             onFailure = { error ->
-                                pickerError = error.message ?: trackingListsUpdateFailedMessage
+                                pickerError = error.toUserMessage(trackingListsUpdateFailedMessage)
                             },
                         )
                         pickerPending = false

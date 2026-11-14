@@ -2,6 +2,7 @@ package com.nuvio.app.features.addons
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.features.profiles.ProfileRepository
 import io.github.jan.supabase.postgrest.postgrest
@@ -192,7 +193,11 @@ object AddonRepository {
                 )
             }
         } catch (error: Throwable) {
-            return AddAddonResult.Error(error.message ?: getString(Res.string.addon_load_manifest_failed))
+            log.w(error) { "addAddon() — manifest load failed" }
+            return AddAddonResult.Error(
+                error.toUserMessage(Res.string.addon_load_manifest_failed)
+                    ?: getString(Res.string.addon_load_manifest_failed),
+            )
         }
 
         _uiState.update { current ->
@@ -303,6 +308,10 @@ object AddonRepository {
                         payload = payload,
                     )
                 }
+                val failureMessage = result.exceptionOrNull()?.let { error ->
+                    log.w(error) { "refreshAddon() — manifest load failed" }
+                    error.toUserMessage(Res.string.addon_load_manifest_failed)
+                }
 
                 _uiState.update { current ->
                     current.copy(
@@ -318,10 +327,10 @@ object AddonRepository {
                                             errorMessage = null,
                                         )
                                     },
-                                    onFailure = { error ->
+                                    onFailure = {
                                         addon.copy(
                                             isRefreshing = false,
-                                            errorMessage = error.message ?: getString(Res.string.addon_load_manifest_failed),
+                                            errorMessage = failureMessage,
                                         )
                                     },
                                 )

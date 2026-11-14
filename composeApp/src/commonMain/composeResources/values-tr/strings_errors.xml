@@ -1,0 +1,10 @@
+<resources>
+    <string name="error_no_connection">İnternet bağlantısı yok. Bağlantını kontrol edip tekrar dene.</string>
+    <string name="error_timeout">Sunucu zamanında yanıt vermedi. Tekrar dene.</string>
+    <string name="error_server">Sunucuda şu anda bir sorun var. Daha sonra tekrar dene.</string>
+    <string name="error_not_found">İstenen içerik bulunamadı.</string>
+    <string name="error_unauthorized">Erişim reddedildi. Yeniden oturum açıp tekrar dene.</string>
+    <string name="error_rate_limited">Çok fazla istek gönderildi. Biraz bekleyip tekrar dene.</string>
+    <string name="error_invalid_response">Sunucu beklenmeyen bir yanıt gönderdi. Tekrar dene.</string>
+    <string name="error_generic">Bir şeyler ters gitti. Tekrar dene.</string>
+</resources>

@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
@@ -330,7 +331,7 @@ private fun SupportersContributorsBody(
                         isContributorsLoading = false,
                         hasLoadedContributors = false,
                         contributors = emptyList(),
-                        contributorsErrorMessage = error.message ?: contributorsErrorFallback,
+                        contributorsErrorMessage = error.toUserMessage(contributorsErrorFallback),
                     )
                 }
         }
@@ -360,7 +361,7 @@ private fun SupportersContributorsBody(
                         hasLoadedSupporters = false,
                         supporters = emptyList(),
                         donationProgress = null,
-                        supportersErrorMessage = error.message ?: supportersErrorFallback,
+                        supportersErrorMessage = error.toUserMessage(supportersErrorFallback),
                     )
                 }
         }

@@ -398,13 +398,13 @@ object TraktAuthRepository : TrackingAuthProvider {
                 }
 
                 is TraktDeviceTokenResult.Failed -> {
+                    result.message?.let { detail -> log.w { "Trakt device authorization failed: $detail" } }
                     clearPendingAuthorization()
                     persist(profileId)
                     publish(
                         isLoading = false,
                         statusMessage = null,
-                        errorMessage = result.message
-                            ?: localizedString(Res.string.trakt_sign_in_complete_failed),
+                        errorMessage = localizedString(Res.string.trakt_sign_in_complete_failed),
                     )
                     return
                 }

@@ -68,6 +68,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.build.TrailerPlaybackMode
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.ui.NuvioAsyncImage
@@ -251,9 +252,8 @@ internal fun HomePosterHoverPreview(
                     previewIsSaved = LibraryRepository.isSaved(item.id, item.type)
                 }
                 val showFailure: suspend (Throwable) -> Unit = { error ->
-                    com.nuvio.app.core.ui.NuvioToastController.show(
-                        error.message ?: trackingListsUpdateFailedMessage,
-                    )
+                    error.toUserMessage(trackingListsUpdateFailedMessage)
+                        ?.let { com.nuvio.app.core.ui.NuvioToastController.show(it) }
                 }
                 executeTrackingMembershipOperation(
                     operation = { toggleMembership(emptySet()) },

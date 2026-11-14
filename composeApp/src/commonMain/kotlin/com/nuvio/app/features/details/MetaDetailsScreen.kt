@@ -84,6 +84,7 @@ import com.nuvio.app.core.build.TrailerPlaybackMode
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.i18n.localizedSeasonEpisodeCode
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.NuvioDesktopVerticalScrollbar
@@ -362,7 +363,7 @@ fun MetaDetailsScreen(
             commentsCurrentPage = result.currentPage
             commentsPageCount = result.pageCount
         } catch (e: Exception) {
-            commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
+            commentsError = e.toUserMessage(Res.string.details_comments_load_failed)
         }
         isCommentsLoading = false
     }
@@ -543,7 +544,7 @@ fun MetaDetailsScreen(
                                     tab.key to (snapshot[tab.key] == true)
                                 }
                             }.onFailure { error ->
-                                pickerError = error.message ?: getString(Res.string.trakt_lists_load_failed)
+                                pickerError = error.toUserMessage(Res.string.trakt_lists_load_failed)
                             }
                             pickerPending = false
                         }
@@ -571,9 +572,8 @@ fun MetaDetailsScreen(
                                             retry = toggleMembership,
                                             onApplied = ::showTrackingMembershipRewriteFeedback,
                                             onFailure = { error ->
-                                                NuvioToastController.show(
-                                                    error.message ?: trackingListsUpdateFailedMessage,
-                                                )
+                                                error.toUserMessage(trackingListsUpdateFailedMessage)
+                                                    ?.let { NuvioToastController.show(it) }
                                             },
                                         )
                                     } else {
@@ -581,9 +581,8 @@ fun MetaDetailsScreen(
                                     }
                                 },
                                 onFailure = { error ->
-                                    NuvioToastController.show(
-                                        error.message ?: trackingListsUpdateFailedMessage,
-                                    )
+                                    error.toUserMessage(trackingListsUpdateFailedMessage)
+                                        ?.let { NuvioToastController.show(it) }
                                 },
                             )
                         }
@@ -1271,7 +1270,7 @@ fun MetaDetailsScreen(
                                                 commentsCurrentPage = result.currentPage
                                                 commentsPageCount = result.pageCount
                                             } catch (e: Exception) {
-                                                commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
+                                                commentsError = e.toUserMessage(Res.string.details_comments_load_failed)
                                             }
                                             isCommentsLoading = false
                                         }
@@ -1401,7 +1400,7 @@ fun MetaDetailsScreen(
                                                 commentsCurrentPage = result.currentPage
                                                 commentsPageCount = result.pageCount
                                             } catch (e: Exception) {
-                                                commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
+                                                commentsError = e.toUserMessage(Res.string.details_comments_load_failed)
                                             }
                                             isCommentsLoading = false
                                         }
@@ -1726,8 +1725,7 @@ fun MetaDetailsScreen(
                                                     retry = applyMembership,
                                                     onApplied = completeMembershipUpdate,
                                                     onFailure = { error ->
-                                                        pickerError = error.message
-                                                            ?: trackingListsUpdateFailedMessage
+                                                        pickerError = error.toUserMessage(trackingListsUpdateFailedMessage)
                                                     },
                                                 )
                                             } else {
@@ -1735,7 +1733,7 @@ fun MetaDetailsScreen(
                                             }
                                         },
                                         onFailure = { error ->
-                                            pickerError = error.message ?: trackingListsUpdateFailedMessage
+                                            pickerError = error.toUserMessage(trackingListsUpdateFailedMessage)
                                         },
                                     )
                                     pickerPending = false

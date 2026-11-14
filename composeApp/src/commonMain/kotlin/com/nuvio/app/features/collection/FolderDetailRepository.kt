@@ -11,6 +11,7 @@ import com.nuvio.app.features.catalog.nextCatalogPaginationState
 import com.nuvio.app.features.catalog.supportsPagination
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.core.i18n.localizedMediaTypeLabel
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
@@ -375,12 +376,13 @@ object FolderDetailRepository {
                 rebuildAllTab()
             }.onFailure { error ->
                 log.e(error) { "Failed to load source ${currentTab.catalogId}" }
+                val errorMessage = error.toUserMessage()
                 updateTab(index) { tab ->
                     tab.copy(
                         isLoading = false,
                         isLoadingMore = false,
                         nextSkip = if (reset) null else tab.nextSkip,
-                        error = error.message,
+                        error = errorMessage,
                     )
                 }
                 rebuildAllTab()

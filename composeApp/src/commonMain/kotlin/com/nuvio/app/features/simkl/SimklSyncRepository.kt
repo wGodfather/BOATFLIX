@@ -1,6 +1,7 @@
 package com.nuvio.app.features.simkl
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingProfileStore
 import com.nuvio.app.features.tracking.TrackingProviderId
@@ -20,6 +21,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.error_generic
+import org.jetbrains.compose.resources.getString
 
 object SimklSyncRepository : TrackingProfileStore {
     override val providerId: TrackingProviderId = TrackingProviderId.SIMKL
@@ -158,7 +162,7 @@ object SimklSyncRepository : TrackingProfileStore {
                 _state.value = previous.copy(
                     isLoading = false,
                     hasLoaded = true,
-                    errorMessage = error.message ?: "Unable to sync Simkl",
+                    errorMessage = error.toUserMessage() ?: getString(Res.string.error_generic),
                 )
             }
             return@withLock

@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioSurfaceCard
@@ -159,7 +160,7 @@ private fun AccountSettingsBody(
                     null
                 } else {
                     AuthRepository.error.value
-                        ?: result.exceptionOrNull()?.message
+                        ?: result.exceptionOrNull()?.toUserMessage(deleteAccountFallbackMessage)
                         ?: deleteAccountFallbackMessage
                 }
             }

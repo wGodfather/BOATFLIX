@@ -4,6 +4,7 @@ import com.nuvio.app.core.i18n.localizedBadgeEnterUrl
 import com.nuvio.app.core.i18n.localizedBadgeImportFailed
 import com.nuvio.app.core.i18n.localizedBadgeImportLimit
 import com.nuvio.app.core.i18n.localizedBadgeUrlSchemeInvalid
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.features.addons.httpGetText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -116,7 +117,9 @@ object StreamBadgeSettingsRepository {
             StreamBadgeImportResult.Success(streamBadgeRules)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            StreamBadgeImportResult.Error(error.message ?: localizedBadgeImportFailed())
+            StreamBadgeImportResult.Error(
+                error.toUserMessage(localizedBadgeImportFailed()) ?: localizedBadgeImportFailed(),
+            )
         }
     }
 

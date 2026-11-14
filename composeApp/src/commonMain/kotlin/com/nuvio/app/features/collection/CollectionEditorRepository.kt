@@ -1,6 +1,7 @@
 package com.nuvio.app.features.collection
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.trakt.TraktPublicListSearchResult
 import com.nuvio.app.features.trakt.TraktPublicListSourceResolver
@@ -443,7 +444,7 @@ object CollectionEditorRepository {
             val mapped = results.getOrDefault(emptyList())
             _uiState.value = _uiState.value.copy(
                 traktSearchResults = mapped,
-                traktSearchError = results.exceptionOrNull()?.message
+                traktSearchError = results.exceptionOrNull()?.toUserMessage(loadErrorMessage)
                     ?: if (mapped.isEmpty()) getString(Res.string.collections_editor_trakt_no_lists_found) else null,
             )
         }
@@ -457,8 +458,8 @@ object CollectionEditorRepository {
                 traktTrendingResults = trending.getOrDefault(_uiState.value.traktTrendingResults),
                 traktPopularResults = popular.getOrDefault(_uiState.value.traktPopularResults),
                 traktSearchError = _uiState.value.traktSearchError
-                    ?: trending.exceptionOrNull()?.message
-                    ?: popular.exceptionOrNull()?.message,
+                    ?: trending.exceptionOrNull()?.toUserMessage(Res.string.collections_editor_trakt_load_error)
+                    ?: popular.exceptionOrNull()?.toUserMessage(Res.string.collections_editor_trakt_load_error),
             )
         }
     }
@@ -580,7 +581,7 @@ object CollectionEditorRepository {
             val results = runCatching { TmdbCollectionSourceResolver.searchCompanies(query) }
             _uiState.value = _uiState.value.copy(
                 tmdbCompanyResults = results.getOrDefault(emptyList()),
-                tmdbSearchError = results.exceptionOrNull()?.message,
+                tmdbSearchError = results.exceptionOrNull()?.toUserMessage(Res.string.collections_editor_tmdb_load_error),
             )
         }
     }
@@ -592,7 +593,7 @@ object CollectionEditorRepository {
             val results = runCatching { TmdbCollectionSourceResolver.searchCollections(query) }
             _uiState.value = _uiState.value.copy(
                 tmdbCollectionResults = results.getOrDefault(emptyList()),
-                tmdbSearchError = results.exceptionOrNull()?.message,
+                tmdbSearchError = results.exceptionOrNull()?.toUserMessage(Res.string.collections_editor_tmdb_load_error),
             )
         }
     }
@@ -687,7 +688,7 @@ object CollectionEditorRepository {
                 val resolved = metadata.getOrNull()
                 if (metadata.isFailure) {
                     _uiState.value = _uiState.value.copy(
-                        tmdbSearchError = metadata.exceptionOrNull()?.message
+                        tmdbSearchError = metadata.exceptionOrNull()?.toUserMessage(Res.string.collections_editor_tmdb_load_error)
                             ?: getString(Res.string.collections_editor_tmdb_load_error),
                     )
                     return@launch
@@ -750,7 +751,7 @@ object CollectionEditorRepository {
             val listId = resolved?.traktListId
             if (metadata.isFailure || listId == null) {
                 _uiState.value = _uiState.value.copy(
-                    traktSearchError = metadata.exceptionOrNull()?.message
+                    traktSearchError = metadata.exceptionOrNull()?.toUserMessage(Res.string.collections_editor_trakt_load_error)
                         ?: getString(Res.string.collections_editor_trakt_load_error),
                 )
                 return@launch

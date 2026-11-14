@@ -1,6 +1,7 @@
 package com.nuvio.app.features.trakt
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.library.LibraryItem
@@ -38,7 +39,6 @@ private const val TRAKT_PAGE_LIMIT = 1_000
 private const val SNAPSHOT_CACHE_TTL_MS = 60_000L
 private const val LIST_TABS_CACHE_TTL_MS = 60_000L
 private const val FORCE_REFRESH_DEDUP_MS = 10_000L
-private const val MAX_VISIBLE_ERROR_MESSAGE_LENGTH = 240
 
 data class TraktLibraryUiState(
     val listTabs: List<TraktListTab> = emptyList(),
@@ -402,26 +402,9 @@ object TraktLibraryRepository {
         TraktLibraryStorage.savePayload(json.encodeToString(payload))
     }
 
-    private suspend fun traktLibraryLoadErrorMessage(error: Throwable): String {
-        val fallback = getString(Res.string.trakt_library_load_failed)
-        val detail = error.userVisibleMessage()
-        return when {
-            detail.isBlank() -> fallback
-            detail.equals(fallback, ignoreCase = true) -> fallback
-            else -> detail
-        }
-    }
-
-    private fun Throwable.userVisibleMessage(): String {
-        val raw = message?.trim()?.takeIf { it.isNotBlank() }
-            ?: toString().trim()
-        val firstLine = raw.lines().firstOrNull()?.trim().orEmpty()
-        return if (firstLine.length <= MAX_VISIBLE_ERROR_MESSAGE_LENGTH) {
-            firstLine
-        } else {
-            firstLine.take(MAX_VISIBLE_ERROR_MESSAGE_LENGTH).trimEnd() + "..."
-        }
-    }
+    private suspend fun traktLibraryLoadErrorMessage(error: Throwable): String =
+        error.toUserMessage(Res.string.trakt_library_load_failed)
+            ?: getString(Res.string.trakt_library_load_failed)
 
     private suspend fun fetchListTabs(headers: Map<String, String>): List<TraktListTab> {
         val watchlistTabs = listOf(
