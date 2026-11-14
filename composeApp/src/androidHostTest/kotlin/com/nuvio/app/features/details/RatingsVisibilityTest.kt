@@ -60,7 +60,7 @@ class RatingsVisibilityTest {
     }
 
     @Test
-    fun allEpisodeLayoutsRespectVisibilityForFetchedAndAddonRatings() {
+    fun allEpisodeLayoutsShowOnlyFetchedImdbRatingsAndRespectVisibility() {
         val visibility = mutableStateOf(EpisodeRatingsVisibility.SHOW_ALL)
         val watchedKeys = mutableStateOf(emptySet<String>())
         val progress = mutableStateOf(emptyMap<String, WatchProgressEntry>())
@@ -115,14 +115,11 @@ class RatingsVisibilityTest {
             compose.runOnIdle { visibility.value = EpisodeRatingsVisibility.HIDE_EPISODES }
             compose.onNodeWithText("8.4").assertDoesNotExist()
 
-            compose.runOnIdle { ratings.value = emptyMap() }
-            compose.onNodeWithText("6.2").assertDoesNotExist()
-
-            compose.runOnIdle { visibility.value = EpisodeRatingsVisibility.HIDE_UNWATCHED_EPISODES }
-            compose.onNodeWithText("6.2").assertIsDisplayed()
-
-            compose.runOnIdle { watchedKeys.value = emptySet() }
-            compose.onNodeWithText("6.2").assertDoesNotExist()
+            compose.runOnIdle {
+                visibility.value = EpisodeRatingsVisibility.HIDE_UNWATCHED_EPISODES
+                watchedKeys.value = emptySet()
+            }
+            compose.onNodeWithText("8.4").assertDoesNotExist()
 
             compose.runOnIdle {
                 progress.value = mapOf(episode.id to WatchProgressEntry(
@@ -138,13 +135,16 @@ class RatingsVisibilityTest {
                     lastUpdatedEpochMs = 1,
                 ))
             }
-            compose.onNodeWithText("6.2").assertIsDisplayed()
+            compose.onNodeWithText("8.4").assertIsDisplayed()
 
+            // The addon rating is not an IMDb rating, so it never fills in under the IMDb label.
             compose.runOnIdle {
                 progress.value = emptyMap()
                 visibility.value = EpisodeRatingsVisibility.SHOW_ALL
+                ratings.value = emptyMap()
             }
-            compose.onNodeWithText("6.2").assertIsDisplayed()
+            compose.onNodeWithText("8.4").assertDoesNotExist()
+            compose.onNodeWithText("6.2").assertDoesNotExist()
         }
     }
 }

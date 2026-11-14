@@ -49,7 +49,9 @@ object ImdbEpisodeRatingsRepository {
                         mutex.withLock {
                             cache[cacheKey] = CacheEntry(
                                 ratings = ratings,
-                                expiresAtMs = currentTimeMs() + CACHE_TTL_MS,
+                                // A failed request also yields an empty map: retry it soon.
+                                expiresAtMs = currentTimeMs() +
+                                    if (ratings.isEmpty()) EMPTY_CACHE_TTL_MS else CACHE_TTL_MS,
                             )
                         }
                     }
@@ -88,12 +90,20 @@ object ImdbEpisodeRatingsRepository {
         return emptyMap()
     }
 
-    private fun toRatingsMap(payload: List<SeriesGraphSeasonRatingsDto>): Map<Pair<Int, Int>, Double> =
+    // Episode lists in the app use TMDB-style numbering. When the payload maps IMDb episodes to
+    // TMDB numbers, use that mapping and skip unmapped episodes, so an extra IMDb episode can not
+    // shift ratings onto the wrong episode.
+    internal fun toRatingsMap(payload: List<SeriesGraphSeasonRatingsDto>): Map<Pair<Int, Int>, Double> =
         buildMap {
+            val hasTmdbMapping = payload.any { season ->
+                season.episodes.orEmpty().any { it.tmdbSeasonNumber != null && it.tmdbEpisodeNumber != null }
+            }
             payload.forEach { season ->
                 season.episodes.orEmpty().forEach { episode ->
-                    val seasonNumber = episode.seasonNumber ?: return@forEach
-                    val episodeNumber = episode.episodeNumber ?: return@forEach
+                    val seasonNumber = (if (hasTmdbMapping) episode.tmdbSeasonNumber else episode.seasonNumber)
+                        ?: return@forEach
+                    val episodeNumber = (if (hasTmdbMapping) episode.tmdbEpisodeNumber else episode.episodeNumber)
+                        ?: return@forEach
                     val voteAverage = episode.voteAverage?.takeIf { it > 0.0 } ?: return@forEach
                     put(seasonNumber to episodeNumber, voteAverage)
                 }
@@ -109,4 +119,5 @@ object ImdbEpisodeRatingsRepository {
     private fun currentTimeMs(): Long = LibraryClock.nowEpochMs()
 
     private const val CACHE_TTL_MS = 30L * 60L * 1000L
+    private const val EMPTY_CACHE_TTL_MS = 2L * 60L * 1000L
 }

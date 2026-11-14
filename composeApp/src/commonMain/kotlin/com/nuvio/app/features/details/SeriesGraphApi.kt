@@ -8,9 +8,16 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 
 internal object SeriesGraphApi {
+    // Public, keyless SeriesGraph API: IMDb episode ratings looked up by TMDB show id.
+    // Used when the build does not configure IMDB_RATINGS_API_BASE_URL.
+    const val DEFAULT_BASE_URL = "https://seriesgraph.com"
+
+    fun resolveBaseUrl(configured: String): String =
+        configured.trim().ifBlank { DEFAULT_BASE_URL }
+
     suspend fun getSeasonRatings(tmdbId: Int): List<SeriesGraphSeasonRatingsDto> =
         requestSeasonRatings(
-            baseUrl = ImdbEpisodeRatingsConfig.IMDB_RATINGS_API_BASE_URL,
+            baseUrl = resolveBaseUrl(ImdbEpisodeRatingsConfig.IMDB_RATINGS_API_BASE_URL),
             showId = tmdbId.toString(),
         )
 }
@@ -30,6 +37,8 @@ internal data class SeriesGraphEpisodeRatingDto(
     @SerialName("vote_average") val voteAverage: Double? = null,
     val name: String? = null,
     val tconst: String? = null,
+    @SerialName("tmdb_season_number") val tmdbSeasonNumber: Int? = null,
+    @SerialName("tmdb_episode_number") val tmdbEpisodeNumber: Int? = null,
 )
 
 @Serializable
