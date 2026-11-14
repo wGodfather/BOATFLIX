@@ -7,6 +7,7 @@ import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.p2p.VerifiedTorrentFile
 import com.nuvio.app.features.p2p.TorrentSelectionFile
 import com.nuvio.app.features.p2p.selectTorrentFile
+import com.nuvio.app.features.tmdb.TmdbAlternativeTitles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -84,6 +85,7 @@ internal actual object StreamSourceVerifier {
     }
 
     actual suspend fun prepareContext(context: StreamVerificationContext): StreamVerificationContext {
+        TmdbAlternativeTitles.request(context.type, context.videoId) // Runs in the background; listing reads it when ready.
         val imdb = Regex("tt[0-9]+").find(context.videoId)?.value ?: return context
         val key = "${context.type}:$imdb"
         val existing = contexts[key]

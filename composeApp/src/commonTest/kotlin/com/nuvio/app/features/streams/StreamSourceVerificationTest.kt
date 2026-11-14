@@ -97,6 +97,57 @@ class StreamSourceVerificationTest {
         assertFalse(matchesVerifiedContent("Pán prstenů_ Prsteny moci_A3x01_Marnûkh.mkv", context))
     }
 
+    @Test fun `a known title in another language verifies the same content`() {
+        // Names seen in the user's TorrServer log; the other-language titles are as TMDB lists them.
+        val darkKnight = StreamVerificationContext("movie", "tt0468569", listOf("The Dark Knight", "Kara Şövalye"), 2008,
+            alternativeTitles = listOf("Тёмный рыцарь", "Il cavaliere oscuro", "Temný rytíř"))
+        assertTrue(matchesVerifiedContent("Темный рыцарь (2008) IMAX.mkv", darkKnight)) // ё written as е
+        assertTrue(matchesVerifiedContent("Temný.rytíř.2008.1080p.BluRay.CZ.mkv", darkKnight))
+        assertTrue(matchesVerifiedContent("Temny.Rytir.2008.1080p.BluRay.CZ.mkv", darkKnight)) // Diacritics left out.
+        assertTrue(matchesVerifiedContent("Il.Cavaliere.Oscuro.2008.iTA-ENG.1080p.mkv", darkKnight))
+        assertTrue(matchesVerifiedContent("Kara.Sovalye.2008.1080p.mkv", darkKnight))
+        assertFalse(matchesVerifiedContent("Темный рыцарь Возрождение легенды (2012).mkv", darkKnight))
+        assertFalse(matchesVerifiedContent("Тёмный рыцарь (2008) sample.mkv", darkKnight))
+        assertFalse(matchesVerifiedContent("Temnyy.Rytsar.2008.1080p.mkv", darkKnight)) // Transliteration is not matched.
+        val theOdyssey = StreamVerificationContext("movie", "tt33764258", listOf("The Odyssey"), 2026,
+            alternativeTitles = listOf("Odissea", "Одиссея"))
+        assertTrue(matchesVerifiedContent("Odissea.2026.iTA-ENG.Bluray.2160p.HEVC.HDR.x265-CYBER.mkv", theOdyssey))
+        assertTrue(matchesVerifiedContent("Одиссея.2026.WEB-DL.2160p.mkv", theOdyssey))
+        assertFalse(matchesVerifiedContent("Odissea.1997.Parte.1.DVDRip.mkv", theOdyssey))
+        val ringsOfPower = StreamVerificationContext("series", "tt7631058", listOf("The Lord of the Rings: The Rings of Power"),
+            season = 1, episode = 3, alternativeTitles = listOf("Il Signore degli Anelli - Gli Anelli del Potere",
+                "Властелин колец: Кольца власти", "Pán prstenů: Prsteny moci"))
+        assertTrue(matchesVerifiedContent("Il.Signore.Degli.Anelli.Gli.Anelli.Del.Potere.S01E03.Adar.1080p.AMZN.WEBMux.ITA.ENG.DDP5.1.x264-BlackBit.mkv", ringsOfPower))
+        assertFalse(matchesVerifiedContent("Il.Signore.Degli.Anelli.Gli.Anelli.Del.Potere.S01E04.1080p.mkv", ringsOfPower))
+        assertTrue(matchesVerifiedContent("Властелин колец Кольца власти_S01E03_1080p.mkv", ringsOfPower))
+        assertFalse(matchesVerifiedContent("Властелин колец Кольца власти_1_сезон_1080p_RHS_[scarfilm.org]", ringsOfPower))
+        assertTrue(matchesVerifiedContent("Pan.Prstenu.Prsteny.Moci.S01E03.CZ.mkv", ringsOfPower))
+        assertFalse(matchesVerifiedContent("Il.Signore.Degli.Anelli.Il.Ritorno.Del.Re.2003.mkv", ringsOfPower))
+    }
+
+    @Test fun `short or generic other-language titles cannot verify unrelated files`() {
+        val movie = StreamVerificationContext("movie", "tt0000001", listOf("Example Movie"), 2015,
+            alternativeTitles = listOf("Up", "M", "1917", "Love", "Дюна"))
+        assertFalse(matchesVerifiedContent("Up.2015.1080p.mkv", movie)) // Fewer than four letters.
+        assertFalse(matchesVerifiedContent("M.2015.1080p.mkv", movie))
+        assertFalse(matchesVerifiedContent("1917.2015.1080p.mkv", movie)) // A bare number.
+        assertFalse(matchesVerifiedContent("Crazy.Stupid.Love.2015.1080p.mkv", movie)) // One word inside another name.
+        assertFalse(matchesVerifiedContent("Love.2016.1080p.mkv", movie)) // One word needs the exact year...
+        assertFalse(matchesVerifiedContent("Love.1080p.mkv", movie)) // ...stated in the name.
+        assertTrue(matchesVerifiedContent("Love.2015.1080p.mkv", movie))
+        assertTrue(matchesVerifiedContent("Дюна.2015.1080p.mkv", movie))
+        assertFalse(matchesVerifiedContent("Love.mkv", movie.copy(year = null)))
+        val series = StreamVerificationContext("series", "tt0000002", listOf("Example Show"), season = 1, episode = 2,
+            alternativeTitles = listOf("Robots", "Up"))
+        assertFalse(matchesVerifiedContent("Love.Death.and.Robots.S01E02.1080p.mkv", series))
+        assertFalse(matchesVerifiedContent("Up.S01E02.mkv", series))
+        assertTrue(matchesVerifiedContent("Robots.S01E02.1080p.mkv", series))
+        assertFalse(matchesVerifiedContent("Robots.S01E03.1080p.mkv", series))
+        // Primary titles keep today's rule: a one-word title may sit anywhere, with a year off by one.
+        val dune = StreamVerificationContext("movie", "tt1160419", listOf("Dune"), 2021)
+        assertTrue(matchesVerifiedContent("[Group] Dune.2022.1080p.mkv", dune))
+    }
+
     @Test fun `torrent stream URL carries only the added hash and selected file`() {
         val hash = "88c1c16feb6f3bd9f1c7861ed25a9e13411b5bbd"
         assertEquals("http://127.0.0.1:8091/stream?link=$hash&index=2&play", buildTorrServerStreamUrl("http://127.0.0.1:8091/", hash.uppercase(), 2))

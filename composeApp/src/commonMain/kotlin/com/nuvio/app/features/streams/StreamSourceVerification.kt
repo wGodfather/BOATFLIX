@@ -1,5 +1,7 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.features.tmdb.TmdbAlternativeTitles
+
 internal data class StreamVerificationContext(
     val type: String,
     val videoId: String,
@@ -8,6 +10,8 @@ internal data class StreamVerificationContext(
     val season: Int? = null,
     val episode: Int? = null,
     val runtimeMinutes: Int? = null,
+    /** Original, alternative and translated titles (TMDB); matched under a guard against short or generic ones. */
+    val alternativeTitles: List<String> = emptyList(),
 )
 
 /** Measured media facts. Provider labels alone do not establish verification. */
@@ -38,8 +42,12 @@ internal suspend fun prepareStreamForListing(
     stream: StreamItem,
     context: StreamVerificationContext,
     verify: suspend (StreamItem, StreamVerificationContext) -> StreamItem? = StreamSourceVerifier::verify,
-): StreamItem? =
-    if (stream.hasCompleteTorrentListingMetadata(context)) stream else verify(stream, context)
+): StreamItem? {
+    // Other-language titles arrive from TMDB in the background; until then the titles already known decide.
+    val current = TmdbAlternativeTitles.cached(context.type, context.videoId).takeIf { it.isNotEmpty() }
+        ?.let { context.copy(alternativeTitles = (context.alternativeTitles + it).distinct()) } ?: context
+    return if (stream.hasCompleteTorrentListingMetadata(current)) stream else verify(stream, current)
+}
 
 internal fun parseStreamSizeBytes(text: String?): Long? {
     val match = Regex("(?i)([0-9]+(?:[.,][0-9]+)?)\\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|B)\\b")
@@ -102,21 +110,32 @@ internal fun List<StreamItem>.sortedBySizeAndQuality(): List<StreamItem> =
  * A movie's release year is read outside the matched title ("Blade Runner 2049" is a title, not a year).
  * A name without a year is decided on the title; a different year (a remake) is rejected, with +/-1 for
  * regional release dates. [exactYear] keeps the stricter rule (stated, identical year) for unverified rows.
+ * Diacritics and Cyrillic ё are folded on both sides ("Pan.Prstenu" is "Pán prstenů", "Темный" is "Тёмный").
  */
 internal fun matchesVerifiedContent(filename: String, context: StreamVerificationContext, exactYear: Boolean = false): Boolean {
     fun normalized(value: String): String = value.lowercase()
-        .replace('ı', 'i').replace('ş', 's').replace('ğ', 'g').replace('ü', 'u').replace('ö', 'o').replace('ç', 'c')
+        .map { letter -> plainLetters.getOrNull(accentedLetters.indexOf(letter)) ?: letter }.joinToString("")
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
     val name = normalized(filename.substringAfterLast('/').substringAfterLast('\\'))
-    val titleMatches = context.titles.map(::normalized).filter { it.isNotBlank() }.mapNotNull { title ->
-        Regex("(^| )${Regex.escape(title)}( |$)").find(name)
+    val primary = context.titles.map(::normalized).filter { it.isNotBlank() }
+    // TMDB lists many titles per film, some generic ("Up", "1917", "Love"). An alternative title needs four
+    // letters; a one-word one must open the name and, for a movie, come with the exact release year.
+    val alternative = context.alternativeTitles.map(::normalized).filter { title -> title.count { it.isLetter() } >= 4 && title !in primary }
+    val titleMatches = (primary + alternative).distinct().mapNotNull { title ->
+        val match = (if (title in name) Regex("(^| )${Regex.escape(title)}( |$)").find(name) else null) ?: return@mapNotNull null
+        val oneWordAlternative = title !in primary && ' ' !in title
+        if (oneWordAlternative && match.range.first != 0) null else match to oneWordAlternative
     }
     if (titleMatches.isEmpty()) return false
     if (context.type == "movie") {
         val year = context.year
-        if (year != null && titleMatches.none { match ->
+        if (titleMatches.none { (match, oneWordAlternative) ->
                 val statedYear = Regex("\\b(?:19|20)[0-9]{2}\\b").find(name.replaceRange(match.range, " "))?.value?.toIntOrNull()
-                if (exactYear) statedYear == year else statedYear == null || statedYear in year - 1..year + 1
+                when {
+                    year == null -> !oneWordAlternative
+                    exactYear || oneWordAlternative -> statedYear == year
+                    else -> statedYear == null || statedYear in year - 1..year + 1
+                }
             }) return false
         if (Regex("\\b(?:s[0-9]{1,2}e[0-9]{1,3}|complete series|season|collection|sample|trailer)\\b").containsMatchIn(name)) return false
     } else if (context.season != null && context.episode != null) {
@@ -127,3 +146,7 @@ internal fun matchesVerifiedContent(filename: String, context: StreamVerificatio
     }
     return true
 }
+
+// Same position in both strings: each accented lower-case letter and its plain form.
+private const val accentedLetters = "áàâäãåāăąćčçďđéèêëěēęėğíìîïīįıłľĺńňñóòôöõøőōřŕśšşșťţțúùûüůűūýÿźžżё"
+private const val plainLetters = "aaaaaaaaacccddeeeeeeeegiiiiiiilllnnnoooooooorrsssstttuuuuuuuyyzzzе"
