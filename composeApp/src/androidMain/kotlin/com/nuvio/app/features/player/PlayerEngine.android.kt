@@ -64,6 +64,7 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import androidx.media3.ui.CaptionStyleCompat
 import com.nuvio.app.R
+import com.nuvio.app.core.ui.VideoContentFrameRate
 import com.nuvio.app.features.streams.normalizeStreamType
 import `is`.xyz.mpv.BaseMPVView
 import `is`.xyz.mpv.MPV
@@ -272,6 +273,7 @@ private fun ExoPlayerSurface(
     var currentSubtitleStyle by remember { mutableStateOf(SubtitleStyleState.DEFAULT) }
     var decoderPriorityOverride by remember(playerSourceKey) { mutableStateOf<Int?>(null) }
     var fallbackStartPositionMs by remember(playerSourceKey) { mutableStateOf<Long?>(null) }
+    var sameDecoderRetryUsed by remember(playerSourceKey) { mutableStateOf(false) }
     val effectiveDecoderPriority = decoderPriorityOverride ?: playerSettings.decoderPriority
 
     var resolvedMediaItem by remember(playerSourceKey, externalSubtitles) {
@@ -455,6 +457,11 @@ private fun ExoPlayerSurface(
         onDispose { nowPlayingController.release() }
     }
 
+    // Outlives player rebuilds (decoder fallback, next stream), so the display mode is restored only on leaving.
+    DisposableEffect(Unit) {
+        onDispose { VideoContentFrameRate.update(null) }
+    }
+
     LaunchedEffect(exoPlayer, resolvedMediaItem, initialPositionRequestKey) {
         val mediaItem = resolvedMediaItem
         val requestedStartPositionMs = fallbackStartPositionMs
@@ -520,21 +527,35 @@ private fun ExoPlayerSurface(
             }
         }
 
-        fun reportPlayerError(error: PlaybackException) {
-            if (
-                playerSettings.decoderPriority == DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON &&
-                effectiveDecoderPriority != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER &&
-                error.isDecoderFailure()
-            ) {
-                Log.w(
-                    TAG,
-                    "Decoder failure (${error.errorCodeName}); retrying with app decoders",
-                    error,
+        fun reportPlayerError(error: PlaybackException, retryPositionMs: Long?) {
+            when (
+                decoderErrorAction(
+                    errorCode = error.errorCode,
+                    decoderPrioritySetting = playerSettings.decoderPriority,
+                    effectiveDecoderPriority = effectiveDecoderPriority,
+                    sameDecoderRetryUsed = sameDecoderRetryUsed,
                 )
-                fallbackStartPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-                decoderPriorityOverride = DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-                latestOnError.value(null)
-                return
+            ) {
+                DecoderErrorAction.RetryWithSameDecoders -> {
+                    Log.w(TAG, "Decoder error (${error.errorCodeName}); retrying with the same decoders", error)
+                    sameDecoderRetryUsed = true
+                    // prepare() after an error keeps the player's position, so playback continues where it stopped.
+                    exoPlayer.prepare()
+                    latestOnError.value(null)
+                    return
+                }
+                DecoderErrorAction.FallBackToAppDecoders -> {
+                    Log.w(
+                        TAG,
+                        "Decoder failure (${error.errorCodeName}); retrying this stream with app decoders",
+                        error,
+                    )
+                    fallbackStartPositionMs = retryPositionMs
+                    decoderPriorityOverride = DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                    latestOnError.value(null)
+                    return
+                }
+                DecoderErrorAction.Report -> Unit
             }
             latestOnError.value(error.localizedMessage ?: runBlocking { getString(Res.string.player_unable_to_play_stream) })
         }
@@ -558,6 +579,12 @@ private fun ExoPlayerSurface(
                 val isSourceError = error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ||
                         error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
                         error.cause?.toString()?.contains("UnrecognizedInputFormatException") == true
+                val retryPositionMs = retryStartPositionMs(
+                    lastKnownPositionMs = exoPlayer.currentPosition,
+                    initialPositionMs = initialPositionMs,
+                    isLive = exoPlayer.isCurrentMediaItemLive ||
+                        error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW,
+                )
 
                 if (isSourceError && !probeAttempted) {
                     probeAttempted = true
@@ -567,18 +594,19 @@ private fun ExoPlayerSurface(
                         }
                         if (probedMime != null) {
                             Log.d(TAG, "Playback failed with source error. Probed MIME type: $probedMime. Retrying...")
+                            fallbackStartPositionMs = retryPositionMs
                             resolvedMediaItem = resolvedMediaItem.buildUpon()
                                 .setMimeType(probedMime)
                                 .build()
                             latestOnError.value(null)
                             return@launch
                         }
-                        reportPlayerError(error)
+                        reportPlayerError(error, retryPositionMs)
                     }
                     return
                 }
 
-                reportPlayerError(error)
+                reportPlayerError(error, retryPositionMs)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -643,6 +671,13 @@ private fun ExoPlayerSurface(
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 Log.d(TAG, "onTracksChanged: ${tracks.groups.size} groups total")
                 exoPlayer.logCurrentTracks("onTracksChanged")
+                // Only a selected video track updates the rate: the empty track lists seen while (re)preparing
+                // leave the display mode alone, so reloads and seeks do not switch modes.
+                tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }?.let { group ->
+                    (0 until group.length).firstOrNull { group.isTrackSelected(it) }?.let { index ->
+                        VideoContentFrameRate.update(group.getTrackFormat(index).frameRate)
+                    }
+                }
                 pendingAudioTrackSelection.firstOrNull()?.let { selection ->
                     if (tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO }) {
                         pendingAudioTrackSelection.clear()
@@ -1856,16 +1891,6 @@ private fun ExoPlayer.restoreTrackSelection(selection: TrackSelectionSnapshot): 
 
     return selectTrackByIndex(selection.trackType, selection.index)
 }
-
-private fun PlaybackException.isDecoderFailure(): Boolean =
-    errorCode in setOf(
-        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-        PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
-        PlaybackException.ERROR_CODE_DECODING_FAILED,
-        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
-        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-        PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED,
-    )
 
 private fun PlayerResizeMode.toExoResizeMode(): Int =
     when (this) {
