@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.ImageLoader
@@ -56,7 +58,10 @@ fun App(
     var introVisible by rememberSaveable { mutableStateOf(ownsAppRuntime && !bypassAppGate && initialRoute == TabsRoute) }
     AppEnvironment {
         Box(Modifier.fillMaxSize()) {
-        if (!introVisible || !isDesktop) AppGate(
+        // The app starts under the intro so session, profile and home catalogs load while it
+        // plays. Mobile already covers it with the launch overlay; desktop keeps it hidden.
+        Box(Modifier.fillMaxSize().heldBehindIntro(introVisible && isDesktop)) {
+        AppGate(
             initialTab = initialTab,
             initialRoute = initialRoute,
             useNativeNavigation = useNativeNavigation,
@@ -77,10 +82,27 @@ fun App(
             nativeProfileSwitcherController = nativeProfileSwitcherController,
             appGateController = appGateController,
         )
+        }
         if (introVisible) BoatflixIntro(onFinished = { introVisible = false })
         }
     }
 }
+
+/**
+ * Keeps composed content running (effects, loads, measurement) while it is neither placed nor
+ * drawn, so it takes no pointer input or focus search, and swallows key events that would reach it.
+ */
+internal fun Modifier.heldBehindIntro(held: Boolean): Modifier =
+    if (!held) {
+        this
+    } else {
+        this
+            .onPreviewKeyEvent { true }
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {}
+            }
+    }
 
 @Composable
 internal fun AppEnvironment(content: @Composable () -> Unit) {

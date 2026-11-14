@@ -62,6 +62,11 @@ import nuvio.composeapp.generated.resources.compose_nav_settings
 import nuvio.composeapp.generated.resources.sidebar_library
 import nuvio.composeapp.generated.resources.sidebar_search
 import org.jetbrains.compose.resources.stringResource
+
+// Desktop Esc reaches this handler; on Home it must not raise the exit confirmation.
+internal fun rootBackHandlerEnabled(rootRouteActive: Boolean, selectedTab: AppScreenTab, isDesktop: Boolean): Boolean =
+    rootRouteActive && (!isDesktop || selectedTab != AppScreenTab.Home)
+
 @Composable
 internal fun MainTabsDestination(
     selectedTab: AppScreenTab,
@@ -81,7 +86,7 @@ internal fun MainTabsDestination(
     onProfileSelected: (NuvioProfile) -> Unit,
     onAddProfileRequested: () -> Unit,
 ) {
-    PlatformBackHandler(enabled = rootRouteActive, onBack = onBack)
+    PlatformBackHandler(enabled = rootBackHandlerEnabled(rootRouteActive, selectedTab, isDesktop), onBack = onBack)
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val screenWidth = maxWidth

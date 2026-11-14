@@ -203,6 +203,22 @@ private const val NuvioDesktopBaseHeightDp = 820f
 private const val NuvioDesktopMinUiScale = 1f
 private const val NuvioDesktopMaxUiScale = 1.18f
 
+private const val NuvioMinFontScale = 0.85f
+private const val NuvioMaxFontScale = 1.3f
+
+/** System text size on platforms whose LocalDensity does not carry it (Windows reads it at launch). */
+internal val LocalNuvioSystemFontScale = staticCompositionLocalOf<Float?> { null }
+
+/**
+ * Text scale the app renders with: the system text-size setting on top of the platform base,
+ * clamped to what the layouts hold. TV keeps the fixed 1x its remote-focus layouts were built for.
+ */
+internal fun nuvioFontScale(systemFontScale: Float, isDesktop: Boolean, isTv: Boolean): Float {
+    if (isTv) return 1f
+    val base = if (isDesktop) NuvioDesktopFontScale else 1f
+    return (base * systemFontScale).coerceIn(NuvioMinFontScale, NuvioMaxFontScale)
+}
+
 internal fun desktopUiScaleForWindow(widthDp: Float, heightDp: Float): Float {
     if (!isDesktop || widthDp <= 0f || heightDp <= 0f) return NuvioDesktopMinUiScale
 
@@ -238,7 +254,11 @@ fun NuvioTheme(
         LocalNuvioPlatformDensity provides density,
         LocalDensity provides Density(
             density = density.density * effectiveDesktopUiScale,
-            fontScale = if (isDesktop) NuvioDesktopFontScale else 1f,
+            fontScale = nuvioFontScale(
+                systemFontScale = LocalNuvioSystemFontScale.current ?: density.fontScale,
+                isDesktop = isDesktop,
+                isTv = TvMode.isTv,
+            ),
         ),
         LocalNuvioThemeTokens provides tokens,
         LocalNuvioTypeScale provides NuvioTypeTokens,
