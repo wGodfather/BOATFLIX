@@ -32,7 +32,7 @@ internal expect object StreamSourceVerifier {
 /** List complete provider candidates without downloading torrent pieces just to show a row. */
 internal fun StreamItem.hasCompleteTorrentListingMetadata(context: StreamVerificationContext): Boolean =
     isTorrentStream && StreamListingPolicy.beforeVerification(this) && StreamListingPolicy.isVisible(this) &&
-        listOfNotNull(behaviorHints.filename, title, name).any { matchesVerifiedContent(it, context) }
+        listOfNotNull(behaviorHints.filename, title, name).any { matchesVerifiedContent(it, context, exactYear = true) }
 
 internal suspend fun prepareStreamForListing(
     stream: StreamItem,
@@ -97,23 +97,32 @@ internal fun List<StreamItem>.sortedBySizeAndQuality(): List<StreamItem> =
         .thenByDescending { it.displayResolution() }
         .thenByDescending { it.displayQualityRank() })
 
-/** Requires an actual filename/title match, not a shared year or a provider's query ID. */
-internal fun matchesVerifiedContent(filename: String, context: StreamVerificationContext): Boolean {
+/**
+ * Requires an actual filename/title match, not a shared year or a provider's query ID.
+ * A movie's release year is read outside the matched title ("Blade Runner 2049" is a title, not a year).
+ * A name without a year is decided on the title; a different year (a remake) is rejected, with +/-1 for
+ * regional release dates. [exactYear] keeps the stricter rule (stated, identical year) for unverified rows.
+ */
+internal fun matchesVerifiedContent(filename: String, context: StreamVerificationContext, exactYear: Boolean = false): Boolean {
     fun normalized(value: String): String = value.lowercase()
         .replace('ı', 'i').replace('ş', 's').replace('ğ', 'g').replace('ü', 'u').replace('ö', 'o').replace('ç', 'c')
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
     val name = normalized(filename.substringAfterLast('/').substringAfterLast('\\'))
-    val matchesTitle = context.titles.map(::normalized).filter { it.isNotBlank() }.any { title ->
-        Regex("(^| )${Regex.escape(title)}( |$)").containsMatchIn(name)
+    val titleMatches = context.titles.map(::normalized).filter { it.isNotBlank() }.mapNotNull { title ->
+        Regex("(^| )${Regex.escape(title)}( |$)").find(name)
     }
-    if (!matchesTitle) return false
+    if (titleMatches.isEmpty()) return false
     if (context.type == "movie") {
-        val statedYear = Regex("\\b(?:19|20)[0-9]{2}\\b").find(name)?.value?.toIntOrNull()
-        if (context.year != null && statedYear != context.year) return false
+        val year = context.year
+        if (year != null && titleMatches.none { match ->
+                val statedYear = Regex("\\b(?:19|20)[0-9]{2}\\b").find(name.replaceRange(match.range, " "))?.value?.toIntOrNull()
+                if (exactYear) statedYear == year else statedYear == null || statedYear in year - 1..year + 1
+            }) return false
         if (Regex("\\b(?:s[0-9]{1,2}e[0-9]{1,3}|complete series|season|collection|sample|trailer)\\b").containsMatchIn(name)) return false
     } else if (context.season != null && context.episode != null) {
-        val ep = Regex("(?i)\\bs([0-9]{1,2})[ ._-]*e([0-9]{1,3})\\b").find(filename)
-            ?: Regex("(?i)\\b([0-9]{1,2})x([0-9]{1,3})\\b").find(filename) ?: return false
+        // Letters/digits delimit the token, not \b: "_" is a word character ("moci_S03E01_Marnûkh").
+        val ep = Regex("(?i)(?<![\\p{L}\\p{N}])s([0-9]{1,2})[ ._-]*e([0-9]{1,3})(?![\\p{L}\\p{N}])").find(filename)
+            ?: Regex("(?i)(?<![\\p{L}\\p{N}])([0-9]{1,2})x([0-9]{1,3})(?![\\p{L}\\p{N}])").find(filename) ?: return false
         if (ep.groupValues[1].toInt() != context.season || ep.groupValues[2].toInt() != context.episode) return false
     }
     return true
