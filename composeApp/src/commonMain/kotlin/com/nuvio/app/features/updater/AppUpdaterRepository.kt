@@ -32,6 +32,9 @@ internal data class GitHubAssetDto(
 
 internal class NoChannelReleaseException : IllegalStateException()
 
+// A failed check whose message was written here for the user, already localized.
+internal class UpdateSourceException(message: String) : IllegalStateException(message)
+
 internal data class AppUpdateAssetCandidate(
     val name: String,
     val downloadUrl: String,
@@ -80,10 +83,10 @@ internal object AppUpdaterRepository {
         // renamed); an empty channel returns 200 with []. Only `releases/latest` legitimately 404s.
         if (response.status == 404) {
             if (channel == UpdateChannel.STABLE) throw NoChannelReleaseException()
-            error(getString(Res.string.updates_source_unreachable, response.status))
+            throw UpdateSourceException(getString(Res.string.updates_source_unreachable, response.status))
         }
         if (response.status !in 200..299) {
-            error(getString(Res.string.updates_github_api_error, response.status))
+            throw UpdateSourceException(getString(Res.string.updates_github_api_error, response.status))
         }
         selectUpdate(
             responseBody = response.body,
@@ -152,6 +155,9 @@ internal object AppUpdaterRepository {
                 assetSizeBytes = asset.size,
                 checksumsUrl = release.assets
                     .firstOrNull { it.name == updateChecksumsAssetName }
+                    ?.browserDownloadUrl,
+                checksumsSignatureUrl = release.assets
+                    .firstOrNull { it.name == updateChecksumsSignatureAssetName }
                     ?.browserDownloadUrl,
             )
         }

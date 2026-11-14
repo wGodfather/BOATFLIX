@@ -88,6 +88,7 @@ actual object AppUpdaterPlatform {
         assetUrl: String,
         assetName: String,
         checksumsUrl: String?,
+        checksumsSignatureUrl: String?,
         expectedSizeBytes: Long?,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
     ): Result<String> = withContext(Dispatchers.IO) {
@@ -99,9 +100,18 @@ actual object AppUpdaterPlatform {
 
             // The installer is only ever launched from a file whose digest matched the
             // release's SHA256SUMS.txt, so a release without one is refused up front.
-            val expectedSha256 = checksumsUrl
-                ?.let { fetchChecksums(it) }
-                ?.let { findSha256ForAsset(it, assetName) }
+            // The checksums themselves count only once their signature verifies over
+            // the exact bytes downloaded here.
+            val checksums = checksumsUrl
+                ?.let { fetchBytes(it) }
+                ?: error(updateIntegrityErrorMessage(UpdateIntegrityResult.CHECKSUM_MISSING))
+            val signatureCheck = verifyChecksumsSignature(
+                checksums = checksums,
+                signature = checksumsSignatureUrl?.let { fetchBytes(it) },
+                publicKey = updateSigningPublicKey,
+            )
+            if (!signatureCheck.allowsInstall) error(updateIntegrityErrorMessage(signatureCheck))
+            val expectedSha256 = findSha256ForAsset(checksums.decodeToString(), assetName)
                 ?: error(updateIntegrityErrorMessage(UpdateIntegrityResult.CHECKSUM_MISSING))
             val digest = MessageDigest.getInstance("SHA-256")
 
@@ -159,12 +169,12 @@ actual object AppUpdaterPlatform {
         }
     }
 
-    private fun fetchChecksums(url: String): String? {
+    private fun fetchBytes(url: String): ByteArray? {
         val request = HttpRequest.newBuilder()
             .uri(URI(url))
             .GET()
             .build()
-        val response = desktopUpdaterHttpClient.send(request, HttpResponse.BodyHandlers.ofString())
+        val response = desktopUpdaterHttpClient.send(request, HttpResponse.BodyHandlers.ofByteArray())
         return response.body().takeIf { response.statusCode() in 200..299 }
     }
 

@@ -90,6 +90,21 @@ jobs:
           find release-input -maxdepth 3 | head -60
       - name: Validate packages and build release manifest
         run: python3 .github/scripts/prepare-mobile-windows-release.py
+      - name: Sign SHA256SUMS.txt for the desktop updater
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo '::warning::UPDATE_SIGNING_KEY is not set: publishing without SHA256SUMS.txt.sig, so the desktop in-app updater will refuse this release.'
+            exit 0
+          fi
+          umask 077
+          key_file=$(mktemp)
+          trap 'rm -f "$key_file"' EXIT
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key_file"
+          openssl pkeyutl -sign -inkey "$key_file" -rawin \
+            -in release-dist/SHA256SUMS.txt -out release-dist/SHA256SUMS.txt.sig
+          test "$(stat -c %s release-dist/SHA256SUMS.txt.sig)" -eq 64
       - name: Publish validated Windows and mobile packages from main
         run: |
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"

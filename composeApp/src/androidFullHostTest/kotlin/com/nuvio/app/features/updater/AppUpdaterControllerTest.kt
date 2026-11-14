@@ -68,38 +68,39 @@ class AppUpdaterControllerTest {
         assertTrue(controller.uiState.value.isUpdateAvailable)
     }
 
+    // This build has a single update channel (see UpdatePreferencesTest), so picking
+    // another channel changes nothing and must not throw away an offered update.
     @Test
-    fun channelChangeDiscardsPendingUpdate() {
+    fun selectingAChannelKeepsThePendingUpdate() {
         val controller = controller { Result.success(update("999.0.0")) }
         controller.checkForUpdates(force = true, showNoUpdateFeedback = false)
-        assertTrue(controller.uiState.value.showDialog)
+        val offered = controller.uiState.value
+        assertTrue(offered.showDialog)
+        assertEquals(UpdateChannel.ALL_RELEASES, offered.updateChannel)
 
         preferences.setChannel(UpdateChannel.BETA)
 
-        assertEquals(AppUpdaterUiState(updateChannel = UpdateChannel.BETA), controller.uiState.value)
+        assertEquals(offered, controller.uiState.value)
     }
 
     @Test
-    fun channelChangeChecksNewChannelAndIgnoresLateResults() {
-        val context = RuntimeEnvironment.getApplication()
-        context.applicationInfo.flags = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE.inv()
+    fun aNewerCheckIgnoresTheLateResultOfTheOneItReplaced() {
         val oldResult = CompletableDeferred<Result<AppUpdate>>()
         val requestedChannels = mutableListOf<UpdateChannel>()
         val controller = controller { channel ->
             requestedChannels += channel
-            if (channel == UpdateChannel.STABLE) {
+            if (requestedChannels.size == 1) {
                 withContext(NonCancellable) { oldResult.await() }
             } else {
-                Result.success(update("999.0.0-beta.1"))
+                Result.success(update("999.0.0"))
             }
         }
         controller.checkForUpdates(force = false, showNoUpdateFeedback = false)
-        preferences.setChannel(UpdateChannel.BETA)
-        oldResult.complete(Result.success(update("999.0.0")))
+        controller.checkForUpdates(force = true, showNoUpdateFeedback = false)
+        oldResult.complete(Result.success(update("998.0.0")))
 
-        assertEquals(listOf(UpdateChannel.STABLE, UpdateChannel.BETA), requestedChannels)
-        assertEquals(UpdateChannel.BETA, controller.uiState.value.updateChannel)
-        assertEquals("999.0.0-beta.1", controller.uiState.value.update?.tag)
+        assertEquals(listOf(UpdateChannel.ALL_RELEASES, UpdateChannel.ALL_RELEASES), requestedChannels)
+        assertEquals("999.0.0", controller.uiState.value.update?.tag)
         assertTrue(controller.uiState.value.showDialog)
         assertFalse(controller.uiState.value.isChecking)
     }
@@ -115,15 +116,26 @@ class AppUpdaterControllerTest {
     }
 
     @Test
-    fun channelChangeCancelsDebugDownloadAndClearsItsState() {
-        val controller = controller { error("Debug channel changes should not check for updates") }
+    fun selectingAChannelLeavesARunningDownloadAlone() {
+        val requestedChannels = mutableListOf<UpdateChannel>()
+        val controller = controller { channel ->
+            requestedChannels += channel
+            Result.success(update("999.0.0"))
+        }
         controller.showDebugTestUpdate()
         controller.downloadUpdate()
         assertTrue(controller.uiState.value.isDownloading)
 
         preferences.setChannel(UpdateChannel.BETA)
 
-        assertEquals(AppUpdaterUiState(updateChannel = UpdateChannel.BETA), controller.uiState.value)
+        // The debug download keeps advancing on its own, so only what a channel
+        // change would have reset is compared.
+        val state = controller.uiState.value
+        assertTrue(state.isDownloading)
+        assertTrue(state.isDebugTest)
+        assertEquals("9.9.9", state.update?.tag)
+        assertEquals(UpdateChannel.ALL_RELEASES, state.updateChannel)
+        assertTrue(requestedChannels.isEmpty())
     }
 
     private fun controller(fetch: suspend (UpdateChannel) -> Result<AppUpdate>) =

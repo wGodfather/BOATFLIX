@@ -3,11 +3,17 @@ package com.nuvio.app.features.updater
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.updates_checksum_mismatch
 import nuvio.composeapp.generated.resources.updates_checksum_missing
+import nuvio.composeapp.generated.resources.updates_signature_invalid
+import nuvio.composeapp.generated.resources.updates_signature_missing
 import org.jetbrains.compose.resources.getString
 
 // Every release publishes the digests of its packages in this asset, one
 // sha256sum line per file (see .github/scripts/prepare-mobile-windows-release.py).
 internal const val updateChecksumsAssetName = "SHA256SUMS.txt"
+
+// The raw Ed25519 signature of the exact SHA256SUMS.txt bytes, made by the
+// release workflow (.github/workflows/boatflix-release.yml).
+internal const val updateChecksumsSignatureAssetName = "SHA256SUMS.txt.sig"
 
 private val sha256SumLine = Regex("([0-9a-fA-F]{64}) [ *](.+)")
 
@@ -16,6 +22,8 @@ internal enum class UpdateIntegrityResult {
     CHECKSUM_MISSING,
     CHECKSUM_MISMATCH,
     SIZE_MISMATCH,
+    SIGNATURE_MISSING,
+    SIGNATURE_INVALID,
 }
 
 // Accepts both sha256sum forms, "<hash>  <name>" and "<hash> *<name>", and
@@ -53,9 +61,10 @@ internal val UpdateIntegrityResult.allowsInstall: Boolean
     get() = this == UpdateIntegrityResult.VERIFIED
 
 internal suspend fun updateIntegrityErrorMessage(result: UpdateIntegrityResult): String = getString(
-    if (result == UpdateIntegrityResult.CHECKSUM_MISSING) {
-        Res.string.updates_checksum_missing
-    } else {
-        Res.string.updates_checksum_mismatch
+    when (result) {
+        UpdateIntegrityResult.CHECKSUM_MISSING -> Res.string.updates_checksum_missing
+        UpdateIntegrityResult.SIGNATURE_MISSING -> Res.string.updates_signature_missing
+        UpdateIntegrityResult.SIGNATURE_INVALID -> Res.string.updates_signature_invalid
+        else -> Res.string.updates_checksum_mismatch
     },
 )

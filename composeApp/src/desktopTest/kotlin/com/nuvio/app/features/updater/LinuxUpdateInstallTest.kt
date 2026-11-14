@@ -170,23 +170,28 @@ class LinuxUpdateInstallTest {
         )
     }
 
+    // The installer command takes the downloaded file's absolute path, which on a
+    // Windows test run turns "/tmp/..." into "C:\tmp\...", so the expected path is
+    // resolved the same way; on Linux it is exactly "/tmp/updates/...".
     @Test
     fun `a package install is handed to the desktop package handler`() {
+        val updateFile = File("/tmp/updates/Nuvio.rpm")
         val command = linuxInstallerCommand(
             method = LinuxInstallMethod.RPM,
-            updateFile = File("/tmp/updates/Nuvio.rpm"),
+            updateFile = updateFile,
             appImagePath = null,
             currentPid = 4242L,
         )
 
-        assertEquals(listOf("xdg-open", "/tmp/updates/Nuvio.rpm"), command)
+        assertEquals(listOf("xdg-open", updateFile.absolutePath), command)
     }
 
     @Test
     fun `an app image replaces itself once this process is gone`() {
+        val updateFile = File("/tmp/updates/Nuvio.AppImage")
         val command = linuxInstallerCommand(
             method = LinuxInstallMethod.APP_IMAGE,
-            updateFile = File("/tmp/updates/Nuvio.AppImage"),
+            updateFile = updateFile,
             appImagePath = "/home/user/Apps/Nuvio.AppImage",
             currentPid = 4242L,
         )
@@ -194,22 +199,24 @@ class LinuxUpdateInstallTest {
         assertEquals("sh", command[0])
         assertEquals("-c", command[1])
         val script = command[2]
+        val downloaded = updateFile.absolutePath
         assertTrue(script.contains("kill -0 4242"))
-        assertTrue(script.contains("cp -f -- '/tmp/updates/Nuvio.AppImage' '/home/user/Apps/Nuvio.AppImage'"))
+        assertTrue(script.contains("cp -f -- '$downloaded' '/home/user/Apps/Nuvio.AppImage'"))
         assertTrue(script.contains("exec '/home/user/Apps/Nuvio.AppImage'"))
-        assertTrue(script.contains("else xdg-open '/tmp/updates/Nuvio.AppImage'"))
+        assertTrue(script.contains("else xdg-open '$downloaded'"))
     }
 
     @Test
     fun `an app image with no known path falls back to the desktop handler`() {
+        val updateFile = File("/tmp/updates/Nuvio.AppImage")
         val command = linuxInstallerCommand(
             method = LinuxInstallMethod.APP_IMAGE,
-            updateFile = File("/tmp/updates/Nuvio.AppImage"),
+            updateFile = updateFile,
             appImagePath = null,
             currentPid = 4242L,
         )
 
-        assertEquals(listOf("xdg-open", "/tmp/updates/Nuvio.AppImage"), command)
+        assertEquals(listOf("xdg-open", updateFile.absolutePath), command)
     }
 
     @Test

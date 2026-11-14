@@ -48,6 +48,8 @@ actual object AppUpdaterPlatform {
         assetUrl: String,
         assetName: String,
         checksumsUrl: String?,
+        // Not checked here: Android itself refuses an update signed with a different key.
+        checksumsSignatureUrl: String?,
         expectedSizeBytes: Long?,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
     ): Result<String> = AndroidAppUpdaterPlatform.downloadUpdateAsset(

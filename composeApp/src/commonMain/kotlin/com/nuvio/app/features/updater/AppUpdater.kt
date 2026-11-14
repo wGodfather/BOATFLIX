@@ -3,8 +3,10 @@ package com.nuvio.app.features.updater
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import co.touchlab.kermit.Logger
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.i18n.localizedByteUnit
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.ui.NuvioToastController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -29,6 +31,7 @@ data class AppUpdate(
     val assetUrl: String,
     val assetSizeBytes: Long?,
     val checksumsUrl: String? = null,
+    val checksumsSignatureUrl: String? = null,
 )
 
 data class AppUpdaterUiState(
@@ -56,6 +59,7 @@ class AppUpdaterController internal constructor(
     private var autoCheckStarted = false
     private var updateCheckJob: Job? = null
     private var downloadJob: Job? = null
+    private val log = Logger.withTag("AppUpdater")
 
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -140,6 +144,7 @@ class AppUpdaterController internal constructor(
                     NuvioToastController.show(noUpdateMessage(channel))
                 }
             }.onFailure { error ->
+                if (error !is NoChannelReleaseException) log.w(error) { "Update check failed" }
                 _uiState.update { state ->
                     state.copy(
                         isChecking = false,
@@ -151,7 +156,7 @@ class AppUpdaterController internal constructor(
                         showDialog = force && error !is NoChannelReleaseException,
                         showInstallPermissionDialog = false,
                         errorMessage = if (force && error !is NoChannelReleaseException) {
-                            error.message ?: getString(Res.string.updates_check_failed)
+                            checkFailureMessage(error)
                         } else {
                             null
                         },
@@ -161,12 +166,19 @@ class AppUpdaterController internal constructor(
                 if (showNoUpdateFeedback) {
                     NuvioToastController.show(
                         if (error is NoChannelReleaseException) noUpdateMessage(channel)
-                        else error.message ?: getString(Res.string.updates_check_failed),
+                        else checkFailureMessage(error),
                     )
                 }
             }
         }
     }
+
+    // The repository's own messages are already localized and more specific than the
+    // generic text the shared classifier would derive from the HTTP status they mention.
+    private suspend fun checkFailureMessage(error: Throwable): String =
+        (error as? UpdateSourceException)?.message
+            ?: error.toUserMessage(Res.string.updates_check_failed)
+            ?: getString(Res.string.updates_check_failed)
 
     private suspend fun noUpdateMessage(channel: UpdateChannel): String = getString(
         if (channel == UpdateChannel.STABLE && VersionUtils.isPrerelease(AppUpdaterPlatform.currentVersionName)) {
@@ -218,6 +230,7 @@ class AppUpdaterController internal constructor(
                 assetUrl = update.assetUrl,
                 assetName = update.assetName,
                 checksumsUrl = update.checksumsUrl,
+                checksumsSignatureUrl = update.checksumsSignatureUrl,
                 expectedSizeBytes = update.assetSizeBytes,
             ) { downloadedBytes, totalBytes ->
                 downloadContext.ensureActive()
@@ -243,12 +256,14 @@ class AppUpdaterController internal constructor(
                 }
                 installDownloadedUpdate()
             }.onFailure { error ->
+                log.w(error) { "Update download failed" }
                 _uiState.update { state ->
                     state.copy(
                         isDownloading = false,
                         downloadProgress = null,
                         downloadedUpdatePath = null,
-                        errorMessage = error.message ?: getString(Res.string.updates_download_failed),
+                        errorMessage = error.toUserMessage(Res.string.updates_download_failed)
+                            ?: getString(Res.string.updates_download_failed),
                         showDialog = true,
                     )
                 }
@@ -266,8 +281,10 @@ class AppUpdaterController internal constructor(
         AppUpdaterPlatform.installDownloadedUpdate(updatePath).onSuccess {
             _uiState.update { state -> state.copy(showInstallPermissionDialog = false) }
         }.onFailure { error ->
+            log.w(error) { "Update install failed" }
             scope.launch {
-                val fallbackMessage = error.message ?: getString(Res.string.updates_install_failed)
+                val fallbackMessage = error.toUserMessage(Res.string.updates_install_failed)
+                    ?: getString(Res.string.updates_install_failed)
                 _uiState.update { state ->
                     state.copy(
                         errorMessage = fallbackMessage,

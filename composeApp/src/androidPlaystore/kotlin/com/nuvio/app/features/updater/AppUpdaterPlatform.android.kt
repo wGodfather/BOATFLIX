@@ -34,6 +34,7 @@ actual object AppUpdaterPlatform {
         assetUrl: String,
         assetName: String,
         checksumsUrl: String?,
+        checksumsSignatureUrl: String?,
         expectedSizeBytes: Long?,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
     ): Result<String> = Result.failure(IllegalStateException(getString(Res.string.updates_not_available)))

@@ -100,9 +100,11 @@ class AppUpdaterRepositoryTest {
                  "browser_download_url": "https://example.com/1.44/BOATFLIX-Windows-x64-1.44.msi"},
                 {"name": "BOATFLIX-Windows-x64-1.44.msi.sha256",
                  "browser_download_url": "https://example.com/1.44/BOATFLIX-Windows-x64-1.44.msi.sha256"},
-                {"name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/1.44/SHA256SUMS.txt"}]},
+                {"name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/1.44/SHA256SUMS.txt"},
+                {"name": "SHA256SUMS.txt.sig", "browser_download_url": "https://example.com/1.44/SHA256SUMS.txt.sig"}]},
             {"tag_name": "1.43", "assets": [
-                {"name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/1.43/SHA256SUMS.txt"}]}
+                {"name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/1.43/SHA256SUMS.txt"},
+                {"name": "SHA256SUMS.txt.sig", "browser_download_url": "https://example.com/1.43/SHA256SUMS.txt.sig"}]}
         ]"""
 
         val update = AppUpdaterRepository.selectUpdate(
@@ -114,6 +116,7 @@ class AppUpdaterRepositoryTest {
 
         assertEquals("BOATFLIX-Windows-x64-1.44.msi", update?.assetName)
         assertEquals("https://example.com/1.44/SHA256SUMS.txt", update?.checksumsUrl)
+        assertEquals("https://example.com/1.44/SHA256SUMS.txt.sig", update?.checksumsSignatureUrl)
         assertEquals(123L, update?.assetSizeBytes)
     }
 
@@ -122,10 +125,12 @@ class AppUpdaterRepositoryTest {
         val response = """{
             "tag_name": "1.1.0", "assets": [
                 {"name": "app.apk", "browser_download_url": "https://example.com/app.apk"},
-                {"name": "SHA256SUMS-Linux.txt", "browser_download_url": "https://example.com/SHA256SUMS-Linux.txt"}]
+                {"name": "SHA256SUMS-Linux.txt", "browser_download_url": "https://example.com/SHA256SUMS-Linux.txt"},
+                {"name": "SHA256SUMS-Linux.txt.sig", "browser_download_url": "https://example.com/SHA256SUMS-Linux.txt.sig"}]
         }"""
 
         assertNull(select(response, UpdateChannel.STABLE)?.checksumsUrl)
+        assertNull(select(response, UpdateChannel.STABLE)?.checksumsSignatureUrl)
         assertEquals("app.apk", select(response, UpdateChannel.STABLE)?.assetName)
     }
 
