@@ -15,6 +15,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.ImageLoader
+import coil3.PlatformContext
 import coil3.annotation.ExperimentalCoilApi
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.request.CachePolicy
@@ -24,7 +25,7 @@ import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
 import com.nuvio.app.core.ui.NativeProfileSwitcherController
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.BoatflixIntro
-import com.nuvio.app.core.ui.configurePlatformImageLoader
+import com.nuvio.app.core.ui.addPlatformImageComponents
 import com.nuvio.app.core.ui.desktopUiScaleForWindow
 import com.nuvio.app.core.ui.platformProvidesImageLoader
 import com.nuvio.app.features.settings.ThemeSettingsRepository
@@ -104,26 +105,29 @@ internal fun Modifier.heldBehindIntro(held: Boolean): Modifier =
             }
     }
 
+// Everything goes into one components {} block: each components {} call replaces the whole registry.
+@OptIn(ExperimentalCoilApi::class)
+internal fun newAppImageLoader(context: PlatformContext): ImageLoader =
+    ImageLoader.Builder(context)
+        .crossfade(true)
+        .diskCachePolicy(CachePolicy.ENABLED)
+        .memoryCachePolicy(CachePolicy.ENABLED)
+        .components {
+            add(CustomPosterFallbackInterceptor())
+            add(SvgDecoder.Factory())
+            add(
+                coil3.network.ktor3.KtorNetworkFetcherFactory(
+                    cacheStrategy = { coil3.network.cachecontrol.CacheControlCacheStrategy() },
+                ),
+            )
+            addPlatformImageComponents()
+        }
+        .build()
+
 @Composable
 internal fun AppEnvironment(content: @Composable () -> Unit) {
     if (!platformProvidesImageLoader) {
-        setSingletonImageLoaderFactory { context ->
-            ImageLoader.Builder(context)
-                .crossfade(true)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .memoryCachePolicy(CachePolicy.ENABLED)
-                .components {
-                    add(CustomPosterFallbackInterceptor())
-                    add(SvgDecoder.Factory())
-                    add(
-                        coil3.network.ktor3.KtorNetworkFetcherFactory(
-                            cacheStrategy = { coil3.network.cachecontrol.CacheControlCacheStrategy() },
-                        ),
-                    )
-                }
-                .configurePlatformImageLoader()
-                .build()
-        }
+        setSingletonImageLoaderFactory { context -> newAppImageLoader(context) }
     }
     val selectedTheme by remember {
         ThemeSettingsRepository.ensureLoaded()

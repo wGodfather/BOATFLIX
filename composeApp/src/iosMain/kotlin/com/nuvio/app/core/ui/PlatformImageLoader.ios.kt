@@ -1,7 +1,7 @@
 package com.nuvio.app.core.ui
 
-import coil3.ImageLoader
+import coil3.ComponentRegistry
 
-internal actual fun ImageLoader.Builder.configurePlatformImageLoader(): ImageLoader.Builder = this
+internal actual fun ComponentRegistry.Builder.addPlatformImageComponents() = Unit
 
 internal actual val platformProvidesImageLoader: Boolean = false

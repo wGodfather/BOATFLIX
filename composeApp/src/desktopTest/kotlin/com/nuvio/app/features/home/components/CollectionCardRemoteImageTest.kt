@@ -75,11 +75,12 @@ class CollectionCardRemoteImageTest {
                 }
             }
             waitForColor(2)
-            assertEquals(0, requests.get(), "The focus asset should not load before hover")
+            // A visible card prefetches its focus asset so hover can play it without a network delay.
+            compose.waitUntil(timeoutMillis = 5_000) { requests.get() == 1 }
             card.performMouseInput { enter(center) }
             waitForColor(0)
             waitForColor(1)
-            assertEquals(1, requests.get())
+            assertEquals(1, requests.get(), "Hover should reuse the prefetched focus asset")
             card.performMouseInput { exit() }
             waitForColor(2)
         } finally {

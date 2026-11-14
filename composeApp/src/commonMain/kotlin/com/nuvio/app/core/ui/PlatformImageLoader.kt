@@ -1,8 +1,9 @@
 package com.nuvio.app.core.ui
 
-import coil3.ImageLoader
+import coil3.ComponentRegistry
 
-internal expect fun ImageLoader.Builder.configurePlatformImageLoader(): ImageLoader.Builder
+/** Adds the platform's image components to the app loader's single components {} block. */
+internal expect fun ComponentRegistry.Builder.addPlatformImageComponents()
 
 /**
  * Returns `true` when the platform already provides a singleton [ImageLoader]
