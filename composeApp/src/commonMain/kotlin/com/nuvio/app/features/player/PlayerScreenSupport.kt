@@ -4,7 +4,11 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.streams.StreamItem
 
-internal const val PlaybackProgressPersistIntervalMs = 60_000L
+// One save re-encodes the local progress JSON (a few hundred entries at most, ~1 ms) and writes it:
+// SharedPreferences.apply on Android (off the main thread), an atomic file write on desktop. At 10 s
+// that is negligible, and a crash or kill loses at most ~10 s of playback.
+internal const val PlaybackProgressPersistIntervalMs = 10_000L
+internal const val PlaybackProgressTickCheckIntervalMs = 1_000L
 internal const val PlayerDoubleTapSeekStepMs = 10_000L
 internal const val PlayerDoubleTapSeekResetDelayMs = 800L
 internal const val PlayerLockedOverlayDurationMs = 2_000L

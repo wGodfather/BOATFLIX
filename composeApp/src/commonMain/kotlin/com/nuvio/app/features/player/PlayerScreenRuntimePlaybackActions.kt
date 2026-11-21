@@ -362,10 +362,45 @@ internal fun PlayerScreenRuntime.scheduleProgressSyncAfterSeek() {
     }
 }
 
+internal enum class PlaybackProgressTick { Skip, Arm, Persist }
+
+/**
+ * Periodic local save while playing. Nothing is written before the resume seek has been applied
+ * (the position is still the pre-seek one and would overwrite the saved resume point), and the
+ * first playing tick only starts the interval, so the first write is one interval into playback.
+ */
+internal fun playbackProgressTick(
+    nowEpochMs: Long,
+    lastPersistEpochMs: Long,
+    isPlaying: Boolean,
+    initialSeekApplied: Boolean,
+): PlaybackProgressTick = when {
+    !isPlaying || !initialSeekApplied -> PlaybackProgressTick.Skip
+    lastPersistEpochMs <= 0L -> PlaybackProgressTick.Arm
+    nowEpochMs - lastPersistEpochMs < PlaybackProgressPersistIntervalMs -> PlaybackProgressTick.Skip
+    else -> PlaybackProgressTick.Persist
+}
+
 internal fun PlayerScreenRuntime.persistPlaybackProgressTick() {
     val now = WatchProgressClock.nowEpochMs()
-    if (now - lastProgressPersistEpochMs < PlaybackProgressPersistIntervalMs) return
-    lastProgressPersistEpochMs = now
+    when (
+        playbackProgressTick(
+            nowEpochMs = now,
+            lastPersistEpochMs = lastProgressPersistEpochMs,
+            isPlaying = playbackSnapshot.isPlaying,
+            initialSeekApplied = initialSeekApplied,
+        )
+    ) {
+        PlaybackProgressTick.Skip -> Unit
+        PlaybackProgressTick.Arm -> lastProgressPersistEpochMs = now
+        PlaybackProgressTick.Persist -> persistPlaybackProgressNow()
+    }
+}
+
+/** Local-only save of the current position (no remote push, no scrobble), e.g. when the app goes to the background. */
+internal fun PlayerScreenRuntime.persistPlaybackProgressNow() {
+    if (!initialSeekApplied) return
+    lastProgressPersistEpochMs = WatchProgressClock.nowEpochMs()
     WatchProgressRepository.upsertPlaybackProgress(
         session = playbackSession,
         snapshot = playbackSnapshot,

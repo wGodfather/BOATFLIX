@@ -7,6 +7,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.features.details.MetaDetailsRepository
@@ -357,6 +360,27 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     BindPlayerUiVisibilityEffects()
     BindPlayerMetadataAndSkipEffects()
 
+    // Time-driven, not recomposition-driven: recomposition stops while the app is in the
+    // background (e.g. audio continuing with a now-playing session), a plain delay loop does not.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(PlaybackProgressTickCheckIntervalMs)
+            persistPlaybackProgressTick()
+        }
+    }
+
+    // Going to the background pauses the engine, but the pause flush above runs in a recomposition,
+    // which does not happen until the app is visible again. Save the position locally right away, so a
+    // kill or swipe-away in the background keeps it.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) persistPlaybackProgressNow()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     DisposableEffect(playbackSession.videoId, activeSourceUrl, activeSourceAudioUrl) {
         val effectVideoId = playbackSession.videoId
         val effectSourceUrl = activeSourceUrl
@@ -465,9 +489,6 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
 
         if (!playbackSnapshot.isLoading) {
             previousIsPlaying = playbackSnapshot.isPlaying
-        }
-        if (playbackSnapshot.isPlaying) {
-            persistPlaybackProgressTick()
         }
     }
 }
