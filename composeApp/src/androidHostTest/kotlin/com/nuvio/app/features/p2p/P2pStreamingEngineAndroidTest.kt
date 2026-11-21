@@ -30,7 +30,6 @@ class P2pStreamingEngineAndroidTest {
 
         assertEquals(0, uploading.streamInactivityTimeoutMilliseconds)
         assertEquals(256L * 1024 * 1024, uploading.memoryCacheCapacityBytes)
-        assertEquals(128L * 1024 * 1024, engineMemoryCacheBytes(lowRam = true))
         assertEquals(NuvioUploadMode.Unlimited, uploading.uploadMode)
         assertEquals(NuvioTorrentProfile.Fast, uploading.torrentProfile)
         assertEquals(P2pCacheSize.GB_5.bytes, uploading.diskCacheCapacityBytes)
@@ -38,6 +37,24 @@ class P2pStreamingEngineAndroidTest {
         assertEquals(NuvioUploadMode.Disabled, downloadOnly.uploadMode)
         assertEquals(NuvioTorrentProfile.Soft, downloadOnly.torrentProfile)
         assertEquals(0L, downloadOnly.diskCacheCapacityBytes)
+    }
+
+    @Test
+    fun engineMemoryCacheScalesWithDeviceRam() {
+        val mib = 1024L * 1024
+        val gib = 1024L * mib
+
+        assertEquals(64 * mib, engineMemoryCacheBytes(2 * gib))
+        assertEquals(96 * mib, engineMemoryCacheBytes(3 * gib))
+        assertEquals(128 * mib, engineMemoryCacheBytes(4 * gib))
+        assertEquals(192 * mib, engineMemoryCacheBytes(6 * gib))
+        assertEquals(256 * mib, engineMemoryCacheBytes(8 * gib))
+        // A "4 GB" tablet reports about 3.6 GiB; before this it got the full 256 MiB like any non-Go device.
+        assertEquals(116 * mib, engineMemoryCacheBytes(3712 * mib))
+        // Never above 256 MiB, never below the engine default; unknown RAM (0) gets the engine default.
+        assertEquals(256 * mib, engineMemoryCacheBytes(12 * gib))
+        assertEquals(64 * mib, engineMemoryCacheBytes(gib / 2))
+        assertEquals(64 * mib, engineMemoryCacheBytes(0L))
     }
 
     @Test

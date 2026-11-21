@@ -42,7 +42,7 @@ internal fun buildNuvioEngineConfig(
     uploadEnabled: Boolean,
     torrentProfile: P2pTorrentProfile,
     diskCacheCapacityBytes: Long,
-    memoryCacheCapacityBytes: Long = engineMemoryCacheBytes(lowRam = false),
+    memoryCacheCapacityBytes: Long = MAX_ENGINE_MEMORY_CACHE_BYTES,
 ): NuvioEngineConfig = NuvioEngineConfig(
     dataDirectory = stateDirectory,
     cacheDirectory = cacheDirectory,
@@ -486,7 +486,7 @@ actual object P2pStreamingEngine {
                 uploadEnabled = configurationKey.uploadEnabled,
                 torrentProfile = configurationKey.torrentProfile,
                 diskCacheCapacityBytes = configurationKey.diskCacheCapacityBytes,
-                memoryCacheCapacityBytes = engineMemoryCacheBytes(isLowRamDevice(context)),
+                memoryCacheCapacityBytes = engineMemoryCacheBytes(deviceTotalRamBytes(context)),
             )
         ).also { created ->
             engine = created
