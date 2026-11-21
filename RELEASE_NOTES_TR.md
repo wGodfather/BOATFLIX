@@ -1,47 +1,33 @@
-# BOATFLIX 1.44 — Veri güvenliği, doğru puanlar ve kaynak düzeltmeleri
+# BOATFLIX 1.45 — Kaldığınız yerden devam ve torrent oynatmada bellek kullanımı
 
-## Verileriniz
-- Oturum süresi dolduğunda veya oturumu kapattığınızda indirmeler, kayıt dosyaları ve cihaz ayarları artık silinmez. Süresi dolan oturum önce yenilenmeye çalışılır; oturumu kapatmak yalnızca hesaba ait bilgileri kaldırır.
-- Windows'ta ayarlar güvenli biçimde yazılır: yazma sırasında uygulama kapanırsa ayar dosyası bozulmaz, okunamayan bir ayar dosyasının da üzerine yazılmaz.
-- Aynı anda süren indirmeler artık birbirinin durumunu (ilerleme, tamamlanma) ezmez.
-- İptal ettiğiniz indirmeler yarım dosya bırakmaz. Uygulama açılırken hiçbir indirmeye ait olmayan yarım dosyalar silinir; indirme listesi okunamıyorsa bu temizlik yapılmaz.
+## Kaldığınız yerden devam (tüm platformlar)
+- Oynatma sırasında izlediğiniz yer artık her 10 saniyede bir cihaza kaydedilir. Önceden dakikada bir kaydediliyordu ve ilk dakika hiç kaydedilmiyordu; uygulama çöktüğünde veya zorla kapatıldığında bir dakikaya kadar, bu ilk dakikada olduysa izlediğiniz kısmın tamamı kaybolabiliyordu.
+- Uygulama arka plana geçtiğinde izlediğiniz yer hemen kaydedilir. Önceden ancak uygulama yeniden ekrana geldiğinde kaydediliyordu.
+- İzleme ilerlemesi kaynağı olarak Trakt, Simkl veya MDBList seçiliyken cihazda kayıtlı yer dikkate alınmıyordu: çevrimdışı izledikten sonra, bir çökmeden sonra ya da servise ulaşılamadığında yapım kaldığı yerden devam etmiyor ve "İzlemeye Devam Et" listesinde görünmüyordu. Artık cihazdaki kayıt servisin listesiyle birlikte kullanılır; hangisi daha yeniyse o geçerli olur.
+- Servisin farklı bir kimlikle listelediği bir yapım artık iki kez değil, bir kez gösterilir.
+- Başka bir cihazda izlemeye başladığınız bir yapım artık ayrıntılar ekranından, indirilmiş bir dosyadan veya otomatik kaynak seçimiyle açıldığında da kaldığı yerden devam eder. Önceden yalnızca kaynak listesinden elle seçim yapıldığında devam ediyor, diğer yollarda baştan başlıyordu.
 
-## Oynatma
-- Windows'ta bir torrent yayını oynarken torrent indirmeleri bekler ve oynatma bitince kaldıkları yerden devam eder; bağlantı oynatmaya ayrılır.
-- Android / Android TV / Google TV: geçici bir görüntü çözücü hatasında oynatıcı önce bir kez yeniden dener ve kaldığınız yerden devam eder. TV'lerde video oynarken uygulama, ekranın aynı çözünürlükte ve içeriğin kare hızına uyan bir yenileme hızına geçmesini ister.
-- Bir bölümde seçtiğiniz altyazı sağlayıcısı ve dili sonraki bölümlerde de kullanılır.
-
-## Kaynaklar
-- Geçerli dosyalar artık adında sayı geçtiği için (ör. Blade Runner 2049), adında yıl olmadığı için veya yapımın adı başka bir dilde yazıldığı için reddedilmez. Yılı farklı olan dosyalar (bir yıl pay bırakılarak) yine elenir.
-- Alt çizgiyle ayrılmış bölüm numaraları (ör. `_S01E02_`) tanınır.
-
-## Puanlar
-- Bir sezonu açtığınızda her bölüm için gerçek IMDb puanı gösterilir; IMDb puanı bulunamayan bölümde IMDb etiketiyle başka bir puan gösterilmez.
-- Film ve dizi puanları doğru etiketlenir: IMDb etiketi yalnızca gerçek IMDb puanında kullanılır, bulunamazsa TMDB puanı TMDB etiketiyle gösterilir. Trakt topluluk puanları artık IMDb puanı gibi gösterilmez.
-
-## Arayüz
-- Windows'ta uygulama açılış animasyonu oynarken arkada yüklenir; ana sayfa daha erken hazır olur.
-- Windows'ta Esc tuşu bir önceki ekrana döner; ana sayfada bir şey yapmaz.
-- Windows'ta yazılar sistemin metin boyutu ayarına (Ayarlar > Erişilebilirlik > Metin boyutu) uyar; ayarı değiştirirseniz bir sonraki açılışta geçerli olur.
-- Windows'ta görseller ekranda gösterildikleri boyutta indirilir, gereğinden büyük görsel indirilmez. Kendi seçtiğiniz poster yüklenemezse yerine özgün poster gösterilir.
-- Hata mesajları teknik metin yerine sade Türkçe veya İngilizce gösterilir (bağlantı yok, zaman aşımı, sunucu hatası gibi). Giriş ve kayıt ekranı yanlış şifre, zaten kayıtlı e-posta, onaylanmamış e-posta ve zayıf şifre gibi durumları ayrı ayrı belirtir.
-- Türkçe arayüzde eksik kalan 335 metin çevrildi.
-
-## Güvenlik
-- Trakt oturum bilgileri Windows ve Android'de cihazda şifreli saklanır. Mevcut Trakt girişiniz güncellemeden sonra korunur.
-- Eklentiler artık evinizdeki yerel ağa (modem, ağ diski gibi) ve cihazın kendisinde çalışan hizmetlere bağlanamaz. Eklenti deposu bir doğrulama değeri sunuyorsa indirilen eklenti kodu bununla karşılaştırılır; yenileme başarısız olursa kurulu eklenti korunur.
-- Eklenti motorunda uygulamanın çökmesine yol açabilen bir hata düzeltildi.
-- İndirilen güncelleme paketleri kurulmadan önce sürümün sağlama listesiyle karşılaştırılır; Windows'ta bu liste ayrıca imzasıyla doğrulanır.
+## Oynatma (Android / Android TV)
+- Torrent motorunun bellekte tuttuğu ara bellek artık cihazın RAM miktarına göre ayarlanır: RAM'in yaklaşık 1/32'si, en az 64 MB, en fazla 256 MB. Önceden Android Go cihazlar dışında her cihaza, RAM'i ne olursa olsun 256 MB ayrılıyordu. Bu, RAM'i az olan tablet ve TV kutularında torrent kaynağı oynarken belleğin zorlanmasını azaltır.
 
 ## Bilinmesi gerekenler
-- Not: Bu güncellemeden sonra eski bir sürüme geri dönerseniz Trakt oturumunuz kapanır ve yeniden giriş yapmanız gerekir.
-- Not: İlk açılışta hiçbir indirmeye ait olmayan yarım indirme dosyaları silinir.
+- Not: Bir tablette bildirilen, oynatma sırasında takılma, donma ve uygulamanın kapanması sorununun nedeni cihazın kayıtları olmadan kesinleştirilemedi. Bu sürüm olası nedenlerden birini (bellek) azaltır ve sorun yeniden yaşanırsa izlediğiniz yerin korunmasını sağlar. Sorun sürerse nedenini bulmak için cihazın uygulama kapanış kaydı gerekir.
+- Not: İzleme ilerlemesi kaynağı Trakt (veya Simkl/MDBList) iken çevrimdışı sonuna kadar izlediğiniz bir bölümden sonra "sonraki bölüm", ancak servis bu bilgiyi aldıktan sonra ilerler.
+- Not: Bu sürümdeki değişiklikler otomatik testlerle doğrulandı; gerçek bir Android cihazda denenmedi.
 - Not: Uygulama içindeki güncelleme denetimi hâlâ yeni sürümleri bulamıyor; yeni paketleri sürüm sayfasından indirip kurun.
-- Not: Android ve TV oynatıcısındaki yeniden deneme ve yenileme hızı değişiklikleri gerçek bir cihazda oynatılarak denenmedi.
 
-## Kurulum
-Windows: `BOATFLIX-Windows-x64-1.44.msi` dosyasını uygulama kapalıyken mevcut kurulumun üzerine kurun.
+## Kurulum — hangi dosyayı indirmeliyim?
 
-Android telefon/tablet ve Android TV/Google TV: `BOATFLIX-Android-universal-1.44.apk` dosyasını mevcut uygulamanın üzerine kurun; modern cihazlar için `arm64-v8a` seçeneği de vardır.
+| Cihazınız | İndireceğiniz dosya |
+|---|---|
+| Windows 10/11 bilgisayar | `BOATFLIX-Windows-x64-1.45.msi` |
+| Güncel Android telefon ve tablet | `BOATFLIX-Android-arm64-v8a-1.45.apk` |
+| Android TV / Google TV, ya da hangisini seçeceğinizden emin değilseniz | `BOATFLIX-Android-universal-1.45.apk` (her Android cihazda çalışır, dosyası daha büyüktür) |
+| Eski 32 bit telefon ve tabletler, çoğu TV kutusu | `BOATFLIX-Android-armeabi-v7a-1.45.apk` |
+| Intel/AMD işlemcili Android cihazlar ve emülatörler | `BOATFLIX-Android-x86_64-1.45.apk` (32 bit olanlar için `x86`) |
 
-Ayarlar, kitaplık, indirme kayıtları ve Trakt girişi korunur.
+`x86` ve `x86_64` dosyaları universal değildir; normal telefon ve tabletlere kurulmaz. Seçtiğiniz dosya kurulmazsa `universal` olanı deneyin.
+
+Windows'ta MSI dosyasını uygulama kapalıyken, Android'de APK dosyasını mevcut uygulamanın üzerine kurun. Ayarlar, kitaplık, indirme kayıtları ve Trakt girişi korunur.
+
+Listedeki diğer dosyalar (`SHA256SUMS.txt`, imza, rapor, lisans) doğrulama içindir; indirmeniz gerekmez.
