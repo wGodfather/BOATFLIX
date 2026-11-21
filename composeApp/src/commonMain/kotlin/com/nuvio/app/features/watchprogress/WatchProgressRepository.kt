@@ -20,6 +20,7 @@ import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tracking.WatchProgressSource
 import com.nuvio.app.features.tracking.effectiveWatchProgressSource
 import com.nuvio.app.features.tracking.providerId
+import com.nuvio.app.features.trakt.TraktProgressRepository
 import com.nuvio.app.features.watching.application.WatchingActions
 import com.nuvio.app.features.watching.sync.ProgressDeltaEvent
 import com.nuvio.app.features.watching.sync.ProgressSyncRecord
@@ -1195,12 +1196,23 @@ object WatchProgressRepository {
         episodeNumber: Int? = null,
     ): WatchProgressEntry? {
         ensureLoaded()
-        return currentEntries().resolveProgressForVideo(
+        val entries = currentEntries()
+        entries.resolveProgressForVideo(
             videoId = videoId,
             parentMetaId = parentMetaId,
             seasonNumber = seasonNumber,
             episodeNumber = episodeNumber,
-        )
+        )?.let { return it }
+        if (activeSource.providerId == null) return null
+        // The local row may be listed under the provider's id for the same title (imdb instead of
+        // tmdb:...); it keeps its stored progress key, and is absent when a newer provider row won.
+        val localKey = localEntriesSnapshot().resolveProgressForVideo(
+            videoId = videoId,
+            parentMetaId = parentMetaId,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber,
+        )?.resolvedProgressKey() ?: return null
+        return entries.firstOrNull { entry -> entry.progressKey == localKey }
     }
 
     fun resumeEntryForSeries(metaId: String): WatchProgressEntry? {
@@ -1537,7 +1549,8 @@ object WatchProgressRepository {
         }
 
     private fun currentEntries(): List<WatchProgressEntry> {
-        val providerEntries = activeProgressProvider()
+        val provider = activeProgressProvider()
+        val providerEntries = provider
             ?.snapshot()
             ?.entries
             .orEmpty()
@@ -1545,12 +1558,23 @@ object WatchProgressRepository {
             source = activeSource,
             nuvioEntries = localEntriesSnapshot(),
             providerEntries = providerEntries,
+            contentIdAliases = providerContentIdAliases(provider),
         )
         return if (activeSource.providerId == null) {
             projectedEntries
         } else {
             providerMetadataOverlay.project(source = activeSource, entries = projectedEntries)
         }
+    }
+
+    /** Ids the provider knows for a title, so a local tmdb:... row and a provider imdb row are one title. */
+    private fun providerContentIdAliases(
+        provider: TrackingProgressProvider?,
+    ): (String, Boolean) -> Set<String> {
+        if (provider == null) return { _, _ -> emptySet() }
+        if (provider.providerId == TrackingProviderId.TRAKT) return TraktProgressRepository::contentIdAliases
+        val showSiblings by lazy { provider.showIdSiblings() }
+        return { contentId, isSeries -> if (isSeries) showSiblings[contentId].orEmpty() else emptySet() }
     }
 
     private fun localEntriesSnapshot(): List<WatchProgressEntry> =

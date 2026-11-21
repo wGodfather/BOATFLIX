@@ -13,6 +13,8 @@ import com.nuvio.app.features.watchprogress.WatchProgressSourceTraktPlayback
 import com.nuvio.app.features.watchprogress.WatchProgressSourceTraktShowProgress
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import com.nuvio.app.features.watchprogress.shouldReplaceProgressSnapshotEntry
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -107,6 +109,39 @@ object TraktProgressRepository {
     private var showIdSiblingsMap: Map<String, Set<String>> = emptyMap()
 
     fun getShowIdSiblings(): Map<String, Set<String>> = showIdSiblingsMap
+
+    // All ids (imdb, tmdb:, trakt:) Trakt reported for the titles of its progress rows, keyed by each
+    // id. Movies and shows are kept apart because TMDB ids repeat across the two.
+    private val contentIdAliasLock = SynchronizedObject()
+    private val movieIdAliases = HashMap<String, Set<String>>()
+    private val seriesIdAliases = HashMap<String, Set<String>>()
+
+    internal fun contentIdAliases(contentId: String, isSeries: Boolean): Set<String> =
+        synchronized(contentIdAliasLock) {
+            (if (isSeries) seriesIdAliases else movieIdAliases)[contentId].orEmpty()
+        }
+
+    private fun progressContentId(ids: TraktExternalIds?, fallback: String?, isSeries: Boolean): String {
+        val aliases = buildSet {
+            ids?.imdb?.takeIf(String::isNotBlank)?.let { add(it) }
+            ids?.tmdb?.let { add("tmdb:$it") }
+            ids?.trakt?.let { add("trakt:$it") }
+        }
+        if (aliases.size > 1) {
+            synchronized(contentIdAliasLock) {
+                val target = if (isSeries) seriesIdAliases else movieIdAliases
+                aliases.forEach { alias -> target[alias] = aliases }
+            }
+        }
+        return normalizeTraktContentId(ids, fallback = fallback)
+    }
+
+    private fun clearContentIdAliases() {
+        synchronized(contentIdAliasLock) {
+            movieIdAliases.clear()
+            seriesIdAliases.clear()
+        }
+    }
 
     init {
         scope.launch {
@@ -318,6 +353,7 @@ object TraktProgressRepository {
     }
 
     private fun resetShowProgressCaches() {
+        clearContentIdAliases()
         watchedShowEpisodesById = emptyMap()
         showIdToTraktPathId = emptyMap()
         showIdSiblingsMap = emptyMap()
@@ -1299,7 +1335,7 @@ object TraktProgressRepository {
 
     private fun mapPlaybackMovie(item: TraktPlaybackItem, fallbackIndex: Int): WatchProgressEntry? {
         val movie = item.movie ?: return null
-        val parentMetaId = normalizeTraktContentId(movie.ids, fallback = movie.title)
+        val parentMetaId = progressContentId(movie.ids, fallback = movie.title, isSeries = false)
         if (parentMetaId.isBlank()) return null
 
         val progressPercent = normalizeTraktProgressPercent(item.progress) ?: return null
@@ -1326,7 +1362,7 @@ object TraktProgressRepository {
         val season = episode.season ?: return null
         val number = episode.number ?: return null
 
-        val parentMetaId = normalizeTraktContentId(show.ids, fallback = show.title)
+        val parentMetaId = progressContentId(show.ids, fallback = show.title, isSeries = true)
         if (parentMetaId.isBlank()) return null
 
         val progressPercent = normalizeTraktProgressPercent(item.progress) ?: return null
@@ -1361,7 +1397,7 @@ object TraktProgressRepository {
         val season = episode.season ?: return null
         val number = episode.number ?: return null
 
-        val parentMetaId = normalizeTraktContentId(show.ids, fallback = show.title)
+        val parentMetaId = progressContentId(show.ids, fallback = show.title, isSeries = true)
         if (parentMetaId.isBlank()) return null
 
         return WatchProgressEntry(
@@ -1389,7 +1425,7 @@ object TraktProgressRepository {
 
     private fun mapHistoryMovie(item: TraktHistoryMovieItem, fallbackIndex: Int): WatchProgressEntry? {
         val movie = item.movie ?: return null
-        val parentMetaId = normalizeTraktContentId(movie.ids, fallback = movie.title)
+        val parentMetaId = progressContentId(movie.ids, fallback = movie.title, isSeries = false)
         if (parentMetaId.isBlank()) return null
 
         return WatchProgressEntry(
@@ -1412,7 +1448,7 @@ object TraktProgressRepository {
         useFurthestEpisode: Boolean,
     ): WatchProgressEntry? {
         val show = item.show ?: return null
-        val parentMetaId = normalizeTraktContentId(show.ids?.toExternalIds(), fallback = show.title)
+        val parentMetaId = progressContentId(show.ids?.toExternalIds(), fallback = show.title, isSeries = true)
         if (parentMetaId.isBlank()) return null
 
         val completedEpisode = item.seasons.orEmpty()
