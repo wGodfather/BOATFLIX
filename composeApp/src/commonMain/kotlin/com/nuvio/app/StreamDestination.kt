@@ -34,6 +34,8 @@ import com.nuvio.app.features.player.sanitizePlaybackResponseHeaders
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamLaunchStore
+import com.nuvio.app.features.streams.StreamResumeState
+import com.nuvio.app.features.streams.resolveLaunchResumeState
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.streams.StreamsRepository
 import com.nuvio.app.features.streams.StreamsScreen
@@ -147,6 +149,17 @@ internal fun StreamDestination(
             country = meta?.country,
         )
     }
+
+    // Same start as the stream picker (StreamsScreen), for the paths that skip it.
+    fun launchResumeState(): StreamResumeState = resolveLaunchResumeState(
+        videoId = effectiveVideoId,
+        parentMetaId = launch.parentMetaId ?: effectiveVideoId,
+        seasonNumber = launch.seasonNumber,
+        episodeNumber = launch.episodeNumber,
+        requestedPositionMs = launch.resumePositionMs,
+        requestedProgressFraction = launch.resumeProgressFraction,
+        startFromBeginning = launch.startFromBeginning,
+    )
 
     fun openP2pStream(
         stream: StreamItem,
@@ -277,6 +290,7 @@ internal fun StreamDestination(
         val maxAgeMs = playerSettings.streamReuseLastLinkCacheHours * 60L * 60L * 1000L
         val cached = StreamLinkCacheRepository.getValid(cacheKey, maxAgeMs)
         if (cached != null) {
+            val resume = launchResumeState()
             if (cached.url.isBlank() && !cached.infoHash.isNullOrBlank()) {
                 val cachedStream = StreamItem(
                     name = cached.streamName,
@@ -294,8 +308,8 @@ internal fun StreamDestination(
                 )
                 requestOrOpenP2pStream(
                     stream = cachedStream,
-                    resolvedResumePositionMs = launch.resumePositionMs,
-                    resolvedResumeProgressFraction = launch.resumeProgressFraction,
+                    resolvedResumePositionMs = resume.positionMs,
+                    resolvedResumeProgressFraction = resume.progressFraction,
                     forceExternal = false,
                     forceInternal = true,
                     isAutoPlay = true,
@@ -328,8 +342,8 @@ internal fun StreamDestination(
                 videoId = effectiveVideoId,
                 parentMetaId = launch.parentMetaId ?: effectiveVideoId,
                 parentMetaType = launch.parentMetaType ?: launch.type,
-                initialPositionMs = launch.resumePositionMs ?: 0L,
-                initialProgressFraction = launch.resumeProgressFraction,
+                initialPositionMs = resume.positionMs ?: 0L,
+                initialProgressFraction = resume.progressFraction,
                 contentLanguage = resolveLaunchContentLanguage(cached.contentLanguage),
             )
             if (externalPlayerSupported && playerSettings.externalPlayerEnabled) {
@@ -413,12 +427,13 @@ internal fun StreamDestination(
             selectedStream
         }
         val sourceUrl = stream.playableDirectUrl
+        val resume = launchResumeState()
         if (sourceUrl == null && stream.needsLocalDebridResolve && stream.p2pInfoHash != null) {
             autoPlayHandled = true
             requestOrOpenP2pStream(
                 stream = stream,
-                resolvedResumePositionMs = launch.resumePositionMs,
-                resolvedResumeProgressFraction = launch.resumeProgressFraction,
+                resolvedResumePositionMs = resume.positionMs,
+                resolvedResumeProgressFraction = resume.progressFraction,
                 forceExternal = false,
                 forceInternal = true,
                 isAutoPlay = true,
@@ -479,8 +494,8 @@ internal fun StreamDestination(
             videoId = effectiveVideoId,
             parentMetaId = launch.parentMetaId ?: effectiveVideoId,
             parentMetaType = launch.parentMetaType ?: launch.type,
-            initialPositionMs = launch.resumePositionMs ?: 0L,
-            initialProgressFraction = launch.resumeProgressFraction,
+            initialPositionMs = resume.positionMs ?: 0L,
+            initialProgressFraction = resume.progressFraction,
             contentLanguage = resolveLaunchContentLanguage(),
         )
         if (externalPlayerSupported && playerSettings.externalPlayerEnabled) {

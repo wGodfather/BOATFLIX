@@ -154,6 +154,7 @@ import com.nuvio.app.features.streams.PlaybackAvailability
 import com.nuvio.app.features.streams.rememberPlaybackAvailability
 import com.nuvio.app.features.streams.StreamLaunchStore
 import com.nuvio.app.features.streams.StreamsRepository
+import com.nuvio.app.features.streams.resolveLaunchResumeState
 import com.nuvio.app.features.tracking.TrackingLibraryTab
 import com.nuvio.app.features.tracking.TrackingMembershipApplyResult
 import com.nuvio.app.features.tracking.TrackingProviderId
@@ -804,10 +805,16 @@ internal fun MainAppContent(
 
         fun openDownloadedItem(item: DownloadItem) {
             val sourceUrl = DownloadsRepository.playableLocalFileUri(item) ?: return
-            val resumeEntry = item.videoId
-                .takeIf { it.isNotBlank() }
-                ?.let(WatchProgressRepository::progressForVideo)
-                ?.takeIf { it.isResumable }
+            // Looked up by video id only, as before (the stored parent id can differ from the download's).
+            val resume = resolveLaunchResumeState(
+                videoId = item.videoId,
+                parentMetaId = null,
+                seasonNumber = null,
+                episodeNumber = null,
+                requestedPositionMs = null,
+                requestedProgressFraction = null,
+                startFromBeginning = false,
+            )
 
             val playerLaunch = PlayerLaunch(
                 profileId = activePlaybackProfileId,
@@ -832,8 +839,8 @@ internal fun MainAppContent(
                 videoId = item.videoId,
                 parentMetaId = item.parentMetaId,
                 parentMetaType = item.parentMetaType,
-                initialPositionMs = resumeEntry?.lastPositionMs?.takeIf { it > 0L } ?: 0L,
-                initialProgressFraction = resumeEntry?.progressFraction?.takeIf { it > 0f },
+                initialPositionMs = resume.positionMs ?: 0L,
+                initialProgressFraction = resume.progressFraction,
             )
             if (playerSettingsUiState.externalPlayerEnabled) {
                 coroutineScope.launch { openExternalPlayback(playerLaunch) }
@@ -919,7 +926,6 @@ internal fun MainAppContent(
             manualSelection: Boolean,
             startFromBeginning: Boolean,
         ) {
-            val targetResumePositionMs = if (startFromBeginning) 0L else (resumePositionMs ?: 0L)
             val targetResumeProgressFraction = if (startFromBeginning) null else resumeProgressFraction
 
             if (!manualSelection && AppFeaturePolicy.downloadsEnabled) {
@@ -931,6 +937,15 @@ internal fun MainAppContent(
                 )
                 val localSourceUrl = downloadedItem?.let(DownloadsRepository::playableLocalFileUri)
                 if (!localSourceUrl.isNullOrBlank()) {
+                    val resume = resolveLaunchResumeState(
+                        videoId = videoId,
+                        parentMetaId = parentMetaId,
+                        seasonNumber = seasonNumber,
+                        episodeNumber = episodeNumber,
+                        requestedPositionMs = resumePositionMs,
+                        requestedProgressFraction = resumeProgressFraction,
+                        startFromBeginning = startFromBeginning,
+                    )
                     val playerLaunch = PlayerLaunch(
                         profileId = activePlaybackProfileId,
                         title = title,
@@ -954,8 +969,8 @@ internal fun MainAppContent(
                         videoId = videoId,
                         parentMetaId = parentMetaId,
                         parentMetaType = parentMetaType,
-                        initialPositionMs = targetResumePositionMs,
-                        initialProgressFraction = targetResumeProgressFraction,
+                        initialPositionMs = resume.positionMs ?: 0L,
+                        initialProgressFraction = resume.progressFraction,
                     )
                     if (externalPlayerSupported && playerSettingsUiState.externalPlayerEnabled) {
                         coroutineScope.launch { openExternalPlayback(playerLaunch) }

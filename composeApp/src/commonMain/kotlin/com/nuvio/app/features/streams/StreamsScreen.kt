@@ -608,6 +608,28 @@ internal fun resolveStreamResumeState(
     return StreamResumeState(positionMs = position, progressFraction = fraction)
 }
 
+/**
+ * Start for launches that skip the stream picker (stream autoplay, a reused link, a downloaded file):
+ * the picker's rule applied to the saved progress of the item, so a row with only a percent (progress
+ * made on another device via Trakt) is not dropped and a start-over request is still honoured.
+ */
+internal fun resolveLaunchResumeState(
+    videoId: String,
+    parentMetaId: String?,
+    seasonNumber: Int?,
+    episodeNumber: Int?,
+    requestedPositionMs: Long?,
+    requestedProgressFraction: Float?,
+    startFromBeginning: Boolean,
+    savedProgress: (videoId: String, parentMetaId: String?, seasonNumber: Int?, episodeNumber: Int?) -> WatchProgressEntry? =
+        WatchProgressRepository::progressForVideo,
+): StreamResumeState = resolveStreamResumeState(
+    progress = if (startFromBeginning) null else savedProgress(videoId, parentMetaId, seasonNumber, episodeNumber),
+    initialPositionMs = requestedPositionMs,
+    initialProgressFraction = requestedProgressFraction,
+    startFromBeginning = startFromBeginning,
+)
+
 @Composable
 internal fun ResumeBanner(
     positionMs: Long?,

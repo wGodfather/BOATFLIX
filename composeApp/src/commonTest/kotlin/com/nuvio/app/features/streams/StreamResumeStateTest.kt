@@ -56,6 +56,87 @@ class StreamResumeStateTest {
             resolve(progress(0L).copy(durationMs = 0L, progressPercent = 20f), initialPosition = 60_000L))
     }
 
+    @Test
+    fun launchWithoutThePickerUsesTheSavedPercentWhenOnlyAPositionOfZeroWasPassed() {
+        // Details passes savedProgress.lastPositionMs, which is 0 for a Trakt row that only has a
+        // percent; the downloaded-file shortcut and stream autoplay used that and started at 0.
+        val traktRow = progress(0L).copy(durationMs = 0L, progressPercent = 40f)
+        assertEquals(
+            StreamResumeState(progressFraction = 0.4f),
+            launch(saved = traktRow, requestedPosition = 0L, requestedFraction = null),
+        )
+    }
+
+    @Test
+    fun launchWithoutThePickerLooksUpTheSavedProgressOfThatItem() {
+        var lookedUp: List<Any?>? = null
+        resolveLaunchResumeState(
+            videoId = "tt1:2:3",
+            parentMetaId = "tt1",
+            seasonNumber = 2,
+            episodeNumber = 3,
+            requestedPositionMs = null,
+            requestedProgressFraction = null,
+            startFromBeginning = false,
+            savedProgress = { videoId, parentMetaId, season, episode ->
+                lookedUp = listOf(videoId, parentMetaId, season, episode)
+                null
+            },
+        )
+        assertEquals(listOf<Any?>("tt1:2:3", "tt1", 2, 3), lookedUp)
+    }
+
+    @Test
+    fun launchWithoutThePickerUsesTheSavedPosition() {
+        assertEquals(
+            StreamResumeState(positionMs = 120_000L),
+            launch(saved = progress(120_000L), requestedPosition = 60_000L, requestedFraction = null),
+        )
+    }
+
+    @Test
+    fun launchWithoutThePickerKeepsTheRequestedStartWhenNothingIsSaved() {
+        assertEquals(
+            StreamResumeState(progressFraction = 0.3f),
+            launch(saved = null, requestedPosition = 0L, requestedFraction = 0.3f),
+        )
+    }
+
+    @Test
+    fun launchWithoutThePickerHonoursStartFromBeginning() {
+        var consulted = false
+        val state = resolveLaunchResumeState(
+            videoId = "test-series:1:1",
+            parentMetaId = "test-series",
+            seasonNumber = 1,
+            episodeNumber = 1,
+            requestedPositionMs = 0L,
+            requestedProgressFraction = null,
+            startFromBeginning = true,
+            savedProgress = { _, _, _, _ ->
+                consulted = true
+                progress(120_000L)
+            },
+        )
+        assertEquals(StreamResumeState(), state)
+        assertEquals(false, consulted)
+    }
+
+    private fun launch(
+        saved: WatchProgressEntry?,
+        requestedPosition: Long?,
+        requestedFraction: Float?,
+    ) = resolveLaunchResumeState(
+        videoId = "test-series:1:1",
+        parentMetaId = "test-series",
+        seasonNumber = 1,
+        episodeNumber = 1,
+        requestedPositionMs = requestedPosition,
+        requestedProgressFraction = requestedFraction,
+        startFromBeginning = false,
+        savedProgress = { _, _, _, _ -> saved },
+    )
+
     private fun resolve(
         progress: WatchProgressEntry?,
         initialPosition: Long? = null,
