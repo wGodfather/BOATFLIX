@@ -1849,17 +1849,23 @@ JNIEXPORT jfloat JNICALL NP(speed)(JNIEnv *, jobject, jlong handle) {
 JNIEXPORT void JNICALL NP(setResizeMode)(JNIEnv *, jobject, jlong handle, jint mode) {
     Player *p = asPlayer(handle);
     if (!p) return;
-    // 0 fit, 1 fill, 2 zoom, 3 stretch
+    // 0 fit, 1 fill (crop), 2 zoom (fit x 4/3, video-zoom = log2(4/3)), 3 stretch
     switch (mode) {
         case 3: mpv_set_property_string(p->mpv, "keepaspect", "no");
                 mpv_set_property_string(p->mpv, "panscan", "0.0");
+                mpv_set_property_string(p->mpv, "video-zoom", "0");
                 mpv_set_property_string(p->mpv, "video-unscaled", "no"); break;
-        case 1:
-        case 2: mpv_set_property_string(p->mpv, "keepaspect", "yes");
+        case 1: mpv_set_property_string(p->mpv, "keepaspect", "yes");
                 mpv_set_property_string(p->mpv, "panscan", "1.0");
+                mpv_set_property_string(p->mpv, "video-zoom", "0");
+                mpv_set_property_string(p->mpv, "video-unscaled", "no"); break;
+        case 2: mpv_set_property_string(p->mpv, "keepaspect", "yes");
+                mpv_set_property_string(p->mpv, "panscan", "0.0");
+                mpv_set_property_string(p->mpv, "video-zoom", "0.415037");
                 mpv_set_property_string(p->mpv, "video-unscaled", "no"); break;
         default: mpv_set_property_string(p->mpv, "keepaspect", "yes");
                  mpv_set_property_string(p->mpv, "panscan", "0.0");
+                 mpv_set_property_string(p->mpv, "video-zoom", "0");
                  mpv_set_property_string(p->mpv, "video-unscaled", "no"); break;
     }
 }

@@ -13,7 +13,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nuvio.app.isDesktop
 import com.nuvio.app.isIos
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_resize_fill
@@ -136,20 +135,21 @@ internal fun playerTimelineBottomInsets(metrics: PlayerLayoutMetrics): WindowIns
     return if (isIos) safeInsets.union(contentInsets) else safeInsets.add(contentInsets)
 }
 
-internal fun PlayerResizeMode.next(): PlayerResizeMode =
-    when (supportedOnCurrentPlatform()) {
-        PlayerResizeMode.Fit -> if (isDesktop) PlayerResizeMode.Zoom else PlayerResizeMode.Fill
+internal fun PlayerResizeMode.next(): PlayerResizeMode = nextResizeMode(this, isIos)
+
+internal fun PlayerResizeMode.supportedOnCurrentPlatform(): PlayerResizeMode = supportedResizeMode(this, isIos)
+
+// Desktop and Android: Fit -> Fill -> Zoom -> Stretch. iOS has no Stretch: Fit -> Fill -> Zoom.
+internal fun nextResizeMode(mode: PlayerResizeMode, ios: Boolean): PlayerResizeMode =
+    when (supportedResizeMode(mode, ios)) {
+        PlayerResizeMode.Fit -> PlayerResizeMode.Fill
         PlayerResizeMode.Fill -> PlayerResizeMode.Zoom
-        PlayerResizeMode.Zoom -> if (isDesktop) PlayerResizeMode.Stretch else PlayerResizeMode.Fit
+        PlayerResizeMode.Zoom -> if (ios) PlayerResizeMode.Fit else PlayerResizeMode.Stretch
         PlayerResizeMode.Stretch -> PlayerResizeMode.Fit
     }
 
-internal fun PlayerResizeMode.supportedOnCurrentPlatform(): PlayerResizeMode =
-    when {
-        isDesktop && this == PlayerResizeMode.Fill -> PlayerResizeMode.Zoom
-        !isDesktop && this == PlayerResizeMode.Stretch -> PlayerResizeMode.Fit
-        else -> this
-    }
+internal fun supportedResizeMode(mode: PlayerResizeMode, ios: Boolean): PlayerResizeMode =
+    if (ios && mode == PlayerResizeMode.Stretch) PlayerResizeMode.Fit else mode
 
 internal val PlayerResizeMode.labelRes: StringResource
     get() = when (this) {

@@ -977,7 +977,7 @@ private fun ExoPlayerSurface(
                 layoutParams = android.view.ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                 player = exoPlayer
                 keepScreenOn = exoPlayer.shouldKeepPlayerScreenOn()
-                this.resizeMode = resizeMode.toExoResizeMode()
+                applyExoResizeMode(resizeMode)
                 setShutterBackgroundColor(android.graphics.Color.BLACK)
                 playerViewRef = this
                 sidecarController.bindSubtitleView(this.subtitleView)
@@ -992,7 +992,7 @@ private fun ExoPlayerSurface(
         update = { playerView ->
             playerView.player = exoPlayer
             playerView.useController = useNativeController
-            playerView.resizeMode = resizeMode.toExoResizeMode()
+            playerView.applyExoResizeMode(resizeMode)
             playerViewRef = playerView
             sidecarController.bindSubtitleView(playerView.subtitleView)
             syncPlayerViewKeepScreenOn()
@@ -1467,18 +1467,30 @@ private class NuvioLibmpvView(
 
     fun applyResizeMode(resizeMode: PlayerResizeMode) {
         executeMpv {
+            // Same values as the desktop bridges; Zoom is video-zoom = log2(4/3).
             when (resizeMode) {
-                PlayerResizeMode.Fit,
-                PlayerResizeMode.Stretch -> {
+                PlayerResizeMode.Fit -> {
+                    mpv.setPropertyString("keepaspect", "yes")
                     mpv.setPropertyDouble("panscan", 0.0)
+                    mpv.setPropertyDouble("video-zoom", 0.0)
                     mpv.setPropertyString("video-aspect-override", "no")
                 }
                 PlayerResizeMode.Fill -> {
+                    mpv.setPropertyString("keepaspect", "yes")
                     mpv.setPropertyDouble("panscan", 1.0)
+                    mpv.setPropertyDouble("video-zoom", 0.0)
                     mpv.setPropertyString("video-aspect-override", "no")
                 }
                 PlayerResizeMode.Zoom -> {
-                    mpv.setPropertyDouble("panscan", 0.5)
+                    mpv.setPropertyString("keepaspect", "yes")
+                    mpv.setPropertyDouble("panscan", 0.0)
+                    mpv.setPropertyDouble("video-zoom", 0.415037)
+                    mpv.setPropertyString("video-aspect-override", "no")
+                }
+                PlayerResizeMode.Stretch -> {
+                    mpv.setPropertyString("keepaspect", "no")
+                    mpv.setPropertyDouble("panscan", 0.0)
+                    mpv.setPropertyDouble("video-zoom", 0.0)
                     mpv.setPropertyString("video-aspect-override", "no")
                 }
             }
@@ -1898,13 +1910,30 @@ private fun ExoPlayer.restoreTrackSelection(selection: TrackSelectionSnapshot): 
     return selectTrackByIndex(selection.trackType, selection.index)
 }
 
-private fun PlayerResizeMode.toExoResizeMode(): Int =
+internal fun PlayerResizeMode.toExoResizeMode(): Int =
     when (this) {
         PlayerResizeMode.Fit -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-        PlayerResizeMode.Fill -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-        PlayerResizeMode.Zoom -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-        PlayerResizeMode.Stretch -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        PlayerResizeMode.Fill -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        PlayerResizeMode.Zoom -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        PlayerResizeMode.Stretch -> AspectRatioFrameLayout.RESIZE_MODE_FILL
     }
+
+// Zoom magnifies the fitted picture by 4/3 (same as mpv video-zoom=log2(4/3) on desktop).
+internal fun PlayerResizeMode.exoVideoSurfaceScale(): Float =
+    if (this == PlayerResizeMode.Zoom) 4f / 3f else 1f
+
+// Only the video surface is scaled, so subtitles and controls keep their size. The surface sits inside
+// the content frame; PlayerView stops clipping that frame while zoomed so the picture can spread over the
+// whole view (e.g. a letterboxed 4:3 frame on a 16:9 screen) instead of being cut at the fitted frame.
+private fun PlayerView.applyExoResizeMode(mode: PlayerResizeMode) {
+    resizeMode = mode.toExoResizeMode()
+    val scale = mode.exoVideoSurfaceScale()
+    videoSurfaceView?.let { surface ->
+        surface.scaleX = scale
+        surface.scaleY = scale
+    }
+    clipChildren = scale == 1f
+}
 
 private fun PlayerView.syncLibassOverlay(
     player: ExoPlayer,

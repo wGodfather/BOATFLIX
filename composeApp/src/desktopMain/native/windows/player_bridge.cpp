@@ -1077,21 +1077,30 @@ public:
     }
 
     void setResizeMode(int mode) {
+        // 0 fit, 1 fill (crop), 2 zoom (fit x 4/3, video-zoom = log2(4/3)), 3 stretch
         switch (mode) {
             case 1:
-            case 2:
                 setStringProperty("keepaspect", "yes");
                 setStringProperty("panscan", "1.0");
+                setStringProperty("video-zoom", "0");
+                setStringProperty("video-unscaled", "no");
+                break;
+            case 2:
+                setStringProperty("keepaspect", "yes");
+                setStringProperty("panscan", "0.0");
+                setStringProperty("video-zoom", "0.415037");
                 setStringProperty("video-unscaled", "no");
                 break;
             case 3:
                 setStringProperty("keepaspect", "no");
                 setStringProperty("panscan", "0.0");
+                setStringProperty("video-zoom", "0");
                 setStringProperty("video-unscaled", "no");
                 break;
             default:
                 setStringProperty("keepaspect", "yes");
                 setStringProperty("panscan", "0.0");
+                setStringProperty("video-zoom", "0");
                 setStringProperty("video-unscaled", "no");
                 break;
         }

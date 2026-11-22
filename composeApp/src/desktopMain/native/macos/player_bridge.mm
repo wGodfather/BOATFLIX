@@ -2030,12 +2030,16 @@ static void nuvioMpvWakeup(void *ctx) {
 
 - (void)setResizeMode:(int)mode {
     if (!_mpv) return;
+    // 0 fit, 1 fill (crop), 2 zoom (fit x 4/3, video-zoom = log2(4/3)), 3 stretch
     NSString *panscan = @"0.0";
     NSString *keepAspect = @"yes";
+    NSString *videoZoom = @"0";
     switch (mode) {
         case 1:
-        case 2:
             panscan = @"1.0";
+            break;
+        case 2:
+            videoZoom = @"0.415037";
             break;
         case 3:
             keepAspect = @"no";
@@ -2048,6 +2052,7 @@ static void nuvioMpvWakeup(void *ctx) {
     if (!queue) {
         [self setStringProperty:"keepaspect" value:keepAspect];
         [self setStringProperty:"panscan" value:panscan];
+        [self setStringProperty:"video-zoom" value:videoZoom];
         [self setStringProperty:"video-unscaled" value:@"no"];
         return;
     }
@@ -2059,6 +2064,7 @@ static void nuvioMpvWakeup(void *ctx) {
         }
         mpv_set_property_string(mpv, "keepaspect", keepAspect.UTF8String);
         mpv_set_property_string(mpv, "panscan", panscan.UTF8String);
+        mpv_set_property_string(mpv, "video-zoom", videoZoom.UTF8String);
         mpv_set_property_string(mpv, "video-unscaled", "no");
     });
 }
