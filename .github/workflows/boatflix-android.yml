@@ -90,12 +90,12 @@ jobs:
             sha256sum "$target" > "$target.sha256"
           done
           test "$(find dist -name '*.apk' | wc -l)" = 5
-          mkdir -p build/upgrade-144
-          gh release download 1.44 --repo "$GITHUB_REPOSITORY" --pattern BOATFLIX-Android-universal-1.44.apk --pattern SHA256SUMS.txt --dir build/upgrade-144
+          mkdir -p build/upgrade-145
+          gh release download 1.45 --repo "$GITHUB_REPOSITORY" --pattern BOATFLIX-Android-universal-1.45.apk --pattern SHA256SUMS.txt --dir build/upgrade-145
           python3 - <<'PY'
           from pathlib import Path
           import hashlib
-          p = Path('build/upgrade-144/BOATFLIX-Android-universal-1.44.apk')
+          p = Path('build/upgrade-145/BOATFLIX-Android-universal-1.45.apk')
           sums = dict((name, digest) for digest, name in (line.split(maxsplit=1) for line in (p.parent/'SHA256SUMS.txt').read_text().splitlines()))
           assert hashlib.sha256(p.read_bytes()).hexdigest() == sums[p.name]
           PY

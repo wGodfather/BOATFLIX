@@ -1,30 +1,34 @@
-# BOATFLIX 1.45 — Kaldığınız yerden devam ve torrent oynatmada bellek kullanımı
+# BOATFLIX 1.46 — Görüntü modları: ekranı doldurma
 
-## Kaldığınız yerden devam (tüm platformlar)
-- Oynatma sırasında izlediğiniz yer artık her 10 saniyede bir cihaza kaydedilir. Önceden dakikada bir kaydediliyordu ve ilk dakika hiç kaydedilmiyordu; uygulama çöktüğünde veya zorla kapatıldığında bir dakikaya kadar, bu ilk dakikada olduysa izlediğiniz kısmın tamamı kaybolabiliyordu.
-- Uygulama arka plana geçtiğinde izlediğiniz yer hemen kaydedilir. Önceden ancak uygulama yeniden ekrana geldiğinde kaydediliyordu.
-- İzleme ilerlemesi kaynağı olarak Trakt, Simkl veya MDBList seçiliyken cihazda kayıtlı yer dikkate alınmıyordu: çevrimdışı izledikten sonra, bir çökmeden sonra ya da servise ulaşılamadığında yapım kaldığı yerden devam etmiyor ve "İzlemeye Devam Et" listesinde görünmüyordu. Artık cihazdaki kayıt servisin listesiyle birlikte kullanılır; hangisi daha yeniyse o geçerli olur.
-- Servisin farklı bir kimlikle listelediği bir yapım artık iki kez değil, bir kez gösterilir.
-- Başka bir cihazda izlemeye başladığınız bir yapım artık ayrıntılar ekranından, indirilmiş bir dosyadan veya otomatik kaynak seçimiyle açıldığında da kaldığı yerden devam eder. Önceden yalnızca kaynak listesinden elle seçim yapıldığında devam ediyor, diğer yollarda baştan başlıyordu.
+## Oynatıcı (Windows, Android, Android TV)
+- Oynatıcıdaki görüntü boyutu düğmesinin (hız düğmesinin yanında, üzerinde geçerli modun adı yazan düğme) artık dört modu var ve bu modlar her cihazda aynı anlama geliyor:
 
-## Oynatma (Android / Android TV)
-- Torrent motorunun bellekte tuttuğu ara bellek artık cihazın RAM miktarına göre ayarlanır: RAM'in yaklaşık 1/32'si, en az 64 MB, en fazla 256 MB. Önceden Android Go cihazlar dışında her cihaza, RAM'i ne olursa olsun 256 MB ayrılıyordu. Bu, RAM'i az olan tablet ve TV kutularında torrent kaynağı oynarken belleğin zorlanmasını azaltır.
+| Mod | Ne yapar |
+|---|---|
+| Sığdır | Görüntünün tamamı görünür. Videonun ve ekranın biçimi farklıysa kenarlarda siyah şeritler kalır. |
+| Doldur | Görüntüyü bozmadan ekranı doldurur; ekrana sığmayan kısım kırpılır. Şeritsiz izlemek için seçilecek mod budur. |
+| Yakınlaştır | Görüntüyü üçte bir oranında büyütür. Siyah şeritleri video dosyasının kendisinde bulunan, Doldur'un hiçbir şey değiştirmediği videolar içindir. |
+| Uzat | Görüntüyü gererek ekranı doldurur. Hiçbir kısım kırpılmaz, ancak oranlar bozulur. |
+
+- Düğmeye her bastığınızda bir sonraki moda geçilir. Seçiminiz sonraki videolar için hatırlanır.
+- Önceden Android'de "Doldur" görüntüyü kırpmak yerine geriyordu ve "Uzat" hiçbir şey yapmıyordu. Windows'ta "Doldur" modu hiç yoktu; görüntüyü bozmadan dolduran mod "Yakınlaştır" adını taşıyordu.
 
 ## Bilinmesi gerekenler
-- Not: Bir tablette bildirilen, oynatma sırasında takılma, donma ve uygulamanın kapanması sorununun nedeni cihazın kayıtları olmadan kesinleştirilemedi. Bu sürüm olası nedenlerden birini (bellek) azaltır ve sorun yeniden yaşanırsa izlediğiniz yerin korunmasını sağlar. Sorun sürerse nedenini bulmak için cihazın uygulama kapanış kaydı gerekir.
-- Not: İzleme ilerlemesi kaynağı Trakt (veya Simkl/MDBList) iken çevrimdışı sonuna kadar izlediğiniz bir bölümden sonra "sonraki bölüm", ancak servis bu bilgiyi aldıktan sonra ilerler.
-- Not: Bu sürümdeki değişiklikler otomatik testlerle doğrulandı; gerçek bir Android cihazda denenmedi.
+- Not: Daha önce "Doldur" veya "Yakınlaştır" modunu seçtiyseniz, bu mod artık yeni anlamıyla çalışır. İstediğiniz modu yeniden seçmek için düğmeye bir kez basın.
+- Not: Android'de "Yakınlaştır" yalnızca otomatik testlerle doğrulandı; gerçek bir cihazda denenmedi. Cihazınızda büyütülen görüntü ekrana yayılmak yerine bir çerçevenin içinde kesilmiş görünüyorsa "Doldur" modunu kullanın.
+- Not: Görüntünün içine çizilen görsel efektli altyazılar (bazı anime altyazıları) "Yakınlaştır" modunda görüntüyle birlikte büyür ve kenarlarda kesilebilir. Normal altyazılar bundan etkilenmez.
+- Not: Bu sürüm 1.45'teki tüm değişiklikleri de içerir (kaldığınız yerden devam, Android'de torrent oynatmada bellek kullanımı).
 - Not: Uygulama içindeki güncelleme denetimi hâlâ yeni sürümleri bulamıyor; yeni paketleri sürüm sayfasından indirip kurun.
 
 ## Kurulum — hangi dosyayı indirmeliyim?
 
 | Cihazınız | İndireceğiniz dosya |
 |---|---|
-| Windows 10/11 bilgisayar | `BOATFLIX-Windows-x64-1.45.msi` |
-| Güncel Android telefon ve tablet | `BOATFLIX-Android-arm64-v8a-1.45.apk` |
-| Android TV / Google TV, ya da hangisini seçeceğinizden emin değilseniz | `BOATFLIX-Android-universal-1.45.apk` (her Android cihazda çalışır, dosyası daha büyüktür) |
-| Eski 32 bit telefon ve tabletler, çoğu TV kutusu | `BOATFLIX-Android-armeabi-v7a-1.45.apk` |
-| Intel/AMD işlemcili Android cihazlar ve emülatörler | `BOATFLIX-Android-x86_64-1.45.apk` (32 bit olanlar için `x86`) |
+| Windows 10/11 bilgisayar | `BOATFLIX-Windows-x64-1.46.msi` |
+| Güncel Android telefon ve tablet | `BOATFLIX-Android-arm64-v8a-1.46.apk` |
+| Android TV / Google TV, ya da hangisini seçeceğinizden emin değilseniz | `BOATFLIX-Android-universal-1.46.apk` (her Android cihazda çalışır, dosyası daha büyüktür) |
+| Eski 32 bit telefon ve tabletler, çoğu TV kutusu | `BOATFLIX-Android-armeabi-v7a-1.46.apk` |
+| Intel/AMD işlemcili Android cihazlar ve emülatörler | `BOATFLIX-Android-x86_64-1.46.apk` (32 bit olanlar için `x86`) |
 
 `x86` ve `x86_64` dosyaları universal değildir; normal telefon ve tabletlere kurulmaz. Seçtiğiniz dosya kurulmazsa `universal` olanı deneyin.
 
