@@ -34,6 +34,10 @@ import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.util.concurrent.CountDownLatch
 import javax.swing.SwingUtilities
+import kotlinx.coroutines.runBlocking
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.player_error_unable_to_play_stream
+import org.jetbrains.compose.resources.getString
 import kotlin.concurrent.Volatile
 
 internal typealias NativePlayerCreate = (
@@ -118,8 +122,15 @@ internal class NativePlayerController(
     @Volatile
     private var bufferingHoldVisible: Boolean = false
     private val eventSink = NativePlayerEventSink { type, value ->
+        // Read on the native thread, before the hop to the EDT: an error from a player that is
+        // being replaced must not be reported against the source that replaces it.
+        val source = pendingSource
         SwingUtilities.invokeLater {
-            handlePlayerEvent(type, value)
+            if (type == NATIVE_PLAYBACK_ERROR_EVENT) {
+                handleNativePlaybackError(source, value.toInt())
+            } else {
+                handlePlayerEvent(type, value)
+            }
         }
     }
 
@@ -492,6 +503,16 @@ internal class NativePlayerController(
                 },
             )
         }
+    }
+
+    /** mpv gave up on the file (it could not be opened or decoded); without this the player looks like it loads forever. */
+    private fun handleNativePlaybackError(source: PendingSource?, mpvErrorCode: Int) {
+        val isCurrent = source != null && !releaseRequested && pendingSource === source
+        log.w { "native playback error mpvError=$mpvErrorCode current=$isCurrent handle=$handle" }
+        DesktopDiagnosticsLog.append("playback.log", "error mpv=$mpvErrorCode current=$isCurrent")
+        if (!isCurrent) return
+        val message = runBlocking { getString(Res.string.player_error_unable_to_play_stream) }
+        source?.onError("$message (mpv $mpvErrorCode)")
     }
 
     private fun handlePlayerEvent(type: String, value: Double) {
@@ -1259,6 +1280,9 @@ private fun Int.toHexByte(): String {
         append(digits[value % 16])
     }
 }
+
+/** Event type the Windows bridge sends when mpv ends a file with an error; the value is the MPV_ERROR_* code. */
+private const val NATIVE_PLAYBACK_ERROR_EVENT = "playbackError"
 
 private data class PendingSource(
     val sourceUrl: String,

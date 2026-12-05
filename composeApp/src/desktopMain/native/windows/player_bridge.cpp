@@ -46,6 +46,7 @@ typedef enum mpv_format {
 typedef enum mpv_event_id {
     MPV_EVENT_NONE = 0,
     MPV_EVENT_SHUTDOWN = 1,
+    MPV_EVENT_END_FILE = 7,
 } mpv_event_id;
 
 typedef struct mpv_event {
@@ -54,6 +55,23 @@ typedef struct mpv_event {
     uint64_t reply_userdata;
     void *data;
 } mpv_event;
+
+typedef enum mpv_end_file_reason {
+    MPV_END_FILE_REASON_EOF = 0,
+    MPV_END_FILE_REASON_STOP = 2,
+    MPV_END_FILE_REASON_QUIT = 3,
+    MPV_END_FILE_REASON_ERROR = 4,
+    MPV_END_FILE_REASON_REDIRECT = 5,
+} mpv_end_file_reason;
+
+// mpv_event.data of MPV_EVENT_END_FILE (libmpv client API 2.x layout).
+typedef struct mpv_event_end_file {
+    mpv_end_file_reason reason;
+    int error;
+    int64_t playlist_entry_id;
+    int64_t playlist_insert_id;
+    int playlist_insert_num_entries;
+} mpv_event_end_file;
 }
 
 namespace {
@@ -1908,6 +1926,15 @@ private:
             if (!event) continue;
             if (event->event_id == MPV_EVENT_SHUTDOWN) {
                 return;
+            }
+            if (event->event_id == MPV_EVENT_END_FILE) {
+                // A file that cannot be opened ends with reason ERROR and leaves mpv idle with
+                // nothing loaded, which otherwise looks like loading forever. EOF, stop, quit and
+                // redirect are not failures and stay silent.
+                auto *endFile = static_cast<mpv_event_end_file *>(event->data);
+                if (endFile && endFile->reason == MPV_END_FILE_REASON_ERROR && !shuttingDown.load()) {
+                    sendPlayerEvent("playbackError", (double)endFile->error);
+                }
             }
         }
     }
