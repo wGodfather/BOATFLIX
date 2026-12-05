@@ -20,17 +20,24 @@ import com.nuvio.app.features.collection.findCollectionCatalog
 import com.nuvio.app.features.trakt.TraktPublicListSourceResolver
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.isDesktop
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlin.math.absoluteValue
 import kotlin.random.Random
 
@@ -92,39 +99,61 @@ object HomeRepository {
                 putAll(cachedSections)
             }
             var firstErrorMessage: String? = null
-            var batchIndex = 0
 
-            prioritizedRequests.chunked(HOME_CATALOG_FETCH_BATCH_SIZE).forEach { batch ->
-                if (activeRequestKey != requestKey) return@launch
-                val results = batch.map { request ->
-                    async {
-                        request to runCatching {
-                            request.toSection(forceRefresh = force)
+            // Every catalog is shown as soon as it arrives, so one slow addon no longer holds back the
+            // rows that are already loaded. The limit on simultaneous requests is unchanged.
+            val fetchPermits = Semaphore(HOME_CATALOG_FETCH_CONCURRENCY)
+            val results = Channel<Pair<HomeCatalogDefinition, Result<HomeCatalogSection>>>(Channel.UNLIMITED)
+            val fetchJobs = prioritizedRequests.map { request ->
+                launch {
+                    val result = fetchPermits.withPermit {
+                        try {
+                            Result.success(request.toSection(forceRefresh = force))
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Throwable) {
+                            Result.failure(error)
                         }
                     }
-                }.awaitAll()
-
-                if (activeRequestKey != requestKey) return@launch
-
-                results.mapNotNull { (request, result) ->
-                    result.getOrNull()?.let { section -> request.cacheKey to section }
-                }.forEach { (cacheKey, section) ->
-                    loadedSections[cacheKey] = section
+                    results.trySend(request to result)
                 }
-                if (firstErrorMessage == null) {
-                    firstErrorMessage = results.firstNotNullOfOrNull { (_, result) ->
-                        result.exceptionOrNull()?.toUserMessage()
+            }
+            launch {
+                fetchJobs.joinAll()
+                results.close()
+            }
+
+            var publishedRows = false
+            for (first in results) {
+                if (activeRequestKey != requestKey) {
+                    coroutineContext.cancelChildren()
+                    return@launch
+                }
+                // Once the first rows are on screen, catalogs that finish close together are published in one go.
+                if (publishedRows) delay(HOME_CATALOG_PUBLISH_COALESCE_MS)
+                val arrived = buildList {
+                    add(first)
+                    while (true) add(results.tryReceive().getOrNull() ?: break)
+                }
+                var loadedAny = false
+                arrived.forEach { (request, result) ->
+                    result.getOrNull()?.let { section ->
+                        loadedSections[request.cacheKey] = section
+                        loadedAny = true
+                    }
+                    if (firstErrorMessage == null) {
+                        firstErrorMessage = result.exceptionOrNull()?.toUserMessage()
                     }
                 }
                 cachedSections = loadedSections.toMap()
                 lastErrorMessage = firstErrorMessage
-                if (batchIndex == 0 || (batchIndex + 1) % HOME_CATALOG_PUBLISH_INTERVAL == 0) {
+                if (loadedAny) {
                     publishCurrentState(
                         isLoading = true,
                         requestKey = requestKey,
                     )
+                    publishedRows = true
                 }
-                batchIndex++
             }
 
             if (activeRequestKey != requestKey) return@launch
@@ -479,11 +508,11 @@ object HomeRepository {
 private const val HOME_HERO_ITEM_LIMIT = 8
 private const val HOME_COLLECTION_HERO_SOURCE_LIMIT = 6
 private const val HOME_COLLECTION_HERO_SOURCE_ITEM_LIMIT = 8
-private const val HOME_CATALOG_FETCH_BATCH_SIZE = 4
+private const val HOME_CATALOG_FETCH_CONCURRENCY = 4
 private const val HOME_CATALOG_PREVIEW_FETCH_LIMIT = 18
 private const val DESKTOP_HOME_CATALOG_PREVIEW_FETCH_LIMIT = 64
 private const val DESKTOP_HOME_CATALOG_PREVIEW_MAX_PAGES = 4
-private const val HOME_CATALOG_PUBLISH_INTERVAL = 2
+private const val HOME_CATALOG_PUBLISH_COALESCE_MS = 120L
 
 private fun prioritizeDefinitions(
     definitions: List<HomeCatalogDefinition>,
