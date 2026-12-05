@@ -2531,4 +2531,24 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
     <string name="streams_file_lookup_loading">Torrent dosya listesi alınıyor…</string>
     <string name="streams_file_lookup_explanation">Dosya listesini kontrol etmek için torrent ağına bağlanır.</string>
     <string name="streams_file_lookup_failed">Bölüm dosyası belirlenemedi. Yeniden dene veya başka kaynak seç.</string>
+    <string name="compose_auth_show_password">Şifreyi göster</string>
+    <string name="compose_auth_hide_password">Şifreyi gizle</string>
+    <string name="downloads_error_stalled">%1$d dakikadır veri gelmediği için indirme durdu. Bağlantıyı veya kaynağı kontrol edip yeniden deneyin.</string>
+    <string name="player_sleep_timer">Uyku zamanlayıcı</string>
+    <string name="player_sleep_timer_end_of_episode_short">B. sonu</string>
+    <plurals name="streams_all_filtered_title">
+        <item quantity="one">%1$d kaynak bulundu, ancak filtrelendi</item>
+        <item quantity="other">%1$d kaynak bulundu, ancak tümü filtrelendi</item>
+    </plurals>
+    <string name="streams_filtered_reason_seeders">Az veya bilinmeyen seed sayısı: %1$d</string>
+    <string name="streams_filtered_reason_resolution">1080p altı veya çözünürlüğü bilinmiyor: %1$d</string>
+    <string name="streams_filtered_reason_size">1 GB altı veya boyutu bilinmiyor: %1$d</string>
+    <string name="streams_filtered_reason_not_torrent">Torrent değil: %1$d</string>
+    <string name="streams_filtered_reason_verification">Doğrulanamadı: %1$d</string>
+    <string name="streams_filtered_show_anyway">Yine de göster</string>
+    <plurals name="streams_quality_filtered_hidden">
+        <item quantity="one">%1$d kaynak kalite filtreleriyle gizlendi</item>
+        <item quantity="other">%1$d kaynak kalite filtreleriyle gizlendi</item>
+    </plurals>
+    <string name="streams_quality_filtered_section">Kalite filtrelerinin altında</string>
 </resources>

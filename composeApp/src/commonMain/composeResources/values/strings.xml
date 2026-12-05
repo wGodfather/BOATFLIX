@@ -2526,4 +2526,24 @@
     <string name="streams_file_lookup_loading">Reading the torrent file list…</string>
     <string name="streams_file_lookup_explanation">Connects to the torrent network to check its file list.</string>
     <string name="streams_file_lookup_failed">Could not determine the episode file. Try again or choose another source.</string>
+    <string name="compose_auth_show_password">Show password</string>
+    <string name="compose_auth_hide_password">Hide password</string>
+    <string name="downloads_error_stalled">No data arrived for %1$d minutes, so the download stopped. Check the connection or the source and try again.</string>
+    <string name="player_sleep_timer">Sleep timer</string>
+    <string name="player_sleep_timer_end_of_episode_short">Ep. end</string>
+    <plurals name="streams_all_filtered_title">
+        <item quantity="one">%1$d source was found, but it was filtered out</item>
+        <item quantity="other">%1$d sources were found, but all were filtered out</item>
+    </plurals>
+    <string name="streams_filtered_reason_seeders">Too few or unknown seeders: %1$d</string>
+    <string name="streams_filtered_reason_resolution">Below 1080p or unknown resolution: %1$d</string>
+    <string name="streams_filtered_reason_size">Smaller than 1 GB or unknown size: %1$d</string>
+    <string name="streams_filtered_reason_not_torrent">Not a torrent: %1$d</string>
+    <string name="streams_filtered_reason_verification">Failed verification: %1$d</string>
+    <string name="streams_filtered_show_anyway">Show anyway</string>
+    <plurals name="streams_quality_filtered_hidden">
+        <item quantity="one">%1$d source hidden by quality filters</item>
+        <item quantity="other">%1$d sources hidden by quality filters</item>
+    </plurals>
+    <string name="streams_quality_filtered_section">Below quality filters</string>
 </resources>
