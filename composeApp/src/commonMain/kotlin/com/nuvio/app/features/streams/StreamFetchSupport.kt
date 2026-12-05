@@ -62,12 +62,14 @@ internal fun List<PluginScraper>.toPluginProviderGroups(
         .sortedBy { it.addonName.lowercase() }
 }
 
-internal fun List<AddonStreamGroup>.toEmptyStateReason(anyLoading: Boolean): StreamsEmptyStateReason? {
+internal fun List<AddonStreamGroup>.toEmptyStateReason(anyLoading: Boolean, filteredCount: Int = 0): StreamsEmptyStateReason? {
     if (anyLoading || any { it.streams.isNotEmpty() }) {
         return null
     }
 
-    return if (isNotEmpty() && all { !it.error.isNullOrBlank() }) {
+    return if (filteredCount > 0) {
+        StreamsEmptyStateReason.AllStreamsFiltered
+    } else if (isNotEmpty() && all { !it.error.isNullOrBlank() }) {
         StreamsEmptyStateReason.StreamFetchFailed
     } else {
         StreamsEmptyStateReason.NoStreamsFound

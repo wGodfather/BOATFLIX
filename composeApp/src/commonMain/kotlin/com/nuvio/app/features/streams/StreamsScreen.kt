@@ -114,6 +114,8 @@ import com.nuvio.app.navigation.LocalUseNativeNavigation
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import nuvio.composeapp.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.core.ui.tvFocusIndicationOrNull
 
@@ -826,6 +828,8 @@ private const val STREAM_CONTENT_TYPE_SOURCE_HEADER = "streams_source_header"
 private const val STREAM_CONTENT_TYPE_STREAM = "streams_stream"
 private const val STREAM_CONTENT_TYPE_FOOTER_LOADING = "streams_footer_loading"
 private const val STREAM_CONTENT_TYPE_BOTTOM_SPACER = "streams_bottom_spacer"
+private const val STREAM_CONTENT_TYPE_QUALITY_FILTERED = "streams_quality_filtered"
+private const val QUALITY_FILTERED_SECTION_ID = "quality-filtered-sources"
 
 private data class StreamSectionRenderModel(
     val sectionKey: String,
@@ -858,13 +862,16 @@ internal fun StreamList(
     modifier: Modifier = Modifier,
 ) {
     val filteredGroups = uiState.filteredGroups
+    val revealedStreams = uiState.selectedRevealedStreams
     val hasGroups = filteredGroups.isNotEmpty()
-    val hasAnyStreams = filteredGroups.any { it.streams.isNotEmpty() }
+    val hasAnyStreams = filteredGroups.any { it.streams.isNotEmpty() } || revealedStreams.isNotEmpty()
     val anyLoading = filteredGroups.any { it.isLoading }
     val torrentSourcesText = stringResource(Res.string.streams_torrent_sources)
-    val streamSections = remember(filteredGroups, torrentSourcesText) {
-        buildStreamSectionRenderModels(filteredGroups, torrentSourcesText)
+    val qualityFilteredSectionText = stringResource(Res.string.streams_quality_filtered_section)
+    val streamSections = remember(filteredGroups, torrentSourcesText, revealedStreams, qualityFilteredSectionText) {
+        buildStreamSectionRenderModels(filteredGroups, torrentSourcesText, revealedStreams, qualityFilteredSectionText)
     }
+    val qualityFilteredCount = uiState.filteredStreams.qualityThresholdCount()
     // TV: nothing on this screen asks for focus, so move it to the first stream card once it is laid out.
     val tvFirstStreamFocus = remember { FocusRequester() }
     val tvFirstStreamKey = if (TvMode.isTv) streamSections.firstOrNull()?.sources?.firstOrNull()?.streams?.firstOrNull()?.lazyKey else null
@@ -873,6 +880,19 @@ internal fun StreamList(
         if (tvFirstStreamKey != null && !tvInitialFocusDone) {
             withFrameNanos { } // wait until the item is laid out and attached
             tvInitialFocusDone = runCatching { tvFirstStreamFocus.requestFocus() }.isSuccess
+        }
+    }
+    // TV: the focused "Show" control disappears once the sources are revealed; hand focus to the first of them.
+    val tvRevealedFocus = remember { FocusRequester() }
+    val tvFirstRevealedKey = if (TvMode.isTv) {
+        streamSections.firstOrNull { it.group.addonId == QUALITY_FILTERED_SECTION_ID }
+            ?.sources?.firstOrNull()?.streams?.firstOrNull()?.lazyKey
+    } else null
+    var tvRevealedFocusDone by remember { mutableStateOf(false) }
+    LaunchedEffect(tvFirstRevealedKey) {
+        if (tvFirstRevealedKey != null && !tvRevealedFocusDone) {
+            withFrameNanos { }
+            tvRevealedFocusDone = runCatching { tvRevealedFocus.requestFocus() }.isSuccess
         }
     }
     val torrentNotSupportedText = stringResource(Res.string.streams_torrent_not_supported)
@@ -912,7 +932,11 @@ internal fun StreamList(
                         key = "streams_empty",
                         contentType = STREAM_CONTENT_TYPE_EMPTY,
                     ) {
-                        EmptyStateBlock(reason = uiState.emptyStateReason)
+                        EmptyStateBlock(
+                            reason = uiState.emptyStateReason,
+                            filteredStreams = uiState.filteredStreams,
+                            qualityFilterReveal = uiState.qualityFilterReveal,
+                        )
                     }
                 }
 
@@ -933,9 +957,26 @@ internal fun StreamList(
                             onStreamSecondaryClick = onStreamSecondaryClick,
                             resumePositionMs = resumePositionMs,
                             resumeProgressFraction = resumeProgressFraction,
-                            tvFocusKey = tvFirstStreamKey,
-                            tvFocusRequester = tvFirstStreamFocus,
+                            tvFocusKey = if (section.group.addonId == QUALITY_FILTERED_SECTION_ID) tvFirstRevealedKey else tvFirstStreamKey,
+                            tvFocusRequester = if (section.group.addonId == QUALITY_FILTERED_SECTION_ID) tvRevealedFocus else tvFirstStreamFocus,
                         )
+                    }
+                    if (!uiState.isAnyLoading && qualityFilteredCount > 0) {
+                        when (uiState.qualityFilterReveal) {
+                            QualityFilterReveal.Hidden -> item(
+                                key = "streams_quality_filtered",
+                                contentType = STREAM_CONTENT_TYPE_QUALITY_FILTERED,
+                            ) {
+                                QualityFilteredFooter(count = qualityFilteredCount)
+                            }
+                            QualityFilterReveal.Revealing -> item(
+                                key = "streams_quality_filtered_loading",
+                                contentType = STREAM_CONTENT_TYPE_FOOTER_LOADING,
+                            ) {
+                                FooterLoadingBlock(checkingMoreAddonsText = findingStreamsText)
+                            }
+                            QualityFilterReveal.Revealed -> Unit
+                        }
                     }
                     if (anyLoading) {
                         item(
@@ -965,15 +1006,25 @@ internal fun StreamList(
     }
 }
 
-private fun buildStreamSectionRenderModels(groups: List<AddonStreamGroup>, torrentLabel: String): List<StreamSectionRenderModel> =
-    listOf(true to torrentLabel).map { (torrent, label) ->
+private fun buildStreamSectionRenderModels(
+    groups: List<AddonStreamGroup>,
+    torrentLabel: String,
+    revealedStreams: List<StreamItem> = emptyList(),
+    revealedLabel: String = "",
+): List<StreamSectionRenderModel> =
+    (listOf(true to torrentLabel).map { (torrent, label) ->
         AddonStreamGroup(
             addonName = label,
             addonId = if (torrent) "torrent-sources" else "direct-sources",
             streams = groups.flatMap { it.streams }.filter { it.isTorrentStream == torrent && StreamListingPolicy.isVisible(it) }.sortedForSourceListing(),
             isLoading = groups.any { it.isLoading },
         )
-    }.filter { it.streams.isNotEmpty() }
+    } + AddonStreamGroup(
+        // "Show anyway": below the listing thresholds on purpose, so listed after the normal sources.
+        addonName = revealedLabel,
+        addonId = QUALITY_FILTERED_SECTION_ID,
+        streams = revealedStreams.sortedForSourceListing(),
+    )).filter { it.streams.isNotEmpty() }
         .withDuplicateSafeLazyKeys { group -> streamSectionRenderKey(group) }
         .map { keyedGroup ->
             val group = keyedGroup.value
@@ -1586,12 +1637,22 @@ private fun LoadingStateBlock(
 @Composable
 private fun EmptyStateBlock(
     reason: StreamsEmptyStateReason?,
+    filteredStreams: List<FilteredStream> = emptyList(),
+    qualityFilterReveal: QualityFilterReveal = QualityFilterReveal.Hidden,
     modifier: Modifier = Modifier,
 ) {
     val title: String
     val message: String
 
     when (reason) {
+        StreamsEmptyStateReason.AllStreamsFiltered -> {
+            title = pluralStringResource(Res.plurals.streams_all_filtered_title, filteredStreams.size, filteredStreams.size)
+            message = filteredStreams.countsByReason().entries
+                .sortedBy { it.key.ordinal }
+                .map { (filterReason, count) -> stringResource(filterReason.labelRes(), count) }
+                .joinToString("\n")
+        }
+
         StreamsEmptyStateReason.NoAddonsInstalled,
         StreamsEmptyStateReason.NoCompatibleAddons -> {
             title = stringResource(Res.string.playback_unavailable)
@@ -1636,6 +1697,81 @@ private fun EmptyStateBlock(
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             textAlign = TextAlign.Center,
+        )
+        if (reason == StreamsEmptyStateReason.AllStreamsFiltered && filteredStreams.qualityThresholdCount() > 0) {
+            Spacer(modifier = Modifier.height(8.dp))
+            when (qualityFilterReveal) {
+                // TV: nothing else on this screen is focused, so the only action takes the remote focus.
+                QualityFilterReveal.Hidden -> ShowQualityFilteredButton(
+                    text = stringResource(Res.string.streams_filtered_show_anyway),
+                    modifier = Modifier.tvInitialFocus(),
+                )
+                QualityFilterReveal.Revealing -> NuvioLoadingIndicator(
+                    modifier = Modifier.size(24.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                QualityFilterReveal.Revealed -> Unit
+            }
+        }
+    }
+}
+
+private fun StreamFilterReason.labelRes(): StringResource = when (this) {
+    StreamFilterReason.TooFewSeeders -> Res.string.streams_filtered_reason_seeders
+    StreamFilterReason.BelowFullHd -> Res.string.streams_filtered_reason_resolution
+    StreamFilterReason.TooSmall -> Res.string.streams_filtered_reason_size
+    StreamFilterReason.NotTorrent -> Res.string.streams_filtered_reason_not_torrent
+    StreamFilterReason.FailedVerification -> Res.string.streams_filtered_reason_verification
+}
+
+/** One unobtrusive line after a non-empty list: sources the quality thresholds hid, with a "Show" action. */
+@Composable
+private fun QualityFilteredFooter(
+    count: Int,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = pluralStringResource(Res.plurals.streams_quality_filtered_hidden, count, count),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        )
+        ShowQualityFilteredButton(text = stringResource(Res.string.layout_ratings_show))
+    }
+}
+
+/** "Show anyway" / "Show": reveals this request's quality-filtered sources. Focusable and visibly focused on TV. */
+@Composable
+private fun ShowQualityFilteredButton(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = tvFocusIndicationOrNull(),
+                onClick = { StreamsRepository.showQualityFilteredStreams() },
+            )
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
         )
     }
 }

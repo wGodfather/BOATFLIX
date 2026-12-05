@@ -40,6 +40,9 @@ object StreamsRepository {
 
     private var activeJob: Job? = null
     private var activeRequestKey: String? = null
+    private var revealJob: Job? = null
+    /** The current request's verification step, reused by "Show anyway". */
+    private var revealVerify: (suspend (StreamItem) -> StreamItem?)? = null
 
     fun requestToken(
         type: String,
@@ -103,6 +106,8 @@ object StreamsRepository {
 
         activeRequestKey = requestKey
         activeJob?.cancel()
+        revealJob?.cancel()
+        revealVerify = null
         _uiState.value = StreamsUiState(requestToken = requestToken)
 
         PlayerSettingsRepository.ensureLoaded()
@@ -157,6 +162,7 @@ object StreamsRepository {
                     meta?.releaseInfo?.take(4)?.toIntOrNull(), season, episode,
                     meta?.runtime?.let { Regex("[0-9]+").find(it)?.value?.toIntOrNull() })
                 val prepared = if (StreamSourceVerifier.enabled) StreamSourceVerifier.prepareContext(context) else context
+                revealVerify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, prepared) else stream }
                 publishEligibleStreams(embeddedStreams,
                     verify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, prepared) else stream },
                     publish = { stream ->
@@ -166,11 +172,13 @@ object StreamsRepository {
                             )))
                         }
                     },
+                    onFiltered = { recordFiltered(requestToken, it) },
                 )
                 _uiState.update { current ->
                     if (current.requestToken != requestToken) current else {
                         val finished = current.groups.map { it.copy(isLoading = false) }
-                        current.copy(groups = finished, isAnyLoading = false, emptyStateReason = finished.toEmptyStateReason(false))
+                        current.copy(groups = finished, isAnyLoading = false,
+                            emptyStateReason = finished.toEmptyStateReason(false, current.filteredStreams.size))
                     }
                 }
             }
@@ -260,6 +268,7 @@ object StreamsRepository {
                 year = meta?.releaseInfo?.take(4)?.toIntOrNull(), season = season, episode = episode,
                 runtimeMinutes = meta?.runtime?.let { Regex("[0-9]+").find(it)?.value?.toIntOrNull() },
             )) }
+            revealVerify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, verificationContext.await()) else stream }
             // Per-source completions can arrive in a burst (especially on mobile).
             // The final completion must never be dropped or the addon would remain loading forever.
             val completions = Channel<StreamLoadCompletion>(capacity = Channel.UNLIMITED)
@@ -277,7 +286,7 @@ object StreamsRepository {
             var timeoutElapsed = false
             fun evaluateAutoPlay(bingeGroupOnly: Boolean = false): StreamAutoPlayEvaluation =
                 StreamAutoPlaySelector.evaluateAutoPlayStream(
-                    streams = _uiState.value.groups.flatMap { it.streams },
+                    streams = _uiState.value.autoPlayStreams(),
                     mode = autoPlayMode,
                     regexPattern = playerSettings.streamAutoPlayRegex,
                     source = playerSettings.streamAutoPlaySource,
@@ -363,7 +372,7 @@ object StreamsRepository {
                     current.copy(
                         groups = updated,
                         isAnyLoading = anyLoading,
-                        emptyStateReason = updated.toEmptyStateReason(anyLoading),
+                        emptyStateReason = updated.toEmptyStateReason(anyLoading, current.filteredStreams.size),
                     )
                 }
                 updateAutoPlayAfterStreamsChanged()
@@ -472,6 +481,7 @@ object StreamsRepository {
                                 addonName = displayName, addonId = addon.addonId,
                                 streams = listOf(verified), isLoading = true,
                             ), isFinal = false)) },
+                            onFiltered = { recordFiltered(requestToken, it) },
                         )
                         emptyList<StreamItem>()
                     }.fold(
@@ -523,6 +533,7 @@ object StreamsRepository {
                                             publish = { verified -> publishCompletion(StreamLoadCompletion.PluginScraper(
                                                 addonId = providerGroup.addonId, streams = listOf(verified), error = null, isFinal = false,
                                             )) },
+                                            onFiltered = { recordFiltered(requestToken, it) },
                                         )
                                     }
                                 }
@@ -603,7 +614,7 @@ object StreamsRepository {
                             current.copy(
                                 groups = updated,
                                 isAnyLoading = anyLoading,
-                                emptyStateReason = updated.toEmptyStateReason(anyLoading),
+                                emptyStateReason = updated.toEmptyStateReason(anyLoading, current.filteredStreams.size),
                             )
                         }
                         updateAutoPlayAfterStreamsChanged()
@@ -701,9 +712,51 @@ object StreamsRepository {
                     emptyStateReason = if (updatedGroups.isEmpty()) {
                         current.emptyStateReason
                     } else {
-                        updatedGroups.toEmptyStateReason(anyLoading = false)
+                        updatedGroups.toEmptyStateReason(anyLoading = false, filteredCount = current.filteredStreams.size)
                     },
                 )
+            }
+        }
+    }
+
+    /** Records a source the listing policy removed, for the request that is still on screen. */
+    private fun recordFiltered(requestToken: String, filtered: FilteredStream) {
+        _uiState.update { current ->
+            if (current.requestToken != requestToken) current
+            else current.copy(filteredStreams = current.filteredStreams + filtered)
+        }
+    }
+
+    /**
+     * "Show anyway": lists this request's quality-threshold sources after the normal ones. They pass through
+     * verification (when this platform verifies) and the badge/debrid presentation, and stay out of the groups
+     * that auto-play reads. Not persisted: the next request starts hidden again.
+     */
+    fun showQualityFilteredStreams() {
+        val state = _uiState.value
+        val requestToken = state.requestToken ?: return
+        val verify = revealVerify ?: return
+        if (state.isAnyLoading || state.qualityFilterReveal != QualityFilterReveal.Hidden) return
+        val badgeRules = StreamBadgeSettingsRepository.snapshot()
+        val debridSettings = DebridSettingsRepository.snapshot()
+        _uiState.update { current ->
+            if (current.requestToken != requestToken) current else current.copy(qualityFilterReveal = QualityFilterReveal.Revealing)
+        }
+        revealJob?.cancel()
+        revealJob = scope.launch {
+            revealQualityFilteredStreams(state.filteredStreams, verify) { stream ->
+                val group = AddonStreamGroup(addonName = stream.addonName, addonId = stream.addonId, streams = listOf(stream))
+                val presented = DebridStreamPresentation.apply(
+                    groups = StreamBadgePresentation.apply(groups = listOf(group), rules = badgeRules),
+                    settings = debridSettings,
+                ).flatMap { it.streams }
+                _uiState.update { current ->
+                    if (current.requestToken != requestToken) current
+                    else current.copy(revealedStreams = (current.revealedStreams + presented).sortedForSourceListing())
+                }
+            }
+            _uiState.update { current ->
+                if (current.requestToken != requestToken) current else current.copy(qualityFilterReveal = QualityFilterReveal.Revealed)
             }
         }
     }
@@ -712,6 +765,9 @@ object StreamsRepository {
         PluginRepository.setLocalPluginSearchPaused(true)
         activeJob?.cancel()
         activeJob = null
+        revealJob?.cancel()
+        revealJob = null
+        revealVerify = null
         activeRequestKey = null
         _uiState.value = StreamsUiState()
     }

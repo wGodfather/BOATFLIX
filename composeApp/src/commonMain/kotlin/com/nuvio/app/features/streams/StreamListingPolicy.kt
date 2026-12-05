@@ -18,18 +18,70 @@ internal object StreamListingPolicy {
             ?.groupValues?.get(1)?.toIntOrNull()
     }
 
-    fun beforeVerification(stream: StreamItem): Boolean {
-        if (!stream.isTorrentStream) return false
-        if (stream.isTorrentStream && (seedCount(stream) ?: -1) < minimumSeeders) return false
-        if (stream.isTorrentStream && stream.displaySizeBytes() in 1 until minimumTorrentBytes) return false
+    /** Why a source is skipped before the (expensive) verification; null when it may be verified. */
+    fun rejectionBeforeVerification(stream: StreamItem): StreamFilterReason? {
+        if (!stream.isTorrentStream) return StreamFilterReason.NotTorrent
+        if ((seedCount(stream) ?: -1) < minimumSeeders) return StreamFilterReason.TooFewSeeders
+        if (stream.displaySizeBytes() in 1 until minimumTorrentBytes) return StreamFilterReason.TooSmall
         // Unknown dimensions can still be measured by the verifier; known low quality can be skipped.
         val width = stream.displayResolution()
-        return width == 0 || width >= minimumWidth
+        return if (width == 0 || width >= minimumWidth) null else StreamFilterReason.BelowFullHd
     }
 
-    fun isVisible(stream: StreamItem): Boolean =
-        stream.isTorrentStream && stream.displayResolution() >= minimumWidth && (
-            ((seedCount(stream) ?: -1) >= minimumSeeders && stream.displaySizeBytes() >= minimumTorrentBytes))
+    /** Why a (verified) source is kept off the list; null when it is listed. Unknown size or width do not pass. */
+    fun rejectionAfterVerification(stream: StreamItem): StreamFilterReason? = when {
+        !stream.isTorrentStream -> StreamFilterReason.NotTorrent
+        (seedCount(stream) ?: -1) < minimumSeeders -> StreamFilterReason.TooFewSeeders
+        stream.displaySizeBytes() < minimumTorrentBytes -> StreamFilterReason.TooSmall
+        stream.displayResolution() < minimumWidth -> StreamFilterReason.BelowFullHd
+        else -> null
+    }
+
+    fun beforeVerification(stream: StreamItem): Boolean = rejectionBeforeVerification(stream) == null
+
+    fun isVisible(stream: StreamItem): Boolean = rejectionAfterVerification(stream) == null
+}
+
+/** Why the listing policy kept a provider source off the list. */
+enum class StreamFilterReason {
+    TooFewSeeders,
+    BelowFullHd,
+    TooSmall,
+    NotTorrent,
+    FailedVerification;
+
+    /** Only these may be overridden by "Show anyway". Non-torrent and wrong-file sources stay hidden. */
+    val isQualityThreshold: Boolean
+        get() = this == TooFewSeeders || this == BelowFullHd || this == TooSmall
+}
+
+/** A source the listing policy removed. [needsVerification]: it was skipped before verification ran. */
+data class FilteredStream(
+    val stream: StreamItem,
+    val reason: StreamFilterReason,
+    val needsVerification: Boolean,
+)
+
+internal fun List<FilteredStream>.countsByReason(): Map<StreamFilterReason, Int> =
+    groupingBy { it.reason }.eachCount()
+
+internal fun List<FilteredStream>.qualityThresholdCount(): Int =
+    count { it.reason.isQualityThreshold }
+
+/**
+ * "Show anyway" for the current request: only sources removed by a quality threshold. A source that was
+ * skipped before verification is verified now, like a normal one; a failed verification stays hidden.
+ */
+internal suspend fun revealQualityFilteredStreams(
+    filtered: List<FilteredStream>,
+    verify: suspend (StreamItem) -> StreamItem?,
+    reveal: (StreamItem) -> Unit,
+) = coroutineScope {
+    filtered.filter { it.reason.isQualityThreshold }.forEach { hidden ->
+        launch {
+            (if (hidden.needsVerification) verify(hidden.stream) else hidden.stream)?.let(reveal)
+        }
+    }
 }
 
 internal fun List<StreamItem>.sortedForSourceListing(): List<StreamItem> =
@@ -43,11 +95,21 @@ internal suspend fun publishEligibleStreams(
     streams: List<StreamItem>,
     verify: suspend (StreamItem) -> StreamItem?,
     publish: (StreamItem) -> Unit,
+    onFiltered: (FilteredStream) -> Unit = {},
 ) = coroutineScope {
-    streams.filter(StreamListingPolicy::beforeVerification)
-        .sortedByDescending { StreamListingPolicy.seedCount(it) ?: 0 }.forEach { stream ->
+    streams.filter { stream ->
+        val reason = StreamListingPolicy.rejectionBeforeVerification(stream)
+        if (reason != null) onFiltered(FilteredStream(stream, reason, needsVerification = true))
+        reason == null
+    }.sortedByDescending { StreamListingPolicy.seedCount(it) ?: 0 }.forEach { stream ->
         launch {
-            verify(stream)?.takeIf(StreamListingPolicy::isVisible)?.let(publish)
+            val verified = verify(stream)
+            if (verified == null) {
+                onFiltered(FilteredStream(stream, StreamFilterReason.FailedVerification, needsVerification = false))
+            } else {
+                val reason = StreamListingPolicy.rejectionAfterVerification(verified)
+                if (reason == null) publish(verified) else onFiltered(FilteredStream(verified, reason, needsVerification = false))
+            }
         }
     }
 }

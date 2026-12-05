@@ -1,5 +1,6 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.core.diagnostics.DesktopDiagnosticsLog
 import com.nuvio.app.core.i18n.localizedSizeUnknown
 import com.nuvio.app.core.i18n.localizedVerifiedMarker
 import com.nuvio.app.core.storage.DesktopStorage
@@ -30,7 +31,6 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.DigestInputStream
 import java.security.MessageDigest
-import java.time.Instant
 
 internal actual object StreamSourceVerifier {
     actual val enabled = System.getProperty("os.name").contains("windows", ignoreCase = true)
@@ -40,19 +40,14 @@ internal actual object StreamSourceVerifier {
     private val contexts = java.util.concurrent.ConcurrentHashMap<String, StreamVerificationContext>()
     private data class CacheEntry(val stream: StreamItem, val checkedAt: Long)
     private val cache = java.util.concurrent.ConcurrentHashMap<String, CacheEntry>()
-    private val diagnosticLock = Any()
 
     private fun rejected(stream: StreamItem, context: StreamVerificationContext, reason: String): StreamItem? {
         // Keep authentication headers and signed media URLs out of diagnostics.
-        runCatching {
-            synchronized(diagnosticLock) {
-                val file = DesktopStorage.rootDir.resolve("logs/source-verification.log").toFile()
-                file.parentFile.mkdirs()
-                if (file.length() > 1_048_576L) file.writeText("")
-                fun clean(value: String) = value.replace('\r', ' ').replace('\n', ' ').take(200)
-                file.appendText("${Instant.now()} | ${clean(context.videoId)} | ${clean(stream.addonName)} | ${if (stream.isTorrentStream) "torrent" else "direct"} | ${clean(reason)}\n")
-            }
-        }
+        fun clean(value: String) = value.replace('\r', ' ').replace('\n', ' ').take(200)
+        DesktopDiagnosticsLog.append(
+            "source-verification.log",
+            "| ${clean(context.videoId)} | ${clean(stream.addonName)} | ${if (stream.isTorrentStream) "torrent" else "direct"} | ${clean(reason)}",
+        )
         return null
     }
     private val probeExecutable: String by lazy {
@@ -156,7 +151,6 @@ internal actual object StreamSourceVerifier {
             val file = selectVerifiedTorrentFile(files, stream, context)
                 ?: return rejected(stream, context,
                 if (files.isEmpty()) "Torrent file metadata was not available within 25 seconds" else "No video file matched the requested title and episode")
-            if (file.length < StreamListingPolicy.minimumTorrentBytes) return rejected(stream, context, "Torrent video is below the minimum file size")
             val media = probe(P2pStreamingEngine.getTorrentStreamUrl(hash, file.id), emptyMap())
                 ?: return rejected(stream, context, "Torrent video probe failed")
             if (!durationMatches(media, context)) return rejected(stream, context, "Torrent video duration did not match the requested content")

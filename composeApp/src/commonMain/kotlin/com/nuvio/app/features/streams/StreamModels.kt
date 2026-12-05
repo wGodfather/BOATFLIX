@@ -310,6 +310,15 @@ enum class StreamsEmptyStateReason {
     NoCompatibleAddons,
     NoStreamsFound,
     StreamFetchFailed,
+    /** Providers returned sources, but the listing policy removed every one of them. */
+    AllStreamsFiltered,
+}
+
+/** "Show anyway" for sources hidden by the quality thresholds; per request, never persisted. */
+enum class QualityFilterReveal {
+    Hidden,
+    Revealing,
+    Revealed,
 }
 
 data class StreamsUiState(
@@ -325,10 +334,20 @@ data class StreamsUiState(
     val isDirectAutoPlayFlow: Boolean = false,
     val showDirectAutoPlayOverlay: Boolean = false,
     val overlayMessage: String? = null,
+    /** Sources the listing policy removed for this request, with the reason. */
+    val filteredStreams: List<FilteredStream> = emptyList(),
+    val qualityFilterReveal: QualityFilterReveal = QualityFilterReveal.Hidden,
+    /** Quality-threshold sources the user chose to see. Kept out of [groups], so auto-play never picks them. */
+    val revealedStreams: List<StreamItem> = emptyList(),
 ) {
     val filteredGroups: List<AddonStreamGroup>
         get() = if (selectedFilter == null) groups
                 else groups.filter { it.addonId == selectedFilter }
+
+    /** [revealedStreams] of the selected provider chip, like [filteredGroups]. */
+    val selectedRevealedStreams: List<StreamItem>
+        get() = if (selectedFilter == null) revealedStreams
+                else revealedStreams.filter { it.addonId == selectedFilter }
 
     val allStreams: List<StreamItem>
         get() = filteredGroups.flatMap { it.streams }
@@ -336,3 +355,6 @@ data class StreamsUiState(
     val hasAnyStreams: Boolean
         get() = groups.any { it.streams.isNotEmpty() }
 }
+
+/** The sources auto-play may choose from: the normally listed ones only, never [StreamsUiState.revealedStreams]. */
+internal fun StreamsUiState.autoPlayStreams(): List<StreamItem> = groups.flatMap { it.streams }
