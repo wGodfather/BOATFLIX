@@ -48,6 +48,8 @@ import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.nuvioTypeScale
 import com.nuvio.app.core.ui.tvInitialFocus
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_retry
+import nuvio.composeapp.generated.resources.compose_player_error_try_another_source
 import nuvio.composeapp.generated.resources.compose_player_episode_code_full
 import nuvio.composeapp.generated.resources.compose_player_go_back
 import nuvio.composeapp.generated.resources.compose_player_playback_error
@@ -284,6 +286,8 @@ internal fun PauseMetadataOverlay(
 internal fun ErrorModal(
     message: String,
     onDismiss: () -> Unit,
+    onRetry: (() -> Unit)? = null,
+    onTryAnotherSource: (() -> Unit)? = null,
 ) {
     Box(
         modifier = Modifier
@@ -312,24 +316,33 @@ internal fun ErrorModal(
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
-            Surface(
-                modifier = Modifier
-                    .padding(top = 4.dp)
-                    .widthIn(min = 180.dp, max = 260.dp)
-                    .tvInitialFocus()
-                    .clickable(onClick = onDismiss),
-                color = MaterialTheme.colorScheme.primary,
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.compose_player_go_back),
+            // The first action offered is the one that keeps the user watching; "Go back" stays last.
+            val actions = listOfNotNull(
+                onRetry?.let { stringResource(Res.string.action_retry) to it },
+                onTryAnotherSource?.let { stringResource(Res.string.compose_player_error_try_another_source) to it },
+                stringResource(Res.string.compose_player_go_back) to onDismiss,
+            )
+            actions.forEachIndexed { index, (label, onClick) ->
+                val primary = index == 0
+                Surface(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    style = MaterialTheme.nuvioTypeScale.bodyLg.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    textAlign = TextAlign.Center,
-                )
+                        .padding(top = if (primary) 4.dp else 0.dp)
+                        .widthIn(min = 180.dp, max = 260.dp)
+                        .then(if (primary) Modifier.tvInitialFocus() else Modifier)
+                        .clickable(onClick = onClick),
+                    color = if (primary) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(
+                        text = label,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        style = MaterialTheme.nuvioTypeScale.bodyLg.copy(fontWeight = FontWeight.Bold),
+                        color = if (primary) MaterialTheme.colorScheme.onPrimary else Color.White,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }

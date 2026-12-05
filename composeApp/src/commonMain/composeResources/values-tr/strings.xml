@@ -461,6 +461,7 @@
     <string name="compose_player_playing">Oynatılıyor</string>
     <string name="compose_player_fetch_subtitles">Altyazıları almak için dokun</string>
     <string name="compose_player_go_back">Geri dön</string>
+    <string name="compose_player_error_try_another_source">Başka kaynak dene</string>
     <string name="compose_player_reload">Yeniden Yükle</string>
     <string name="compose_player_reset">Sıfırla</string>
     <string name="compose_player_reset_defaults">Varsayılanlara dön</string>

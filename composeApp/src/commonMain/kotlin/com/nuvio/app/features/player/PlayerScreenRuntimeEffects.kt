@@ -130,6 +130,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         activeEpisodeNumber,
         activeVideoId,
         p2pSettingsUiState.p2pEnabled,
+        p2pRetryNonce,
     ) {
         val infoHash = activeTorrentInfoHash
         if (infoHash == null) {
@@ -190,6 +191,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     LaunchedEffect(p2pStreamingState, activeTorrentInfoHash) {
         val state = p2pStreamingState
         if (activeTorrentInfoHash != null && state is P2pStreamingState.Error) {
+            keepPlayedPositionForRecovery()
             p2pResolvedSourceUrl = null
             playerController = null
             playerControllerSourceUrl = null

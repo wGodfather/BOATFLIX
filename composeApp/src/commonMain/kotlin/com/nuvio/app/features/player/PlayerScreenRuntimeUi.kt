@@ -1826,6 +1826,8 @@ private fun BoxScope.RenderPlaybackOverlays(
             },
             errorMessage = errorMessage,
             onDismissError = { requestBack() },
+            onRetryAfterError = if (canRetryAfterPlaybackError) { { retryAfterPlaybackError() } } else null,
+            onTryAnotherSourceAfterError = if (activeVideoId != null) { { openSourcesPanel() } } else null,
         )
     }
 }
