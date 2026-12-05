@@ -267,10 +267,26 @@ internal fun PlayerScreenRuntime.cycleResizeMode() {
     controlsVisible = true
 }
 
+/** Speed button cycle: faster first from 1x, then the slow speeds, then back to 1x. */
+internal val PlayerPlaybackSpeedCycle = listOf(1f, 1.25f, 1.5f, 2f, 0.5f, 0.75f)
+
+internal fun nextPlaybackSpeed(current: Float): Float {
+    val index = PlayerPlaybackSpeedCycle.indexOfFirst { abs(it - current) < 0.01f }
+    if (index >= 0) return PlayerPlaybackSpeedCycle[(index + 1) % PlayerPlaybackSpeedCycle.size]
+    // A speed outside the cycle: continue with the next faster one, or start over at 1x.
+    return PlayerPlaybackSpeedCycle.firstOrNull { it > current + 0.01f } ?: PlayerPlaybackSpeedCycle.first()
+}
+
+/**
+ * Speed to apply to a newly created player controller (next episode, source switch, retry): the speed chosen in
+ * this player session, or null when it is the engines' default 1x and nothing needs to be applied.
+ */
+internal fun playbackSpeedForNewController(sessionSpeed: Float): Float? =
+    sessionSpeed.takeIf { abs(it - 1f) >= 0.01f }
+
 internal fun PlayerScreenRuntime.cyclePlaybackSpeed() {
-    val speeds = listOf(1f, 1.25f, 1.5f, 2f)
-    val current = playbackSnapshot.playbackSpeed
-    val next = speeds.firstOrNull { it > current + 0.01f } ?: speeds.first()
+    val next = nextPlaybackSpeed(playbackSnapshot.playbackSpeed)
+    sessionPlaybackSpeed = next
     playerController?.setPlaybackSpeed(next)
     showGestureMessage(formatPlaybackSpeedLabel(next))
     controlsVisible = true

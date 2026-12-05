@@ -477,6 +477,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
     var tvPlayerHasFocus by remember { mutableStateOf(false) }
     var tvSurfaceFocused by remember { mutableStateOf(false) }
     var tvBackHidControls by remember { mutableStateOf(false) }
+    // Seen by the preview handler below before any child, so a held key is counted whichever element has focus.
+    val tvKeyRepeat = remember { HeldKeyRepeatCounter<Key>() }
     val tvMenuOpen = tvOverlayOpen
     if (TvMode.isTv) {
         LaunchedEffect(tvPlayerHasFocus, tvMenuOpen) {
@@ -504,6 +506,10 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
                         .onPreviewKeyEvent { event ->
                             // Any remote key keeps the controls from auto-hiding while the user navigates them.
                             if (event.type == KeyEventType.KeyDown) controlsActivityTick += 1
+                            when (event.type) {
+                                KeyEventType.KeyDown -> tvKeyRepeat.onKeyDown(event.key)
+                                KeyEventType.KeyUp -> tvKeyRepeat.onKeyUp(event.key)
+                            }
                             when (event.key) {
                                 // Handled here so the runtime play state stays in sync; the media session
                                 // would pause the engine directly and leave shouldPlay stale.
@@ -515,6 +521,15 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
                                             else -> !playbackSnapshot.isPlaying
                                         }
                                         if (play != playbackSnapshot.isPlaying) togglePlayback()
+                                    }
+                                    true
+                                }
+                                Key.MediaFastForward, Key.MediaRewind -> {
+                                    if (event.type == KeyEventType.KeyDown) {
+                                        val wasVisible = controlsVisible
+                                        val stepMs = remoteSeekStepMs(tvKeyRepeat.repeatCount)
+                                        seekBy(if (event.key == Key.MediaFastForward) stepMs else -stepMs)
+                                        controlsVisible = wasVisible
                                     }
                                     true
                                 }
@@ -589,7 +604,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
                             Key.DirectionLeft, Key.DirectionRight -> {
                                 // Seek without bringing up the controls; the seek feedback shows the jump.
                                 val wasVisible = controlsVisible
-                                seekBy(if (event.key == Key.DirectionRight) 10_000L else -10_000L)
+                                val stepMs = remoteSeekStepMs(tvKeyRepeat.repeatCount)
+                                seekBy(if (event.key == Key.DirectionRight) stepMs else -stepMs)
                                 controlsVisible = wasVisible
                                 true
                             }
@@ -632,6 +648,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
                     }
                 },
                 onControllerReady = { controller ->
+                    // A new source gets a new engine, which starts at 1x: keep the speed chosen in this session.
+                    // Desktop picks its speed in the HTML controls, outside this runtime, so it is left alone.
+                    if (sourceAvailable && !isDesktop) {
+                        playbackSpeedForNewController(sessionPlaybackSpeed)?.let(controller::setPlaybackSpeed)
+                    }
                     playerController = controller.takeIf { sourceAvailable }
                     playerLifecycleController = controller
                     playerControllerSourceUrl = surfaceSource?.sourceUrl
@@ -770,6 +791,15 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             onSeekForward = { seekBy(10_000L) },
             onResizeModeClick = { cycleResizeMode() },
             onSpeedClick = { cyclePlaybackSpeed() },
+            sleepTimerLabel = when (sleepTimer.option) {
+                PlayerSleepTimerOption.Off -> null
+                PlayerSleepTimerOption.EndOfEpisode -> stringResource(Res.string.player_sleep_timer_end_of_episode_short)
+                else -> stringResource(
+                    Res.string.settings_playback_minutes_value,
+                    sleepTimerRemainingMinutes(sleepTimerRemainingMs ?: 0L).toString(),
+                )
+            },
+            onSleepTimerClick = { cycleSleepTimer() },
             onSubtitleClick = {
                 refreshTracks()
                 showSubtitleModal = true

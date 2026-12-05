@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Lock
@@ -41,6 +43,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -97,6 +100,8 @@ internal fun PlayerControlActions(
     onEpisodesClick: (() -> Unit)?,
     onNextEpisodeClick: (() -> Unit)?,
     onSpeedClick: () -> Unit,
+    sleepTimerLabel: String?,
+    onSleepTimerClick: (() -> Unit)?,
     onResizeModeClick: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
     onOpenInExternalPlayer: (() -> Unit)?,
@@ -134,6 +139,12 @@ internal fun PlayerControlActions(
             "${stringResource(Res.string.compose_player_speed)} ${formatPlaybackSpeedLabel(playbackSnapshot.playbackSpeed)}",
             onSpeedClick, icon = Icons.Rounded.Speed,
         ),
+        onSleepTimerClick?.let {
+            PlayerControlAction(
+                listOfNotNull(stringResource(Res.string.player_sleep_timer), sleepTimerLabel).joinToString(" "), it,
+                icon = Icons.Rounded.Bedtime, badge = sleepTimerLabel,
+            )
+        },
         PlayerControlAction(
             stringResource(resizeMode.labelRes), onResizeModeClick,
             painter = appIconPainter(AppIconResource.PlayerAspectRatio),
@@ -184,6 +195,7 @@ internal fun PlayerControlActions(
                         icon = action.icon,
                         painter = action.painter,
                         iconSize = action.iconSize,
+                        badge = action.badge,
                     )
                 }
                 if (hasOverflow) {
@@ -230,9 +242,24 @@ private fun PlayerAction(
     icon: ImageVector? = null,
     painter: Painter? = null,
     iconSize: Dp = 24.dp,
+    badge: String? = null,
 ) {
     IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
-        if (painter != null) {
+        if (badge != null && icon != null) {
+            // A short state text (e.g. the sleep timer's minutes left) under a smaller icon.
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(icon, description, tint = Color.White, modifier = Modifier.size(18.dp))
+                Text(
+                    text = badge,
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    lineHeight = 10.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                )
+            }
+        } else if (painter != null) {
             Icon(painter, description, tint = Color.White, modifier = Modifier.size(iconSize))
         } else if (icon != null) {
             Icon(icon, description, tint = Color.White, modifier = Modifier.size(iconSize))
@@ -246,4 +273,5 @@ private data class PlayerControlAction(
     val icon: ImageVector? = null,
     val painter: Painter? = null,
     val iconSize: Dp = 24.dp,
+    val badge: String? = null,
 )

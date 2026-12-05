@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Forward10
@@ -114,6 +115,8 @@ internal fun PlayerControlsShell(
     onSeekForward: () -> Unit,
     onResizeModeClick: () -> Unit,
     onSpeedClick: () -> Unit,
+    sleepTimerLabel: String? = null,
+    onSleepTimerClick: (() -> Unit)? = null,
     onSubtitleClick: () -> Unit,
     onAudioClick: () -> Unit,
     onVideoSettingsClick: (() -> Unit)? = null,
@@ -260,6 +263,8 @@ internal fun PlayerControlsShell(
                     onScrubFinished = onScrubFinished,
                     onResizeModeClick = onResizeModeClick,
                     onSpeedClick = onSpeedClick,
+                    sleepTimerLabel = sleepTimerLabel,
+                    onSleepTimerClick = onSleepTimerClick,
                     onSubtitleClick = onSubtitleClick,
                     onAudioClick = onAudioClick,
                     onSourcesClick = onSourcesClick,
@@ -315,6 +320,8 @@ internal fun PlayerControlsShell(
                         onEpisodesClick = onEpisodesClick,
                         onNextEpisodeClick = onNextEpisodeClick,
                         onSpeedClick = onSpeedClick,
+                        sleepTimerLabel = sleepTimerLabel,
+                        onSleepTimerClick = onSleepTimerClick,
                         onResizeModeClick = onResizeModeClick,
                         onVideoSettingsClick = onVideoSettingsClick,
                         onOpenInExternalPlayer = onOpenInExternalPlayer,
@@ -625,6 +632,8 @@ private fun ProgressControls(
     onScrubFinished: (Long) -> Unit,
     onResizeModeClick: () -> Unit,
     onSpeedClick: () -> Unit,
+    sleepTimerLabel: String?,
+    onSleepTimerClick: (() -> Unit)?,
     onSubtitleClick: () -> Unit,
     onAudioClick: () -> Unit,
     onSourcesClick: (() -> Unit)? = null,
@@ -673,6 +682,13 @@ private fun ProgressControls(
                         icon = Icons.Filled.Speed,
                         onClick = onSpeedClick,
                     )
+                    if (onSleepTimerClick != null) {
+                        PlayerActionPillButton(
+                            label = sleepTimerLabel ?: stringResource(Res.string.player_sleep_timer),
+                            icon = Icons.Rounded.Bedtime,
+                            onClick = onSleepTimerClick,
+                        )
+                    }
                     PlayerActionPillButton(
                         label = stringResource(Res.string.compose_player_subs),
                         painter = subtitlesPainter,
