@@ -87,7 +87,11 @@ internal class FetchBridge : HostModule {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (t: Throwable) {
-                log.e(t) { "Fetch bridge error for $method ${redactLogLine(url)}" }
+                // The throwable is not attached: its message and stack trace can repeat the full URL.
+                log.e {
+                    "Fetch bridge error for $method ${redactLogLine(url)}: " +
+                        "${t::class.simpleName}: ${redactLogLine(t.message.orEmpty())}"
+                }
                 JsonObject(
                     mapOf(
                         "ok" to JsonPrimitive(false),
