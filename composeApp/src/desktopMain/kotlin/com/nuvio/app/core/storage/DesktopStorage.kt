@@ -23,12 +23,19 @@ internal object DesktopStorage {
     private val stores = mutableMapOf<String, Store>()
 
     val rootDir: Path by lazy {
-        resolveAppDataDir().also { Files.createDirectories(it) }
+        (dataDirOverride() ?: resolveAppDataDir()).also { Files.createDirectories(it) }
     }
 
     val cacheDir: Path by lazy {
-        resolveCacheDir().also { Files.createDirectories(it) }
+        (dataDirOverride()?.resolve("cache") ?: resolveCacheDir()).also { Files.createDirectories(it) }
     }
+
+    /**
+     * Directory that replaces the per-user data and cache directories, read only from the
+     * `boatflix.data.dir` system property (the desktop test task sets it; the packaged app never does).
+     */
+    internal fun dataDirOverride(value: String? = System.getProperty(DATA_DIR_PROPERTY)): Path? =
+        value?.takeIf { it.isNotBlank() }?.let { Paths.get(it).toAbsolutePath().normalize() }
 
     fun store(name: String): Store = synchronized(stores) {
         stores.getOrPut(name) { Store(rootDir.resolve("$name.properties")) }
@@ -271,6 +278,7 @@ internal object DesktopStorage {
         }
     }
 
+    internal const val DATA_DIR_PROPERTY = "boatflix.data.dir"
     private const val TEMP_FILE_SUFFIX = ".tmp"
     private const val MOVE_ATTEMPTS = 5
     private val staleTempFileAge: Duration = Duration.ofMinutes(1)

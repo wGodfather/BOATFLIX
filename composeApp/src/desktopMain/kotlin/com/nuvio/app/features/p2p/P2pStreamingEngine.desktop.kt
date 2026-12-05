@@ -2,6 +2,7 @@ package com.nuvio.app.features.p2p
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.diagnostics.DesktopDiagnosticsLog
+import com.nuvio.app.core.diagnostics.redactLogLine
 import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.i18n.localizedP2pMetadataUnavailable
 import com.nuvio.app.core.i18n.localizedP2pUnknownTorrentError
@@ -125,7 +126,7 @@ actual object P2pStreamingEngine {
             ensureCurrentGeneration(generation)
 
             val magnetLink = buildMagnetUri(request.infoHash, request.trackers)
-            log.d { "Starting stream: $magnetLink" }
+            log.d { "Starting stream: ${redactLogLine(magnetLink)}" }
             _state.value = P2pStreamingState.Connecting(phase = "add_magnet")
 
             val hash = api.addTorrent(magnetLink)
@@ -146,7 +147,7 @@ actual object P2pStreamingEngine {
             ensureCurrentGeneration(generation)
 
             val streamUrl = api.getStreamUrl(hash, resolvedIdx)
-            log.d { "Stream URL: $streamUrl" }
+            log.d { "Stream URL: ${redactLogLine(streamUrl)}" }
 
             startStatsPolling(hash, generation)
 
@@ -438,7 +439,8 @@ actual object P2pStreamingEngine {
             runCatching { configDir.resolve(PID_RECORD).writeText("${proc.pid()} ${ProcessHandle.current().pid()}") }
             Thread {
                 try {
-                    proc.inputStream.bufferedReader().forEachLine { line ->
+                    proc.inputStream.bufferedReader().forEachLine { raw ->
+                        val line = redactLogLine(raw, System.getProperty("user.home"))
                         log.d { "[server] $line" }
                         DesktopDiagnosticsLog.append("torrserver.log", line)
                     }

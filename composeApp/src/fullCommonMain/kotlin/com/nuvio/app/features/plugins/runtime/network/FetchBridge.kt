@@ -3,6 +3,7 @@ package com.nuvio.app.features.plugins.runtime.network
 import co.touchlab.kermit.Logger
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
+import com.nuvio.app.core.diagnostics.redactLogLine
 import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.plugins.runtime.host.HostModule
@@ -86,7 +87,7 @@ internal class FetchBridge : HostModule {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (t: Throwable) {
-                log.e(t) { "Fetch bridge error for $method $url" }
+                log.e(t) { "Fetch bridge error for $method ${redactLogLine(url)}" }
                 JsonObject(
                     mapOf(
                         "ok" to JsonPrimitive(false),

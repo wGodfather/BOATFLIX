@@ -43,6 +43,27 @@ class DesktopStorageTest {
     }
 
     @Test
+    fun data_dir_override_is_used_only_when_the_property_has_a_value() {
+        assertNull(DesktopStorage.dataDirOverride(null))
+        assertNull(DesktopStorage.dataDirOverride("  "))
+        val directory = Files.createTempDirectory("desktop-storage-override")
+        try {
+            assertEquals(directory.toAbsolutePath().normalize(), DesktopStorage.dataDirOverride(directory.resolve("x/..").toString()))
+        } finally {
+            Files.deleteIfExists(directory)
+        }
+    }
+
+    @Test
+    fun test_runs_with_the_override_never_use_the_per_user_directory() {
+        val configured = System.getProperty(DesktopStorage.DATA_DIR_PROPERTY) ?: return
+        val expected = checkNotNull(DesktopStorage.dataDirOverride(configured))
+        assertEquals(expected, DesktopStorage.rootDir)
+        assertEquals(expected.resolve("cache"), DesktopStorage.cacheDir)
+        assertTrue(Files.isDirectory(DesktopStorage.rootDir))
+    }
+
+    @Test
     fun unchanged_operations_do_not_rewrite_the_store() {
         val directory = Files.createTempDirectory("desktop-storage-test")
         val file = directory.resolve("preferences.properties")

@@ -1331,6 +1331,34 @@ tasks.matching {
     dependsOn(":desktopSentry:generateSentryDebugMetaPropertiesjava")
 }
 
+// Desktop tests keep their data, logs and caches under build/ instead of the user's BOATFLIX directory.
+// CI's storage isolation test checks the real APPDATA resolution itself, so it runs without the override.
+val desktopTestDataDir = layout.buildDirectory.dir("desktop-test-data")
+tasks.withType<org.gradle.api.tasks.testing.Test>().matching { it.name == "desktopTest" }.configureEach {
+    if (System.getenv("BOATFLIX_STORAGE_ISOLATION_TEST") != "true") {
+        val dataDir = desktopTestDataDir.get().asFile
+        systemProperty("boatflix.data.dir", dataDir.absolutePath)
+        // A checkout without Git LFS content holds pointer files in place of TorrServer and ffprobe.
+        // The tests that start them then use the copies the installed app has already unpacked.
+        val installedData = System.getenv("APPDATA")?.let { File(it, "BOATFLIX") }
+        val installedCache = System.getenv("LOCALAPPDATA")?.let { File(it, "BOATFLIX/Cache") }
+        doFirst {
+            fun seed(from: File?, to: File) {
+                if (from == null || !from.isDirectory) return
+                from.walkTopDown().filter { it.isFile && it.length() > 1_000_000L }.forEach { source ->
+                    val target = File(to, source.relativeTo(from).path)
+                    if (target.length() != source.length()) {
+                        target.parentFile.mkdirs()
+                        source.copyTo(target, overwrite = true)
+                    }
+                }
+            }
+            seed(installedData?.resolve("torrserver/bin"), dataDir.resolve("torrserver/bin"))
+            seed(installedCache?.resolve("stream-verification"), dataDir.resolve("cache/stream-verification"))
+        }
+    }
+}
+
 compose.desktop {
     application {
         mainClass = "com.nuvio.app.MainKt"
