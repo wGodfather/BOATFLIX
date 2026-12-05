@@ -714,6 +714,14 @@ private fun PlaybackSettingsSection(
                         isTablet = isTablet,
                         onCheckedChange = P2pSettingsRepository::setHideTorrentStats,
                     )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_p2p_upload_title),
+                        description = stringResource(Res.string.settings_p2p_upload_subtitle),
+                        checked = p2pSettings.enableUpload,
+                        isTablet = isTablet,
+                        onCheckedChange = P2pSettingsRepository::setEnableUpload,
+                    )
                     if (!isDesktop) {
                         SettingsGroupDivider(isTablet = isTablet)
                         SettingsNavigationRow(

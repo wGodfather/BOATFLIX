@@ -364,7 +364,8 @@ actual object P2pStreamingEngine {
         // The user's P2P cache size and a higher peer limit (see TorrServerSettings.kt) for an instance directory.
         private val settingsJson: (File) -> String = { configDir ->
             P2pSettingsRepository.ensureLoaded()
-            torrServerSettingsJson(P2pSettingsRepository.uiState.value.cacheSize, configDir.resolve("cache"))
+            val settings = P2pSettingsRepository.uiState.value
+            torrServerSettingsJson(settings.cacheSize, configDir.resolve("cache"), settings.enableUpload)
         },
         // Whether a running server may be restarted to apply changed settings (nothing is using it).
         private val canRestart: () -> Boolean = { true },

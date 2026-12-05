@@ -2391,6 +2391,8 @@
     <string name="settings_p2p_subtitle">Allow peer-to-peer (torrent) streams</string>
     <string name="settings_p2p_hide_stats_title">Hide torrent stats</string>
     <string name="settings_p2p_hide_stats_subtitle">Hide buffer, seeds, peers and download speed during loading and playback</string>
+    <string name="settings_p2p_upload_title">Upload to other peers</string>
+    <string name="settings_p2p_upload_subtitle">Share the parts you have downloaded while a torrent plays. Turning this off stops upload traffic, but some sources may download more slowly.</string>
     <string name="settings_p2p_profile_title">Torrent profile</string>
     <string name="settings_p2p_profile_soft">Soft</string>
     <string name="settings_p2p_profile_balanced">Balanced</string>

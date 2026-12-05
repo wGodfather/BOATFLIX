@@ -30,6 +30,15 @@ class TorrServerSettingsTest {
         assertEquals("", settings["TorrentsSavePath"]!!.jsonPrimitive.content)
     }
 
+    @Test fun `uploading follows the user's setting`() {
+        fun disableUpload(enableUpload: Boolean) =
+            Json.parseToJsonElement(torrServerSettingsJson(P2pCacheSize.GB_2, File("C:\\data\\cache"), enableUpload))
+                .jsonObject["BitTorr"]!!.jsonObject["DisableUpload"]!!.jsonPrimitive.boolean
+        assertFalse(disableUpload(enableUpload = true))
+        assertTrue(disableUpload(enableUpload = false))
+        assertFalse(bitTorr(P2pCacheSize.GB_2)["DisableUpload"]!!.jsonPrimitive.boolean, "uploading stays on by default")
+    }
+
     @Test fun `peer limit is raised above TorrServer's default of 25 and the port stays dynamic`() {
         val settings = bitTorr(P2pCacheSize.GB_2)
         assertEquals(200, settings["ConnectionsLimit"]!!.jsonPrimitive.content.toInt())

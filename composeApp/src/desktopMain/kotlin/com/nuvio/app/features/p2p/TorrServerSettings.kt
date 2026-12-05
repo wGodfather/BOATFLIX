@@ -12,9 +12,14 @@ internal const val TORRSERVER_CONNECTIONS_LIMIT = 200
 /**
  * settings.json written before each TorrServer launch. The user's P2P cache size becomes a disk
  * cache (deep read-ahead for 4K); "none" keeps a 256 MiB RAM cache. Everything else stays at
- * TorrServer's defaults except the per-torrent peer limit, which the default of 25 starves 4K sources of.
+ * TorrServer's defaults except the per-torrent peer limit, which the default of 25 starves 4K sources of,
+ * and uploading, which follows the user's P2P setting.
  */
-internal fun torrServerSettingsJson(cacheSize: P2pCacheSize, cacheDirectory: File): String {
+internal fun torrServerSettingsJson(
+    cacheSize: P2pCacheSize,
+    cacheDirectory: File,
+    enableUpload: Boolean = true,
+): String {
     val useDisk = cacheSize.bytes > 0L
     val settings = buildJsonObject {
         putJsonObject("BitTorr") {
@@ -32,7 +37,7 @@ internal fun torrServerSettingsJson(cacheSize: P2pCacheSize, cacheDirectory: Fil
             put("DisablePEX", false)
             put("DisableTCP", false)
             put("DisableUTP", false)
-            put("DisableUpload", false)
+            put("DisableUpload", !enableUpload)
             put("DownloadRateLimit", 0)
             put("UploadRateLimit", 0)
             put("EnableLPD", true)
