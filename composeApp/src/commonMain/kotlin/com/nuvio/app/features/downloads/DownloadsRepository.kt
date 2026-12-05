@@ -26,7 +26,6 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
 object DownloadsRepository {
-    private const val MaxDownloadAttempts = 3
     private const val PartialRemovalRetries = 5
     private const val PartialRemovalRetryDelayMs = 1_000L
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -387,7 +386,7 @@ object DownloadsRepository {
         if (current.status == DownloadStatus.Downloading) startDownload(current)
     }
 
-    private fun startDownload(item: DownloadItem, attempt: Int = 1) {
+    private fun startDownload(item: DownloadItem, retryBudget: DownloadRetryBudget = DownloadRetryBudget()) {
         // Downloader callbacks run on IO threads, possibly before start() returns and possibly long
         // after the attempt was cancelled: a torrent read blocks until the next piece arrives, and
         // pausing cannot interrupt the finally block that drops the torrent. Every callback is fenced
@@ -395,6 +394,7 @@ object DownloadsRepository {
         // is queued behind it instead of appending to the same partial file from two threads.
         val token = attempts.reserve(item) ?: return
         val rate = DownloadRateEstimator()
+        val attemptBytes = DownloadAttemptBytes()
         val request = DownloadPlatformRequest(
             item = item,
             refreshHlsSource = if (item.isHlsDownload) ({ refreshHlsRequest(item) }) else null,
@@ -422,6 +422,7 @@ object DownloadsRepository {
             request = request,
             onProgress = progress@{ downloadedBytes, totalBytes ->
                 if (!attempts.isCurrent(token)) return@progress
+                attemptBytes.record(downloadedBytes)
                 val now = DownloadsClock.nowEpochMs()
                 val speed = rate.sample(downloadedBytes, now)
                 mutateItem(item.id) { current ->
@@ -485,14 +486,17 @@ object DownloadsRepository {
                     return@onFailure
                 }
                 val current = _uiState.value.items.firstOrNull { it.id == item.id }
-                if (current?.status == DownloadStatus.Downloading && attempt < MaxDownloadAttempts) {
-                    // A short pause first: an immediate retry hits the same transient server error.
+                val (startBytes, reachedBytes) = attemptBytes.startAndReached()
+                val nextBudget = nextDownloadRetryBudget(retryBudget, startBytes, reachedBytes)
+                if (current?.status == DownloadStatus.Downloading && nextBudget != null) {
+                    // A pause first, longer after each attempt without progress: an immediate retry
+                    // hits the same transient server error.
                     repositoryScope.launch {
-                        delay(downloadRetryDelayMs(attempt))
+                        delay(downloadRetryDelayMs(nextBudget.failuresWithoutProgress))
                         val latest = _uiState.value.items.firstOrNull { it.id == item.id }
                         // Paused, removed or resumed by the user meanwhile: that action owns the item now.
                         if (latest?.status == DownloadStatus.Downloading && !attempts.isLive(item.id)) {
-                            startDownload(latest, attempt + 1)
+                            startDownload(latest, nextBudget)
                         }
                     }
                     return@onFailure
@@ -722,7 +726,7 @@ private fun buildFileName(
         else -> sourceUrl.fileExtensionFromUrl()
     }
     return buildString {
-        append(baseTitle.sanitizeFileName().ifBlank { "download" }.take(92))
+        append(sanitizeDownloadFileName(baseTitle))
         append('_')
         append(downloadId)
         append('.')
@@ -730,8 +734,42 @@ private fun buildFileName(
     }
 }
 
-private fun String.sanitizeFileName(): String =
-    trim().replace(Regex("[^A-Za-z0-9._ -]"), "_")
+private const val MaxDownloadFileTitleChars = 92
+
+// ext4 and f2fs (Linux, Android) allow 255 bytes per name; the id, extension and the longest
+// sidecar suffix (".part.torrent_identity") follow the title.
+private const val MaxDownloadFileTitleUtf8Bytes = 180
+
+private const val ForbiddenFileNameChars = "\\/:*?\"<>|"
+
+/**
+ * The title part of a download file name: letters and digits of every script are kept; only what
+ * a file system forbids (Windows reserved characters, control characters, trailing dots and
+ * spaces) is replaced or dropped. At most [MaxDownloadFileTitleChars] characters (a surrogate pair
+ * counts once and is never split) and [MaxDownloadFileTitleUtf8Bytes] UTF-8 bytes; never empty.
+ */
+internal fun sanitizeDownloadFileName(value: String): String {
+    val cleaned = buildString {
+        for (c in value.trim()) append(if (c in ForbiddenFileNameChars || c.isISOControl()) '_' else c)
+    }
+    val limited = StringBuilder()
+    var chars = 0
+    var bytes = 0
+    var index = 0
+    while (index < cleaned.length && chars < MaxDownloadFileTitleChars) {
+        val end = if (cleaned[index].isHighSurrogate() && index + 1 < cleaned.length &&
+            cleaned[index + 1].isLowSurrogate()
+        ) index + 2 else index + 1
+        val piece = cleaned.substring(index, end)
+        val pieceBytes = piece.encodeToByteArray().size
+        if (bytes + pieceBytes > MaxDownloadFileTitleUtf8Bytes) break
+        limited.append(piece)
+        chars += 1
+        bytes += pieceBytes
+        index = end
+    }
+    return limited.toString().trimEnd { it == '.' || it.isWhitespace() }.ifEmpty { "download" }
+}
 
 private fun String.fileExtensionFromUrl(): String {
     val withoutQuery = substringBefore('?').substringBefore('#')

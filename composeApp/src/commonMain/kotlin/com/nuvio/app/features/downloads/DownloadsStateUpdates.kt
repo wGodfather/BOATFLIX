@@ -54,5 +54,54 @@ internal fun shouldPersistDownloads(progressOnly: Boolean, nowEpochMs: Long, las
         nowEpochMs < lastPersistAtEpochMs ||
         nowEpochMs - lastPersistAtEpochMs >= DownloadProgressPersistIntervalMs
 
-/** Pause before automatic retry [attempt] + 1: 2 s, then 4 s. */
-internal fun downloadRetryDelayMs(attempt: Int): Long = 2_000L shl (attempt - 1).coerceIn(0, 4)
+/** Failed attempts in a row without new bytes after which a download is marked failed. */
+internal const val MaxDownloadFailuresWithoutProgress = 3
+
+/** Automatic retry state of one download, carried from one attempt to the next. */
+internal data class DownloadRetryBudget(
+    /** Failed attempts in a row that reached no byte beyond [bestBytes]. */
+    val failuresWithoutProgress: Int = 0,
+    /** The most bytes any earlier attempt reported. */
+    val bestBytes: Long = 0L,
+)
+
+/**
+ * The budget for the next automatic attempt after one that failed having reported [startBytes]
+ * first and [reachedBytes] at most, or null when the download is to be marked failed. An attempt
+ * that got past every earlier one does not count against the limit; only bytes beyond [bestBytes]
+ * count, so a source that restarts from zero each time cannot retry forever.
+ */
+internal fun nextDownloadRetryBudget(
+    budget: DownloadRetryBudget,
+    startBytes: Long,
+    reachedBytes: Long,
+): DownloadRetryBudget? {
+    val madeProgress = reachedBytes > maxOf(startBytes, budget.bestBytes)
+    val failures = if (madeProgress) 0 else budget.failuresWithoutProgress + 1
+    if (failures >= MaxDownloadFailuresWithoutProgress) return null
+    return DownloadRetryBudget(failures, maxOf(budget.bestBytes, reachedBytes))
+}
+
+/** Pause before the next automatic attempt: 5 s after progress, then 10 s, 20 s, ..., at most 60 s. */
+internal fun downloadRetryDelayMs(failuresWithoutProgress: Int): Long =
+    minOf(5_000L shl failuresWithoutProgress.coerceIn(0, 4), 60_000L)
+
+/** The first and the highest byte count one attempt reported. Downloader callbacks run on IO threads. */
+internal class DownloadAttemptBytes {
+    private val lock = SynchronizedObject()
+    private var first: Long? = null
+    private var highest = 0L
+
+    fun record(bytes: Long) {
+        synchronized(lock) {
+            if (first == null) first = bytes
+            highest = maxOf(highest, bytes)
+        }
+    }
+
+    /** (first, highest); (0, 0) when nothing was reported. */
+    fun startAndReached(): Pair<Long, Long> = synchronized(lock) {
+        val start = first ?: 0L
+        start to maxOf(start, highest)
+    }
+}

@@ -24,8 +24,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.downloads_error_not_enough_space
+import nuvio.composeapp.generated.resources.downloads_error_stalled
 import org.jetbrains.compose.resources.getString
 import java.awt.Desktop
 import java.io.File
@@ -55,12 +58,12 @@ internal actual object DownloadsPlatformDownloader {
     private val downloadsDir: File
         get() = File(DesktopStorage.rootDir.resolve("downloads").also { it.createDirectories() }.toUri())
 
-    actual fun restoreItem(item: DownloadItem): DownloadItem =
-        if (item.status == DownloadStatus.Downloading) {
-            item.copy(status = DownloadStatus.Paused, errorMessage = null)
-        } else {
-            item
-        }
+    /**
+     * A record still Downloading at load time was interrupted by the app closing (a pause is stored
+     * as Paused): it stays Downloading, so the repository starts it again and the transfer resumes
+     * its partial file (HTTP range request, torrent identity check, HLS checkpoint).
+     */
+    actual fun restoreItem(item: DownloadItem): DownloadItem = restoreDesktopDownloadItem(item)
 
     actual fun start(
         request: DownloadPlatformRequest,
@@ -317,11 +320,19 @@ internal actual object DownloadsPlatformDownloader {
                     ensureActive()
                     // A torrent stream delivers whole pieces, so this read can block for minutes.
                     // Pausing interrupts it instead of waiting for the next piece; the closed-stream
-                    // IOException that follows is the cancellation, not a failure.
+                    // IOException that follows is the cancellation, not a failure. A read that gets
+                    // no byte for DownloadStallTimeoutMs is interrupted the same way and fails the attempt.
+                    val readStartedAtMs = System.nanoTime() / 1_000_000L
                     val read = try {
-                        runInterruptible { input.read(buffer) }
+                        withTimeout(DownloadStallTimeoutMs) { runInterruptible { input.read(buffer) } }
+                    } catch (error: TimeoutCancellationException) {
+                        ensureActive()
+                        throw IOException(downloadStalledMessage())
                     } catch (error: IOException) {
                         ensureActive()
+                        if (isDownloadStalled(readStartedAtMs, System.nanoTime() / 1_000_000L)) {
+                            throw IOException(downloadStalledMessage())
+                        }
                         throw error
                     }
                     if (read <= 0) break
@@ -668,6 +679,23 @@ private const val DownloadDiskReserveBytes = 256L * 1024 * 1024
 internal fun hasRoomForDownload(usableBytes: Long, remainingBytes: Long?): Boolean =
     remainingBytes == null || remainingBytes <= 0L || usableBytes <= 0L ||
         usableBytes - DownloadDiskReserveBytes >= remainingBytes
+
+/** A transfer that receives no byte for this long is stalled: its attempt fails (and may be retried). */
+internal const val DownloadStallTimeoutMs = 3L * 60L * 1_000L
+
+/** True once no byte has arrived since [lastByteAtMs] for [DownloadStallTimeoutMs] (monotonic clock). */
+internal fun isDownloadStalled(lastByteAtMs: Long, nowMs: Long): Boolean =
+    nowMs - lastByteAtMs >= DownloadStallTimeoutMs
+
+private fun downloadStalledMessage(): String {
+    val minutes = (DownloadStallTimeoutMs / 60_000L).toInt()
+    return runCatching { runBlocking { getString(Res.string.downloads_error_stalled, minutes) } }
+        .getOrDefault("No data arrived for $minutes minutes, so the download stopped. Check the connection or the source and try again.")
+}
+
+/** An interrupted transfer stays Downloading (and restarts); other records are unchanged. */
+internal fun restoreDesktopDownloadItem(item: DownloadItem): DownloadItem =
+    if (item.status == DownloadStatus.Downloading) item.copy(errorMessage = null) else item
 
 private fun notEnoughSpaceMessage(remainingBytes: Long): String {
     val needed = formatDownloadBytes(remainingBytes + DownloadDiskReserveBytes)

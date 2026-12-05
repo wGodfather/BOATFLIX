@@ -26,7 +26,8 @@ internal const val DownloadLeftoverMinAgeMs = 10L * 60L * 1_000L
 private val downloadPartialSuffixes = listOf(".part", ".part.torrent_identity", ".hls_state", DownloadRemovalMarkerSuffix)
 
 // buildFileName in DownloadsRepository: "<sanitized title, max 92>_<base36 time>_<base36 ordinal>.<ext>".
-private val downloadFileNamePattern = Regex("[A-Za-z0-9._ -]{1,92}_[0-9a-z]+_[0-9a-z]+\\.[a-z0-9]{2,5}")
+// The title is sanitizeDownloadFileName's output (older versions kept only [A-Za-z0-9._ -], a subset).
+private val downloadFileNamePattern = Regex("[^\\\\/:*?\"<>|\\x00-\\x1F\\x7F]{1,92}_[0-9a-z]+_[0-9a-z]+\\.[a-z0-9]{2,5}")
 
 /** The download file a partial or sidecar belongs to, or null when [name] is not one of the app's own. */
 internal fun downloadPartialBaseName(name: String): String? {
