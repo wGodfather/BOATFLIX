@@ -72,7 +72,7 @@ internal data class SettingsSearchEntry(
 ) {
     val searchableText: String = listOf(title, description, page, section, category)
         .joinToString(separator = " ")
-        .lowercase()
+        .foldForSettingsSearch()
 
     val contextLabel: String = listOf(page, section)
         .filter { it.isNotBlank() }
@@ -1265,13 +1265,36 @@ private fun SettingsSearchEmptyState(isTablet: Boolean) {
     }
 }
 
+/**
+ * Lowercases and folds the letters people leave out when typing a search: "izleme" must find
+ * "İzlemeye devam" and "altyazi" must find "Altyazı". Kotlin's lowercase() turns "İ" into "i" plus a
+ * combining dot (U+0307), which never matches a typed "i".
+ */
+internal fun String.foldForSettingsSearch(): String {
+    val lowered = lowercase()
+    return buildString(lowered.length) {
+        for (char in lowered) {
+            when (char) {
+                '̇' -> Unit
+                'ı' -> append('i')
+                'ş' -> append('s')
+                'ç' -> append('c')
+                'ğ' -> append('g')
+                'ö' -> append('o')
+                'ü' -> append('u')
+                else -> append(char)
+            }
+        }
+    }
+}
+
 private fun settingsSearchResults(
     query: String,
     entries: List<SettingsSearchEntry>,
 ): List<SettingsSearchEntry> {
     val terms = query
         .trim()
-        .lowercase()
+        .foldForSettingsSearch()
         .split(Regex("\\s+"))
         .filter { it.isNotBlank() }
 
