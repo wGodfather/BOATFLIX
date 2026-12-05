@@ -1,5 +1,9 @@
 package com.nuvio.app.features.search
 
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +42,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -104,6 +113,7 @@ fun SearchScreen(
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
 ) {
     val focusRequester = remember { FocusRequester() }
+    val searchKeyboard = LocalSoftwareKeyboardController.current
     var isSearchFocused by remember { mutableStateOf(false) }
 
     ScreenActivityEffect(listState) { screenActive ->
@@ -197,13 +207,20 @@ fun SearchScreen(
             }
     }
 
-    ScreenActivityEffect(query, lastRequestedQuery, uiState.isLoading, uiState.sections) { screenActive ->
-        if (!screenActive) return@ScreenActivityEffect
-        val normalizedQuery = query.trim()
-        if (normalizedQuery.isBlank()) return@ScreenActivityEffect
-        if (lastRequestedQuery != normalizedQuery) return@ScreenActivityEffect
-        if (uiState.isLoading || uiState.sections.isEmpty()) return@ScreenActivityEffect
-        SearchHistoryRepository.recordSearch(normalizedQuery)
+    // History only keeps committed queries: opening a result or pressing Enter, never a debounce pause.
+    val onSearchResultClick: ((MetaPreview) -> Unit)? = remember(onPosterClick) {
+        onPosterClick?.let { open ->
+            { preview: MetaPreview ->
+                SearchHistoryRepository.recordSearch(query)
+                open(preview)
+            }
+        }
+    }
+    val onSearchPersonClick: (PersonSearchPreview) -> Unit = remember(onPersonClick) {
+        { person: PersonSearchPreview ->
+            SearchHistoryRepository.recordSearch(query)
+            onPersonClick(person)
+        }
     }
 
     ScreenActivityEffect(networkStatusUiState.condition, query, addonRefreshKey) { screenActive ->
@@ -257,6 +274,9 @@ fun SearchScreen(
         val homeSectionPadding = remember(maxWidth) {
             homeSectionHorizontalPaddingForWidth(maxWidth.value)
         }
+        val keyedSearchSections = remember(uiState.sections) {
+            uiState.sections.withDuplicateSafeLazyKeys { section -> section.key }
+        }
         val headerTitle = when {
             query.isNotBlank() -> stringResource(Res.string.compose_nav_search)
             discoverInFocus -> stringResource(Res.string.compose_search_discover_title)
@@ -300,7 +320,24 @@ fun SearchScreen(
                                 .onFocusChanged {
                                     isSearchFocused = it.isFocused
                                     if (query.isNotBlank() && !TvMode.isTv) focusRequester.captureFocus()
+                                }
+                                // On TV, Enter on the field gate means "start editing", not "search".
+                                .onPreviewKeyEvent { event ->
+                                    if (!TvMode.isTv && event.type == KeyEventType.KeyUp &&
+                                        (event.key == Key.Enter || event.key == Key.NumPadEnter)
+                                    ) {
+                                        SearchHistoryRepository.recordSearch(query)
+                                    }
+                                    false
                                 },
+                            // The on-screen keyboard's search key commits the query to the history too.
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    SearchHistoryRepository.recordSearch(query)
+                                    searchKeyboard?.hide()
+                                },
+                            ),
                             trailingContent = if (query.isNotBlank()) {
                                 {
                                     IconButton(onClick = { query = "" }) {
@@ -411,7 +448,7 @@ fun SearchScreen(
                     else -> {
                         val anchor = uiState.sections.indexOfFirst { it.title.contains("trend", ignoreCase = true) }
                             .coerceAtLeast(0)
-                        uiState.sections.withDuplicateSafeLazyKeys { section -> section.key }.forEachIndexed { index, keyedSection ->
+                        keyedSearchSections.forEachIndexed { index, keyedSection ->
                         item(key = keyedSection.lazyKey) {
                             val section = keyedSection.value
                             HomeCatalogRowSection(
@@ -419,17 +456,17 @@ fun SearchScreen(
                                 modifier = Modifier.padding(bottom = 12.dp),
                                 watchedKeys = watchedUiState.watchedKeys,
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                                onPosterClick = onPosterClick,
+                                onPosterClick = onSearchResultClick,
                                 onPosterLongClick = onPosterLongClick,
                             )
                         }
                         if (index == anchor && peopleState.query == normalizedQuery) item(key = "search_people") {
-                            SearchPeopleRow(peopleState, homeSectionPadding, onPersonClick,
+                            SearchPeopleRow(peopleState, homeSectionPadding, onSearchPersonClick,
                                 onRetry = { PersonSearchRepository.search(normalizedQuery, force = true) })
                         }
                         }
                         if (uiState.sections.isEmpty() && peopleState.query == normalizedQuery) item(key = "search_people") {
-                            SearchPeopleRow(peopleState, homeSectionPadding, onPersonClick,
+                            SearchPeopleRow(peopleState, homeSectionPadding, onSearchPersonClick,
                                 onRetry = { PersonSearchRepository.search(normalizedQuery, force = true) })
                         }
                         if (uiState.isLoading) {

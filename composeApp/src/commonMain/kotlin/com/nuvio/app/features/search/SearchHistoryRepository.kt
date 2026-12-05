@@ -104,7 +104,8 @@ internal fun applySearchHistoryEntry(
     buildList {
         add(query)
         current.forEach { existing ->
-            if (existing != query && size < limit) {
+            // Also drops older half-typed versions of this query ("bre" when "breaking bad" is added).
+            if (!query.startsWith(existing, ignoreCase = true) && size < limit) {
                 add(existing)
             }
         }
