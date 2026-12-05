@@ -122,6 +122,9 @@ fun CatalogScreen(
     var headerHeightPx by remember { mutableIntStateOf(0) }
     val gridFocus = remember { FocusRequester() }
     var observedOfflineState by remember { mutableStateOf(false) }
+    val keyedItems = remember(uiState.items) {
+        uiState.items.withDuplicateSafeLazyKeys { item -> item.stableKey() }
+    }
 
     LaunchedEffect(target, homeCatalogSettingsUiState.hideUnreleasedContent) {
         CatalogRepository.load(
@@ -256,7 +259,7 @@ fun CatalogScreen(
                     }
                 } else {
                     items(
-                        items = uiState.items.withDuplicateSafeLazyKeys { item -> item.stableKey() },
+                        items = keyedItems,
                         key = { item -> item.lazyKey },
                     ) { keyedItem ->
                         val item = keyedItem.value

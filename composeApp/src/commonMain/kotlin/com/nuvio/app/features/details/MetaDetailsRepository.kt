@@ -49,7 +49,8 @@ object MetaDetailsRepository {
     val uiState: StateFlow<MetaDetailsUiState> = _uiState.asStateFlow()
     private var activeRequestKey: String? = null
     private var activeLoadJob: Job? = null
-    private val cachedMetaByRequestKey = mutableMapOf<String, CachedMetaEntry>()
+    // Full metas (episodes, cast, recommendations) are large; keep only recently opened titles.
+    private val cachedMetaByRequestKey = MetaDetailsLruCache<String, CachedMetaEntry>(maxSize = 40)
 
     fun load(type: String, id: String) {
         log.d { "load() called — type=$type id=$id" }

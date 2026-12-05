@@ -408,6 +408,9 @@ private fun TabbedGridContent(
             } else {
                 GridCells.Fixed(columns)
             }
+            val keyedTabItems = remember(selectedTab.items) {
+                selectedTab.items.withDuplicateSafeLazyKeys { item -> item.stableKey() }
+            }
 
             when {
                 selectedTab.isLoading && selectedTab.items.isEmpty() -> LoadingIndicator()
@@ -428,7 +431,7 @@ private fun TabbedGridContent(
                             verticalArrangement = Arrangement.spacedBy(if (isDesktop) 18.dp else 14.dp),
                         ) {
                             items(
-                                items = selectedTab.items.withDuplicateSafeLazyKeys { item -> item.stableKey() },
+                                items = keyedTabItems,
                                 key = { item -> item.lazyKey },
                             ) { keyedItem ->
                                 val item = keyedItem.value
@@ -485,6 +488,7 @@ private fun RowsContent(
     onPosterClick: (MetaPreview) -> Unit,
 ) {
     val sections = FolderDetailRepository.getCatalogSectionsForRows()
+    val keyedSections = remember(sections) { sections.withDuplicateSafeLazyKeys { it.key } }
     val listState = rememberLazyListState()
 
     if (uiState.isLoading && sections.isEmpty()) {
@@ -519,7 +523,7 @@ private fun RowsContent(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             items(
-                items = sections.withDuplicateSafeLazyKeys { it.key },
+                items = keyedSections,
                 key = { it.lazyKey },
             ) { keyedSection ->
                 val section = keyedSection.value
