@@ -11,6 +11,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.nuvio.app.core.auth.AuthStorage
 import com.nuvio.app.core.network.ServerConfigurationStorage
+import com.nuvio.app.core.diagnostics.ProcessExitReporter
 import com.nuvio.app.core.diagnostics.SentryInitializer
 import com.nuvio.app.core.deeplink.handleAppUrl
 import com.nuvio.app.core.storage.PlatformLocalAccountDataCleaner
@@ -90,6 +91,7 @@ open class MainActivity : AppCompatActivity() {
         AppIconPlatform.initialize(applicationContext)
         SentrySettingsStorage.initialize(applicationContext)
         SentryInitializer.start(application)
+        ProcessExitReporter.reportPreviousExit(applicationContext)
         super.onCreate(savedInstanceState)
         uiRefreshRateController = UiRefreshRateController(this).also { it.initialize() }
         window.setBackgroundDrawableResource(R.color.nuvio_background)
