@@ -17,6 +17,8 @@ import com.nuvio.app.features.collection.CollectionSource
 import com.nuvio.app.features.collection.TmdbCollectionSourceResolver
 import com.nuvio.app.features.collection.catalogRouteKey
 import com.nuvio.app.features.collection.findCollectionCatalog
+import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.streams.StreamLinkCacheStorage
 import com.nuvio.app.features.trakt.TraktPublicListSourceResolver
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.isDesktop
@@ -90,7 +92,20 @@ object HomeRepository {
 
         activeJob?.cancel()
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+        val profileId = ProfileRepository.activeProfileId
         activeJob = scope.launch {
+            // Cold start (or after clear()): show the last rows saved for this profile and catalog set
+            // while the refresh below replaces them.
+            if (cachedSections.isEmpty()) {
+                restoreDiskCachedSections(requestKey, profileId)?.let { restored ->
+                    if (activeRequestKey != requestKey) return@launch
+                    cachedSections = restored
+                    publishCurrentState(
+                        isLoading = true,
+                        requestKey = requestKey,
+                    )
+                }
+            }
             val prioritizedRequests = prioritizeDefinitions(
                 definitions = requests,
                 snapshot = HomeCatalogSettingsRepository.snapshot(),
@@ -171,7 +186,35 @@ object HomeRepository {
                 refreshSources = true,
                 requestKey = requestKey,
             )
+            persistShownSections(
+                definitions = requests,
+                requestKey = requestKey,
+                profileId = profileId,
+            )
         }
+    }
+
+    private fun restoreDiskCachedSections(requestKey: String, profileId: Int): Map<String, HomeCatalogSection>? =
+        decodeHomeSectionsDiskCache(StreamLinkCacheStorage.loadEntry(HOME_SECTIONS_DISK_CACHE_STORAGE_KEY))
+            ?.restoreSectionsFor(requestKey = requestKey, profileId = profileId)
+
+    /** Runs on [scope] (Dispatchers.Default) once a refresh has completed, never per incremental publish. */
+    private fun persistShownSections(
+        definitions: List<HomeCatalogDefinition>,
+        requestKey: String,
+        profileId: Int,
+    ) {
+        if (currentRequestKey != requestKey || ProfileRepository.activeProfileId != profileId) return
+        val preferences = HomeCatalogSettingsRepository.snapshot().preferences
+        val shownSections = definitions
+            .filter { definition -> preferences[definition.key]?.enabled != false }
+            .mapNotNull { definition -> cachedSections[definition.cacheKey]?.let { definition.cacheKey to it } }
+        val cache = buildHomeSectionsDiskCache(
+            profileId = profileId,
+            requestKey = requestKey,
+            sectionsByCacheKey = shownSections,
+        ) ?: return
+        StreamLinkCacheStorage.saveEntry(HOME_SECTIONS_DISK_CACHE_STORAGE_KEY, encodeHomeSectionsDiskCache(cache))
     }
 
     fun applyCurrentSettings() {
@@ -513,6 +556,10 @@ private const val HOME_CATALOG_PREVIEW_FETCH_LIMIT = 18
 private const val DESKTOP_HOME_CATALOG_PREVIEW_FETCH_LIMIT = 64
 private const val DESKTOP_HOME_CATALOG_PREVIEW_MAX_PAGES = 4
 private const val HOME_CATALOG_PUBLISH_COALESCE_MS = 120L
+
+// Stored through StreamLinkCacheStorage: a profile-scoped key/value cache on Android, desktop and iOS
+// that every platform's sign-out wipe already removes (iOS removes keys starting with "stream_link_").
+private const val HOME_SECTIONS_DISK_CACHE_STORAGE_KEY = "stream_link_home_sections_v1"
 
 private fun prioritizeDefinitions(
     definitions: List<HomeCatalogDefinition>,
