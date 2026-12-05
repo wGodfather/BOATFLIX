@@ -77,6 +77,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -115,6 +116,8 @@ import nuvio.composeapp.generated.resources.compose_auth_tagline
 import nuvio.composeapp.generated.resources.compose_auth_terms_link
 import nuvio.composeapp.generated.resources.compose_auth_terms_prefix
 import nuvio.composeapp.generated.resources.compose_auth_welcome_back
+import nuvio.composeapp.generated.resources.compose_auth_hide_password
+import nuvio.composeapp.generated.resources.compose_auth_show_password
 import org.jetbrains.compose.resources.stringResource
 
 internal val AuthTextPrimary = Color(0xFFF5F7F8)
@@ -964,13 +967,16 @@ private fun AuthTextField(
                 modifier = Modifier
                     .size(30.dp)
                     .clip(RoundedCornerShape(15.dp))
-                    .clickable(onClick = onPasswordVisibilityToggle),
+                    .clickable(role = Role.Button, onClick = onPasswordVisibilityToggle),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff
                     else Icons.Rounded.Visibility,
-                    contentDescription = null,
+                    contentDescription = stringResource(
+                        if (passwordVisible) Res.string.compose_auth_hide_password
+                        else Res.string.compose_auth_show_password,
+                    ),
                     modifier = Modifier.size(metrics.passwordIconSize),
                     tint = AuthTextSecondary,
                 )
