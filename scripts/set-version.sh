@@ -10,6 +10,7 @@ BASE_VERSION=""
 BASE_CODE=""
 DESKTOP_VERSION=""
 DESKTOP_CODE=""
+UPGRADE_BASELINE=""
 DRY_RUN=false
 SHOW=false
 
@@ -26,6 +27,7 @@ Options:
   --base-code CODE        Set the upstream/mobile build code.
   --desktop VERSION       Set the desktop app release version.
   --desktop-code CODE     Set the desktop app build code.
+  --baseline VERSION      Set the published release that CI upgrade tests start from.
   --dry-run               Print changes without writing files.
   --show                  Print current configured versions.
   -h, --help              Show this help.
@@ -110,14 +112,16 @@ write_key() {
 }
 
 print_current_versions() {
-  local base_version base_code desktop_version desktop_code
+  local base_version base_code desktop_version desktop_code upgrade_baseline
   base_version="$(read_key "$BASE_VERSION_FILE" "MARKETING_VERSION")"
   base_code="$(read_key "$BASE_VERSION_FILE" "CURRENT_PROJECT_VERSION")"
   desktop_version="$(read_key "$DESKTOP_VERSION_FILE" "VERSION_NAME")"
   desktop_code="$(read_key "$DESKTOP_VERSION_FILE" "VERSION_CODE")"
+  upgrade_baseline="$(read_key "$DESKTOP_VERSION_FILE" "UPGRADE_BASELINE_VERSION")"
 
   echo "Base/mobile: ${base_version:-unset} (${base_code:-unset})"
   echo "Desktop:     ${desktop_version:-unset} (${desktop_code:-unset})"
+  echo "Upgrade baseline: ${upgrade_baseline:-unset}"
 }
 
 queue_change() {
@@ -160,6 +164,11 @@ while [[ $# -gt 0 ]]; do
       DESKTOP_CODE="$2"
       shift 2
       ;;
+    --baseline)
+      [[ $# -ge 2 ]] || die "--baseline requires a value"
+      UPGRADE_BASELINE="$2"
+      shift 2
+      ;;
     --dry-run)
       DRY_RUN=true
       shift
@@ -180,14 +189,14 @@ done
 
 if [[ "$SHOW" == true ]]; then
   print_current_versions
-  if [[ -z "$BASE_VERSION$BASE_CODE$DESKTOP_VERSION$DESKTOP_CODE" ]]; then
+  if [[ -z "$BASE_VERSION$BASE_CODE$DESKTOP_VERSION$DESKTOP_CODE$UPGRADE_BASELINE" ]]; then
     exit 0
   fi
   echo
 fi
 
-[[ -n "$BASE_VERSION$BASE_CODE$DESKTOP_VERSION$DESKTOP_CODE" ]] ||
-  die "nothing to change; pass --base/--base-code/--desktop/--desktop-code or --show"
+[[ -n "$BASE_VERSION$BASE_CODE$DESKTOP_VERSION$DESKTOP_CODE$UPGRADE_BASELINE" ]] ||
+  die "nothing to change; pass --base/--base-code/--desktop/--desktop-code/--baseline or --show"
 
 if [[ -n "$BASE_VERSION" ]]; then
   validate_version "base version" "$BASE_VERSION"
@@ -201,6 +210,9 @@ fi
 if [[ -n "$DESKTOP_CODE" ]]; then
   validate_code "desktop code" "$DESKTOP_CODE"
 fi
+if [[ -n "$UPGRADE_BASELINE" ]]; then
+  validate_version "upgrade baseline" "$UPGRADE_BASELINE"
+fi
 
 if [[ -n "$BASE_VERSION$BASE_CODE" ]]; then
   echo "Base/mobile version file: $BASE_VERSION_FILE"
@@ -208,10 +220,11 @@ if [[ -n "$BASE_VERSION$BASE_CODE" ]]; then
   [[ -z "$BASE_CODE" ]] || queue_change "$BASE_VERSION_FILE" "CURRENT_PROJECT_VERSION" "$BASE_CODE"
 fi
 
-if [[ -n "$DESKTOP_VERSION$DESKTOP_CODE" ]]; then
+if [[ -n "$DESKTOP_VERSION$DESKTOP_CODE$UPGRADE_BASELINE" ]]; then
   echo "Desktop version file: $DESKTOP_VERSION_FILE"
   [[ -z "$DESKTOP_VERSION" ]] || queue_change "$DESKTOP_VERSION_FILE" "VERSION_NAME" "$DESKTOP_VERSION"
   [[ -z "$DESKTOP_CODE" ]] || queue_change "$DESKTOP_VERSION_FILE" "VERSION_CODE" "$DESKTOP_CODE"
+  [[ -z "$UPGRADE_BASELINE" ]] || queue_change "$DESKTOP_VERSION_FILE" "UPGRADE_BASELINE_VERSION" "$UPGRADE_BASELINE"
 fi
 
 echo

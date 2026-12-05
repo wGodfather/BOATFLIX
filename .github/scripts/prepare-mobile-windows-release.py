@@ -11,6 +11,8 @@ version = os.environ['RELEASE_VERSION']
 properties = dict(line.strip().split('=', 1) for line in Path('composeApp/Configuration/DesktopVersion.properties').read_text().splitlines() if '=' in line)
 assert version == properties['VERSION_NAME']
 version_code = int(properties['VERSION_CODE'])
+baseline = os.environ.get('BASELINE_VERSION')
+assert baseline, 'BASELINE_VERSION is not set (UPGRADE_BASELINE_VERSION in composeApp/Configuration/DesktopVersion.properties)'
 sha = os.environ.get('RELEASE_BUILD_SHA', os.environ['GITHUB_SHA'])
 run_id = os.environ.get('RELEASE_BUILD_RUN_ID', os.environ['GITHUB_RUN_ID'])
 repo = os.environ['GITHUB_REPOSITORY']
@@ -57,7 +59,7 @@ def result(pattern, expected_text):
     assert expected_text in text, text
     return text
 
-win_upgrade = result('BOATFLIX-Windows-QA-*/build/boatflix-msi-qa/result.txt', f'1.45 -> {version}')
+win_upgrade = result('BOATFLIX-Windows-QA-*/build/boatflix-msi-qa/result.txt', f'{baseline} -> {version}')
 episode_reports = list(root.glob('BOATFLIX-Windows-QA-*/build/torrent-pack-qa/result.txt'))
 episode_cached = False
 if episode_reports:
@@ -80,7 +82,7 @@ else:
     assert len(cases) == 1 and cases[0].attrib['name'].startswith('samePackStreamsAndDownloadsTheRequestedEpisodeDespiteStaleHints')
     episode_cached = True
     episode = f'PASS: E08/E09 playback and concurrent downloads; Gradle cached passing test report from {suite.attrib["timestamp"]}'
-android_upgrade = result('BOATFLIX-Android-QA-*/build/upgrade-qa/result.txt', f'1.45 to {version}')
+android_upgrade = result('BOATFLIX-Android-QA-*/build/upgrade-qa/result.txt', f'{baseline} to {version}')
 
 def counts(pattern):
     paths = list(root.glob(pattern))

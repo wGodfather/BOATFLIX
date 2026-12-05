@@ -68,6 +68,7 @@ jobs:
               print('::warning::BOATFLIX_TMDB_API_KEY secret is missing; the APK is built without a TMDB key')
           PY
           echo "RELEASE_VERSION=$(sed -n 's/^VERSION_NAME=//p' composeApp/Configuration/DesktopVersion.properties | tr -d '\r')" >> "$GITHUB_ENV"
+          echo "BASELINE_VERSION=$(sed -n 's/^UPGRADE_BASELINE_VERSION=//p' composeApp/Configuration/DesktopVersion.properties | tr -d '\r')" >> "$GITHUB_ENV"
           chmod +x gradlew
           git lfs pull --include="composeApp/src/full/**,composeApp/src/androidMain/**,composeApp/src/androidFull/**" --exclude=""
       - name: Fork regression tests and signed mobile / TV APKs
@@ -90,12 +91,14 @@ jobs:
             sha256sum "$target" > "$target.sha256"
           done
           test "$(find dist -name '*.apk' | wc -l)" = 5
-          mkdir -p build/upgrade-145
-          gh release download 1.45 --repo "$GITHUB_REPOSITORY" --pattern BOATFLIX-Android-universal-1.45.apk --pattern SHA256SUMS.txt --dir build/upgrade-145
+          test -n "$BASELINE_VERSION" || { echo '::error::UPGRADE_BASELINE_VERSION is missing from composeApp/Configuration/DesktopVersion.properties'; exit 1; }
+          mkdir -p "build/upgrade-${BASELINE_VERSION//./}"
+          gh release download "$BASELINE_VERSION" --repo "$GITHUB_REPOSITORY" --pattern "BOATFLIX-Android-universal-$BASELINE_VERSION.apk" --pattern SHA256SUMS.txt --dir "build/upgrade-${BASELINE_VERSION//./}"
           python3 - <<'PY'
           from pathlib import Path
-          import hashlib
-          p = Path('build/upgrade-145/BOATFLIX-Android-universal-1.45.apk')
+          import hashlib, os
+          baseline = os.environ['BASELINE_VERSION']
+          p = Path(f"build/upgrade-{baseline.replace('.', '')}/BOATFLIX-Android-universal-{baseline}.apk")
           sums = dict((name, digest) for digest, name in (line.split(maxsplit=1) for line in (p.parent/'SHA256SUMS.txt').read_text().splitlines()))
           assert hashlib.sha256(p.read_bytes()).hexdigest() == sums[p.name]
           PY

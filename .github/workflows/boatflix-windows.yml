@@ -40,6 +40,8 @@ jobs:
           }
           $version = (Select-String -Path "composeApp/Configuration/DesktopVersion.properties" -Pattern '^VERSION_NAME=').Line.Split('=',2)[1].Trim()
           "RELEASE_VERSION=$version" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+          $baseline = (Select-String -Path "composeApp/Configuration/DesktopVersion.properties" -Pattern '^UPGRADE_BASELINE_VERSION=').Line.Split('=',2)[1].Trim()
+          "BASELINE_VERSION=$baseline" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -100,7 +102,7 @@ jobs:
           tar -czf $archive -C composeApp/build/compose/release-msis .
           if ($LASTEXITCODE -ne 0) { throw "Paket arşivi oluşturulamadı" }
           ./.github/scripts/upload-release-transport.ps1 -Tag $env:RELEASE_VERSION -File $archive
-      - name: Upgrade from published BOATFLIX 1.45
+      - name: Upgrade from published BOATFLIX ${{ env.BASELINE_VERSION }}
         shell: pwsh
         run: ./.github/scripts/test-boatflix-msi-upgrade.ps1
       - name: Upload Windows QA results to the draft release

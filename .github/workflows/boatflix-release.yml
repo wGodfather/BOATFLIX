@@ -2,6 +2,11 @@ name: BOATFLIX Windows and Mobile Release
 
 on:
   workflow_dispatch:
+    inputs:
+      allow_unsigned:
+        description: Publish without SHA256SUMS.txt.sig when UPDATE_SIGNING_KEY is missing (the desktop in-app updater will refuse it)
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -19,6 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      baseline: ${{ steps.version.outputs.baseline }}
       already_published: ${{ steps.existing.outputs.published }}
     steps:
       - uses: actions/checkout@v6
@@ -35,7 +41,10 @@ jobs:
           minor="${BASH_REMATCH[2]}"
           expected_code=$((10#$major * 100 + 10#$minor))
           test "$code" -eq "$expected_code"
+          baseline=$(sed -n 's/^UPGRADE_BASELINE_VERSION=//p' composeApp/Configuration/DesktopVersion.properties | tr -d '\r')
+          [[ "$baseline" =~ ^[0-9]+\.[0-9]{1,2}$ ]] || { echo "::error::UPGRADE_BASELINE_VERSION '$baseline' in DesktopVersion.properties is missing or invalid"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
       - id: existing
         name: Preserve an already published release
         env:
@@ -45,6 +54,20 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json
           published=$(python3 -c 'import json,os; print("true" if any(r["tag_name"] == os.environ["RELEASE_VERSION"] and not r["draft"] for r in json.load(open("releases.json"))) else "false")')
           echo "published=$published" >> "$GITHUB_OUTPUT"
+      - name: Require the desktop update signing key
+        if: steps.existing.outputs.published != 'true'
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          ALLOW_UNSIGNED: ${{ inputs.allow_unsigned }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            if [ "$ALLOW_UNSIGNED" = "true" ]; then
+              echo '::warning::UPDATE_SIGNING_KEY is not set: allow_unsigned is on, so the release will be published without SHA256SUMS.txt.sig and the desktop in-app updater will refuse it.'
+            else
+              echo '::error::UPDATE_SIGNING_KEY secret is not set: the desktop in-app updater would refuse this release. Set the secret, or run manually with allow_unsigned.'
+              exit 1
+            fi
+          fi
       - name: Prepare the draft release that carries packages between jobs
         if: steps.existing.outputs.published != 'true'
         env:
@@ -75,6 +98,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_VERSION: ${{ needs.version.outputs.version }}
+      BASELINE_VERSION: ${{ needs.version.outputs.baseline }}
     steps:
       - uses: actions/checkout@v6
       - name: Collect packages and QA results from the draft release
@@ -93,10 +117,15 @@ jobs:
       - name: Sign SHA256SUMS.txt for the desktop updater
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          ALLOW_UNSIGNED: ${{ inputs.allow_unsigned }}
         run: |
           if [ -z "$UPDATE_SIGNING_KEY" ]; then
-            echo '::warning::UPDATE_SIGNING_KEY is not set: publishing without SHA256SUMS.txt.sig, so the desktop in-app updater will refuse this release.'
-            exit 0
+            if [ "$ALLOW_UNSIGNED" = "true" ]; then
+              echo '::warning::UPDATE_SIGNING_KEY is not set: publishing without SHA256SUMS.txt.sig, so the desktop in-app updater will refuse this release.'
+              exit 0
+            fi
+            echo '::error::UPDATE_SIGNING_KEY is not set: refusing to publish a release the desktop in-app updater would reject.'
+            exit 1
           fi
           umask 077
           key_file=$(mktemp)
