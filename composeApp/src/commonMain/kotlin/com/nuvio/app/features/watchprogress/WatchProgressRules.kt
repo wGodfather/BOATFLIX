@@ -23,6 +23,8 @@ internal data class StoredWatchProgressPayload(
     val deltaCursorEventId: Long = 0L,
     val deltaInitialized: Boolean = false,
     val dirtyProgressKeys: Set<String> = emptySet(),
+    /** Progress key -> local deletion time, for deletes the server has not confirmed yet. */
+    val pendingDeleteKeys: Map<String, Long> = emptyMap(),
 )
 
 internal object WatchProgressCodec {
@@ -42,11 +44,12 @@ internal object WatchProgressCodec {
                     .newestByProgressKey()
                     .values
                     .sortedWith(watchProgressEntryFreshnessComparator.reversed())
+                val entryKeys = migratedEntries.mapTo(mutableSetOf()) { entry -> entry.resolvedProgressKey() }
                 storedPayload.copy(
                     entries = migratedEntries,
-                    dirtyProgressKeys = storedPayload.dirtyProgressKeys.intersect(
-                        migratedEntries.mapTo(mutableSetOf()) { entry -> entry.resolvedProgressKey() },
-                    ),
+                    dirtyProgressKeys = storedPayload.dirtyProgressKeys.intersect(entryKeys),
+                    // A stored entry always wins over a pending delete of the same key.
+                    pendingDeleteKeys = storedPayload.pendingDeleteKeys.filterKeys { key -> key !in entryKeys },
                 )
             }
         }.getOrDefault(StoredWatchProgressPayload())
@@ -65,6 +68,7 @@ internal object WatchProgressCodec {
         deltaCursorEventId: Long,
         deltaInitialized: Boolean,
         dirtyProgressKeys: Set<String> = emptySet(),
+        pendingDeleteKeys: Map<String, Long> = emptyMap(),
     ): String =
         json.encodeToString(
             StoredWatchProgressPayload(
@@ -76,6 +80,7 @@ internal object WatchProgressCodec {
                 deltaCursorEventId = deltaCursorEventId,
                 deltaInitialized = deltaInitialized,
                 dirtyProgressKeys = dirtyProgressKeys,
+                pendingDeleteKeys = pendingDeleteKeys,
             ),
         )
 }
