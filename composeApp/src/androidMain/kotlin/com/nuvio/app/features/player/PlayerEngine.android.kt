@@ -33,6 +33,7 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -396,8 +397,23 @@ private fun ExoPlayerSurface(
             isLowRamDevice = com.nuvio.app.features.p2p.isLowRamDevice(context),
         ).toLoadControl()
 
+        // Trailers (YouTube chunked playback) must not take audio focus or hold a wake lock.
+        val playerBuilder = ExoPlayer.Builder(context).apply {
+            if (!useYoutubeChunkedPlayback) {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(C.USAGE_MEDIA)
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                        .build(),
+                    /* handleAudioFocus = */ true,
+                )
+                setHandleAudioBecomingNoisy(true)
+                setWakeMode(C.WAKE_MODE_NETWORK)
+            }
+        }
+
         val player = if (useLibass) {
-            ExoPlayer.Builder(context)
+            playerBuilder
                 .setTrackSelector(trackSelector)
                 .setLoadControl(loadControl)
                 .buildWithAssSupportCompat(
@@ -413,7 +429,7 @@ private fun ExoPlayerSurface(
                 extractorsFactory,
             )
 
-            ExoPlayer.Builder(context)
+            playerBuilder
                 .setRenderersFactory(renderersFactory)
                 .setTrackSelector(trackSelector)
                 .setLoadControl(loadControl)
