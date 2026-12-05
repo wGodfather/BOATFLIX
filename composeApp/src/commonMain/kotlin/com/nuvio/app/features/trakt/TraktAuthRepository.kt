@@ -44,6 +44,10 @@ object TraktAuthRepository : TrackingAuthProvider {
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val refreshMutex = Mutex()
+    private val unauthorizedRefreshGate = TraktUnauthorizedRefreshGate(
+        currentAccessToken = { authState.accessToken },
+        forceRefresh = { refreshTokenIfNeeded(force = true) },
+    )
 
     private val _uiState = MutableStateFlow(TraktAuthUiState())
     val uiState: StateFlow<TraktAuthUiState> = _uiState.asStateFlow()
@@ -170,6 +174,19 @@ object TraktAuthRepository : TrackingAuthProvider {
             "trakt-api-key" to TraktConfig.CLIENT_ID,
             "Authorization" to "Bearer $accessToken",
         )
+    }
+
+    /**
+     * Call when an authorised Trakt request sent with [rejectedHeaders] returned HTTP 401.
+     * Forces one token refresh (shared by concurrent callers). A rejected refresh token clears
+     * the credentials so the UI asks to reconnect; a transient failure keeps them.
+     * Returns true when fresh headers from [authorizedHeaders] may be used for one retry.
+     */
+    suspend fun onUnauthorizedResponse(rejectedHeaders: Map<String, String>): Boolean {
+        val rejectedAccessToken = traktBearerToken(rejectedHeaders) ?: return false
+        if (!authState.isAuthenticated) return false
+        log.w { "Trakt rejected an authorised request with HTTP 401; forcing a token refresh" }
+        return unauthorizedRefreshGate.recover(rejectedAccessToken)
     }
 
     suspend fun refreshUserSettings(profileId: Int = currentProfileId): String? {

@@ -97,9 +97,6 @@ internal object TraktScrobbleRepository : TrackingScrobbler {
     private var lastScrobbleStamp: ScrobbleStamp? = null
     private val minSendIntervalMs = 8_000L
     private val progressWindow = 1.5f
-    private val maxStopRetries = 2
-    private val retryDelayMs = 1_500L
-    private val serverOverloadedRetryDelayMs = 5_000L
 
     init {
         TrackingProviderRegistry.registerScrobbler(this)
@@ -255,15 +252,17 @@ internal object TraktScrobbleRepository : TrackingScrobbler {
             }
         }
 
-        val attempts = if (action == "stop") maxStopRetries + 1 else 1
-        var wasSent = false
-        for (attempt in 1..attempts) {
+        var sentHeaders = requestHeaders
+        val attempts = traktScrobbleMaxAttempts(action)
+        var attempt = 1
+        var hasRetriedUnauthorized = false
+        while (true) {
             val response = runCatching {
                 httpRequestRaw(
                     method = "POST",
                     url = url,
                     body = requestBody,
-                    headers = requestHeaders,
+                    headers = sentHeaders,
                 )
             }.onFailure { error ->
                 if (error is CancellationException) throw error
@@ -272,15 +271,7 @@ internal object TraktScrobbleRepository : TrackingScrobbler {
                 }
             }.getOrNull()
 
-            if (response == null) {
-                if (attempt < attempts) {
-                    delay(retryDelayMs * attempt)
-                    continue
-                }
-                return
-            }
-
-            log.d {
+            if (response != null) log.d {
                 buildString {
                     append("Trakt scrobble ")
                     append(action)
@@ -302,24 +293,39 @@ internal object TraktScrobbleRepository : TrackingScrobbler {
                 }
             }
 
-            if (response.status in 200..299 || response.status == 409) {
-                wasSent = true
-                break
-            }
+            val step = traktScrobbleStep(
+                action = action,
+                status = response?.status,
+                retryAfter = response?.headers?.traktRetryAfterHeader(),
+                attempt = attempt,
+                hasRetriedUnauthorized = hasRetriedUnauthorized,
+            )
+            when (step) {
+                TraktScrobbleStep.Sent -> break
 
-            if (response.status in 500..599 && attempt < attempts) {
-                val delayMs = if (response.status in 502..504) serverOverloadedRetryDelayMs else retryDelayMs * attempt
-                delay(delayMs)
-                continue
-            }
+                is TraktScrobbleStep.Retry -> {
+                    delay(step.delayMs)
+                    attempt += 1
+                }
 
-            log.w {
-                "Failed Trakt scrobble $action: HTTP ${response.status} ${response.statusText.ifBlank { "<no-status-text>" }}"
+                TraktScrobbleStep.RefreshAndRetry -> {
+                    hasRetriedUnauthorized = true
+                    if (!TraktAuthRepository.onUnauthorizedResponse(sentHeaders)) return
+                    if (ProfileRepository.activeProfileId != profileId) return
+                    val refreshedHeaders = TraktAuthRepository.authorizedHeaders() ?: return
+                    sentHeaders = requestHeaders + refreshedHeaders
+                }
+
+                TraktScrobbleStep.GiveUp -> {
+                    if (response != null) {
+                        log.w {
+                            "Failed Trakt scrobble $action: HTTP ${response.status} ${response.statusText.ifBlank { "<no-status-text>" }}"
+                        }
+                    }
+                    return
+                }
             }
-            return
         }
-
-        if (!wasSent) return
 
         lastScrobbleStamp = ScrobbleStamp(
             profileId = profileId,
@@ -415,6 +421,55 @@ internal object TraktScrobbleRepository : TrackingScrobbler {
             imdb = imdb,
             tmdb = tmdb,
         )
+    }
+}
+
+private const val TRAKT_SCROBBLE_MAX_STOP_RETRIES = 2
+private const val TRAKT_SCROBBLE_RETRY_DELAY_MS = 1_500L
+private const val TRAKT_SCROBBLE_SERVER_OVERLOADED_RETRY_DELAY_MS = 5_000L
+internal const val TRAKT_SCROBBLE_MAX_RATE_LIMIT_WAIT_MS = 5_000L
+
+internal sealed interface TraktScrobbleStep {
+    data object Sent : TraktScrobbleStep
+    data class Retry(val delayMs: Long) : TraktScrobbleStep
+    data object RefreshAndRetry : TraktScrobbleStep
+    data object GiveUp : TraktScrobbleStep
+}
+
+/** "stop" keeps its transient-failure retries; other actions only get one rate-limit retry. */
+internal fun traktScrobbleMaxAttempts(action: String): Int =
+    if (action == "stop") TRAKT_SCROBBLE_MAX_STOP_RETRIES + 1 else 2
+
+/**
+ * Decides what to do after scrobble attempt [attempt] (1-based). [status] is null on a
+ * transport failure. A 401 gets one retry after a token refresh; a 429 waits for
+ * `Retry-After` when it is at most [TRAKT_SCROBBLE_MAX_RATE_LIMIT_WAIT_MS], otherwise the event is dropped.
+ */
+internal fun traktScrobbleStep(
+    action: String,
+    status: Int?,
+    retryAfter: String?,
+    attempt: Int,
+    hasRetriedUnauthorized: Boolean,
+): TraktScrobbleStep {
+    val canRetry = attempt < traktScrobbleMaxAttempts(action)
+    return when {
+        status != null && (status in 200..299 || status == 409) -> TraktScrobbleStep.Sent
+        status == 401 ->
+            if (hasRetriedUnauthorized) TraktScrobbleStep.GiveUp else TraktScrobbleStep.RefreshAndRetry
+        status == 429 -> {
+            val delayMs = parseTraktRetryAfterMs(retryAfter) ?: (TRAKT_SCROBBLE_RETRY_DELAY_MS * attempt)
+            if (canRetry && delayMs <= TRAKT_SCROBBLE_MAX_RATE_LIMIT_WAIT_MS) {
+                TraktScrobbleStep.Retry(delayMs)
+            } else {
+                TraktScrobbleStep.GiveUp
+            }
+        }
+        action != "stop" || !canRetry -> TraktScrobbleStep.GiveUp
+        status == null -> TraktScrobbleStep.Retry(TRAKT_SCROBBLE_RETRY_DELAY_MS * attempt)
+        status in 502..504 -> TraktScrobbleStep.Retry(TRAKT_SCROBBLE_SERVER_OVERLOADED_RETRY_DELAY_MS)
+        status in 500..599 -> TraktScrobbleStep.Retry(TRAKT_SCROBBLE_RETRY_DELAY_MS * attempt)
+        else -> TraktScrobbleStep.GiveUp
     }
 }
 

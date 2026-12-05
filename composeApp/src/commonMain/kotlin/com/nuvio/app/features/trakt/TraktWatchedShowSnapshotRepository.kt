@@ -45,9 +45,7 @@ internal class TraktWatchedPageClient(
             sleep(
                 traktWatchedRetryDelayMs(
                     attempt = attempt,
-                    retryAfterSeconds = response.headers.entries
-                        .firstOrNull { (name, _) -> name.equals("retry-after", ignoreCase = true) }
-                        ?.value,
+                    retryAfterSeconds = response.headers.traktRetryAfterHeader(),
                 ),
             )
         }
@@ -63,13 +61,22 @@ internal fun isTransientTraktWatchedStatus(status: Int): Boolean =
     status == 429 || status in 500..599
 
 internal fun traktWatchedRetryDelayMs(attempt: Int, retryAfterSeconds: String?): Long =
+    parseTraktRetryAfterMs(retryAfterSeconds)
+        ?.coerceAtMost(TRAKT_WATCHED_MAX_RETRY_DELAY_MS)
+        ?: (1_000L shl attempt.coerceIn(0, 5)).coerceAtMost(TRAKT_WATCHED_MAX_RETRY_DELAY_MS)
+
+/** Parses a delta-seconds `Retry-After` value into milliseconds; null when absent or not a number. */
+internal fun parseTraktRetryAfterMs(retryAfterSeconds: String?): Long? =
     retryAfterSeconds
         ?.trim()
         ?.toLongOrNull()
-        ?.coerceAtLeast(0L)
+        ?.coerceIn(0L, Long.MAX_VALUE / 1_000L)
         ?.times(1_000L)
-        ?.coerceAtMost(TRAKT_WATCHED_MAX_RETRY_DELAY_MS)
-        ?: (1_000L shl attempt.coerceIn(0, 5)).coerceAtMost(TRAKT_WATCHED_MAX_RETRY_DELAY_MS)
+
+internal fun Map<String, String>.traktRetryAfterHeader(): String? =
+    entries
+        .firstOrNull { (name, _) -> name.equals("retry-after", ignoreCase = true) }
+        ?.value
 
 private val platformTraktWatchedHttpEngine = TraktWatchedHttpEngine { url, headers, maxResponseBodyBytes ->
     httpRequestRaw(

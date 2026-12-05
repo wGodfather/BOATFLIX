@@ -586,6 +586,7 @@ object TraktLibraryRepository {
             body = "",
             followRedirects = true,
         )
+        if (response.status == 401) TraktAuthRepository.onUnauthorizedResponse(headers)
         if (response.status !in 200..299) {
             throw IllegalStateException(errorMessageForStatus(response.status, localizedString(Res.string.trakt_error_request_failed)))
         }
@@ -610,6 +611,7 @@ object TraktLibraryRepository {
             body = body,
             followRedirects = true,
         )
+        if (response.status == 401) TraktAuthRepository.onUnauthorizedResponse(headers)
         if (response.status !in 200..299) {
             throw IllegalStateException(errorMessageForStatus(response.status, localizedString(Res.string.trakt_error_request_failed)))
         }

@@ -303,12 +303,16 @@ object TraktProgressRepository {
     private suspend fun hasActivityChanged(headers: Map<String, String>): Boolean {
         val activities = runCatching {
             val endpoint = "$BASE_URL/sync/last_activities"
-            val payload = httpGetTextWithHeaders(
+            val response = httpRequestRaw(
+                method = "GET",
                 url = endpoint,
-                headers = headers,
+                headers = mapOf("Accept" to "application/json") + headers,
+                body = "",
             )
+            if (response.status == 401) TraktAuthRepository.onUnauthorizedResponse(headers)
+            check(response.status in 200..299) { "Trakt last activities failed with HTTP ${response.status}" }
             json.decodeFromString<TraktLastActivitiesResponse>(
-                payload,
+                response.body,
             )
         }.onFailure { error ->
             if (error is CancellationException) throw error
@@ -648,12 +652,13 @@ object TraktProgressRepository {
             .forEach { item ->
                 item.id?.let { playbackId ->
                     runCatching {
-                        httpRequestRaw(
+                        val response = httpRequestRaw(
                             method = "DELETE",
                             url = "$BASE_URL/sync/playback/$playbackId",
                             headers = headers,
                             body = "",
                         )
+                        if (response.status == 401) TraktAuthRepository.onUnauthorizedResponse(headers)
                     }.onFailure { error ->
                         if (error is CancellationException) throw error
                         log.w { "Failed to delete Trakt movie playback $playbackId: ${error.message}" }
@@ -674,12 +679,13 @@ object TraktProgressRepository {
             .forEach { item ->
                 item.id?.let { playbackId ->
                     runCatching {
-                        httpRequestRaw(
+                        val response = httpRequestRaw(
                             method = "DELETE",
                             url = "$BASE_URL/sync/playback/$playbackId",
                             headers = headers,
                             body = "",
                         )
+                        if (response.status == 401) TraktAuthRepository.onUnauthorizedResponse(headers)
                     }.onFailure { error ->
                         if (error is CancellationException) throw error
                         log.w { "Failed to delete Trakt episode playback $playbackId: ${error.message}" }
@@ -788,6 +794,7 @@ object TraktProgressRepository {
                 headers = headers,
                 body = "",
             )
+            if (response.status == 401) TraktAuthRepository.onUnauthorizedResponse(headers)
             if (response.status !in 200..299) break
 
             val items = runCatching {
@@ -957,6 +964,7 @@ object TraktProgressRepository {
             headers = headers,
             body = "",
         )
+        if (response.status == 401) TraktAuthRepository.onUnauthorizedResponse(headers)
         if (response.status !in 200..299) return@withContext emptyList()
 
         val progress = runCatching {
