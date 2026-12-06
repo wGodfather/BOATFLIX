@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -69,6 +70,31 @@ class PluginFetchPolicyTest {
         requirePluginFetchAllowed("http://127.0.0.1:18765/health", resolver)
         requirePluginFetchAllowed("https://unresolved.example/", { null })
         assertEquals(listOf("rebind.example", "v6.example", "public.example"), resolved)
+    }
+
+    /** isBlockedPluginAddress also judges resolved addresses on every platform (iOS included), so pin it on raw bytes. */
+    @Test fun `resolved address classification blocks local ranges and allows public ones`() {
+        fun v4(vararg octets: Int) = ByteArray(4) { octets[it].toByte() }
+        fun v6(vararg bytes: Int) = ByteArray(16) { bytes.getOrElse(it) { 0 }.toByte() }
+        fun v4Mapped(vararg octets: Int) = ByteArray(16) { i ->
+            when (i) { 10, 11 -> 0xff; in 12..15 -> octets[i - 12]; else -> 0 }.toByte()
+        }
+        val loopbackV6 = ByteArray(16).also { it[15] = 1 }
+        listOf(
+            v4(127, 0, 0, 1), v4(127, 255, 255, 254), v4(10, 0, 0, 1), v4(10, 255, 255, 255),
+            v4(172, 16, 0, 1), v4(172, 31, 255, 255), v4(192, 168, 0, 1), v4(192, 168, 255, 255),
+            v4(169, 254, 169, 254), v4(100, 64, 0, 1), v4(100, 127, 255, 255), v4(0, 0, 0, 0),
+            v4(224, 0, 0, 1), v4(255, 255, 255, 255),
+            loopbackV6, ByteArray(16), v6(0xfe, 0x80), v6(0xfe, 0xbf), v6(0xfc), v6(0xfd, 0x12),
+            v6(0xff, 0x02), v4Mapped(127, 0, 0, 1), v4Mapped(10, 0, 0, 1), v4Mapped(192, 168, 1, 1),
+            v4Mapped(169, 254, 1, 1), ByteArray(0), ByteArray(5),
+        ).forEach { assertTrue(isBlockedPluginAddress(it), it.joinToString(".") { b -> (b.toInt() and 0xff).toString() }) }
+        listOf(
+            v4(8, 8, 8, 8), v4(93, 184, 216, 34), v4(172, 15, 255, 255), v4(172, 32, 0, 1),
+            v4(192, 169, 0, 1), v4(169, 253, 0, 1), v4(100, 63, 255, 255), v4(100, 128, 0, 1),
+            v6(0x26, 0x06, 0x47, 0x00, 0x47, 0x00), v6(0x20, 0x01, 0x0d, 0xb8), v6(0xfe, 0x7f), v6(0xfb),
+            v4Mapped(8, 8, 8, 8),
+        ).forEach { assertFalse(isBlockedPluginAddress(it), it.joinToString(".") { b -> (b.toInt() and 0xff).toString() }) }
     }
 
     @Test fun `redirect locations resolve against the current url`() {

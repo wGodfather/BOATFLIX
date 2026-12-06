@@ -2,24 +2,48 @@
 
 package com.nuvio.app.features.plugins
 
+import com.nuvio.app.features.plugins.runtime.network.LOCAL_NETWORK_BLOCKED
+import com.nuvio.app.features.plugins.runtime.network.PluginFetchBlockedException
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
+import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.alloc
 import kotlinx.cinterop.convert
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.pointed
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.readBytes
+import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.value
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSHomeDirectory
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.timeIntervalSince1970
+import platform.posix.AF_INET
+import platform.posix.AF_INET6
+import platform.posix.AF_UNSPEC
 import platform.posix.SEEK_END
+import platform.posix.SOCK_STREAM
+import platform.posix.addrinfo
 import platform.posix.fclose
 import platform.posix.fopen
 import platform.posix.fread
+import platform.posix.freeaddrinfo
 import platform.posix.fseek
 import platform.posix.ftell
 import platform.posix.fwrite
+import platform.posix.getaddrinfo
+import platform.posix.memset
 import platform.posix.rewind
+import platform.posix.sockaddr_in
+import platform.posix.sockaddr_in6
 
 internal object PluginStorage {
     private const val pluginsStateKey = "plugins_state"
@@ -146,6 +170,44 @@ internal fun currentPluginPlatformTags(): Set<String> = setOf(currentPluginPlatf
 internal fun currentEpochMillis(): Long =
     (platform.Foundation.NSDate().timeIntervalSince1970 * 1000.0).toLong()
 
-/** Not resolved on iOS: plugin fetches are checked by URL only there. */
-@Suppress("UNUSED_PARAMETER", "RedundantSuspendModifier")
-internal suspend fun resolvePluginHostAddresses(host: String): List<ByteArray>? = null
+/**
+ * Addresses [host] resolves to, so plugin fetches to names pointing at local addresses can be refused.
+ * Unlike Android and desktop this fails closed: the iOS HTTP client resolves the name again on its own and
+ * offers no DNS hook, so a name that cannot be resolved here is refused instead of being left to the client.
+ */
+internal suspend fun resolvePluginHostAddresses(host: String): List<ByteArray>? =
+    withContext(Dispatchers.IO) {
+        lookupHostAddresses(host)?.takeIf { it.isNotEmpty() }
+            ?: throw PluginFetchBlockedException(LOCAL_NETWORK_BLOCKED)
+    }
+
+/** Every IPv4 and IPv6 address getaddrinfo returns for [host]; null when the lookup fails. */
+@OptIn(ExperimentalForeignApi::class)
+private fun lookupHostAddresses(host: String): List<ByteArray>? = memScoped {
+    val hints = alloc<addrinfo>()
+    memset(hints.ptr, 0, sizeOf<addrinfo>().convert())
+    hints.ai_family = AF_UNSPEC
+    hints.ai_socktype = SOCK_STREAM
+    val result = alloc<CPointerVar<addrinfo>>()
+    if (getaddrinfo(host, null, hints.ptr, result.ptr) != 0) return@memScoped null
+    try {
+        val addresses = mutableListOf<ByteArray>()
+        var node = result.value
+        while (node != null) {
+            val info = node.pointed
+            val address = info.ai_addr
+            if (address != null) {
+                when (info.ai_family) {
+                    AF_INET -> addresses += address.reinterpret<sockaddr_in>().pointed.sin_addr.ptr.readBytes(4)
+                    AF_INET6 -> addresses += address.reinterpret<sockaddr_in6>().pointed.sin6_addr.ptr.readBytes(16)
+                    // Any other family: an empty address, which isBlockedPluginAddress refuses.
+                    else -> addresses += ByteArray(0)
+                }
+            }
+            node = info.ai_next
+        }
+        addresses
+    } finally {
+        freeaddrinfo(result.value)
+    }
+}
