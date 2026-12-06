@@ -26,9 +26,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.diagnostics.DiagnosticsExport
+import com.nuvio.app.core.diagnostics.DiagnosticsExportSettingsSection
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.settings.backup.settingsBackupContent
 import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import kotlinx.coroutines.launch
@@ -165,6 +168,11 @@ internal fun LazyListScope.advancedSettingsContent(
             }
         }
     }
+    if (DiagnosticsExport.isSupported) {
+        item {
+            DiagnosticsExportSettingsSection(isTablet = isTablet)
+        }
+    }
     if (DiscordRichPresenceRepository.isSupported) {
         item {
             val discordEnabledFlow = remember {
@@ -189,6 +197,7 @@ internal fun LazyListScope.advancedSettingsContent(
             }
         }
     }
+    settingsBackupContent(isTablet = isTablet)
     item {
         SettingsSection(
             title = stringResource(Res.string.settings_advanced_section_cache),

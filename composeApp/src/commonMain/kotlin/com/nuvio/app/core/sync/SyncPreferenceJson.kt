@@ -1,6 +1,7 @@
 package com.nuvio.app.core.sync
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -8,9 +9,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 private const val TYPE_KEY = "type"
@@ -46,44 +44,38 @@ internal fun encodeSyncStringSet(values: Set<String>): JsonObject = buildJsonObj
     put(VALUE_KEY, JsonArray(values.sorted().map(::JsonPrimitive)))
 }
 
-internal fun JsonObject.decodeSyncString(key: String): String? =
-    get(key)
-        ?.jsonObject
-        ?.takeIf { it[TYPE_KEY]?.jsonPrimitive?.contentOrNull == TYPE_STRING }
+/** The `value` of a `{type,value}` entry when its type matches; null for a missing or wrongly shaped entry. */
+private fun JsonObject.syncValue(key: String, type: String): JsonElement? =
+    (get(key) as? JsonObject)
+        ?.takeIf { (it[TYPE_KEY] as? JsonPrimitive)?.contentOrNull == type }
         ?.get(VALUE_KEY)
-        ?.jsonPrimitive
-        ?.contentOrNull
+
+internal fun JsonObject.decodeSyncString(key: String): String? =
+    (syncValue(key, TYPE_STRING) as? JsonPrimitive)?.contentOrNull
 
 internal fun JsonObject.decodeSyncBoolean(key: String): Boolean? =
-    get(key)
-        ?.jsonObject
-        ?.takeIf { it[TYPE_KEY]?.jsonPrimitive?.contentOrNull == TYPE_BOOLEAN }
-        ?.get(VALUE_KEY)
-        ?.jsonPrimitive
-        ?.booleanOrNull
+    (syncValue(key, TYPE_BOOLEAN) as? JsonPrimitive)?.booleanOrNull
 
 internal fun JsonObject.decodeSyncInt(key: String): Int? =
-    get(key)
-        ?.jsonObject
-        ?.takeIf { it[TYPE_KEY]?.jsonPrimitive?.contentOrNull == TYPE_INT }
-        ?.get(VALUE_KEY)
-        ?.jsonPrimitive
-        ?.intOrNull
+    (syncValue(key, TYPE_INT) as? JsonPrimitive)?.intOrNull
 
 internal fun JsonObject.decodeSyncFloat(key: String): Float? =
-    get(key)
-        ?.jsonObject
-        ?.takeIf { it[TYPE_KEY]?.jsonPrimitive?.contentOrNull == TYPE_FLOAT }
-        ?.get(VALUE_KEY)
-        ?.jsonPrimitive
-        ?.floatOrNull
+    (syncValue(key, TYPE_FLOAT) as? JsonPrimitive)?.floatOrNull
 
 internal fun JsonObject.decodeSyncStringSet(key: String): Set<String>? =
-    get(key)
-        ?.jsonObject
-        ?.takeIf { it[TYPE_KEY]?.jsonPrimitive?.contentOrNull == TYPE_STRING_SET }
-        ?.get(VALUE_KEY)
-        ?.jsonArray
-        ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim() }
+    (syncValue(key, TYPE_STRING_SET) as? JsonArray)
+        ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
         ?.filter(String::isNotBlank)
         ?.toSet()
+
+/** True when [key] is absent, or present as a `{type,value}` entry with a known type. */
+internal fun JsonObject.isWellFormedSyncEntry(key: String): Boolean {
+    val entry = get(key) ?: return true
+    val type = ((entry as? JsonObject)?.get(TYPE_KEY) as? JsonPrimitive)?.contentOrNull ?: return false
+    val value = entry[VALUE_KEY] ?: return false
+    return when (type) {
+        TYPE_STRING, TYPE_BOOLEAN, TYPE_INT, TYPE_FLOAT -> value is JsonPrimitive
+        TYPE_STRING_SET -> value is JsonArray && value.all { it is JsonPrimitive }
+        else -> false
+    }
+}

@@ -181,6 +181,24 @@ object ProfileSettingsSync {
         }
     }
 
+    /**
+     * Runs a local bulk apply of profile settings (settings backup restore) under the same
+     * lock as pull/push, flagged like a remote apply so no push starts while it runs.
+     * Unlike pull it does not set skipNextPushSignature: the restored settings should
+     * reach the account, or the next pull would overwrite them.
+     */
+    internal suspend fun <T> runLocalSettingsApply(block: () -> T): T {
+        ensureRepositoriesLoaded()
+        return syncMutex.withLock {
+            isApplyingRemoteBlob = true
+            try {
+                block()
+            } finally {
+                isApplyingRemoteBlob = false
+            }
+        }
+    }
+
     @OptIn(FlowPreview::class)
     private fun observeLocalChangesAndPush() {
         val signatureFlows = listOf(

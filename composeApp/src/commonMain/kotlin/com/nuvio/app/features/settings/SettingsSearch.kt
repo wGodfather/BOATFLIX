@@ -453,6 +453,40 @@ internal fun settingsSearchEntries(
             icon = Icons.Rounded.Tune,
         )
     }
+    if (com.nuvio.app.core.diagnostics.DiagnosticsExport.isSupported) {
+        addRow(
+            page = SettingsPage.Advanced,
+            key = "export-diagnostics",
+            title = stringResource(Res.string.settings_advanced_export_diagnostics),
+            description = stringResource(Res.string.settings_advanced_export_diagnostics_description),
+            pageLabel = advancedPage,
+            section = stringResource(Res.string.settings_advanced_section_logs),
+            category = advancedCategory,
+            icon = Icons.Rounded.Tune,
+        )
+    }
+    if (com.nuvio.app.features.settings.backup.isSettingsBackupSupported) {
+        addRow(
+            page = SettingsPage.Advanced,
+            key = "settings-backup-export",
+            title = stringResource(Res.string.settings_backup_export),
+            description = stringResource(Res.string.settings_backup_export_description),
+            pageLabel = advancedPage,
+            section = stringResource(Res.string.settings_backup_section),
+            category = advancedCategory,
+            icon = Icons.Rounded.Tune,
+        )
+        addRow(
+            page = SettingsPage.Advanced,
+            key = "settings-backup-import",
+            title = stringResource(Res.string.settings_backup_import),
+            description = stringResource(Res.string.settings_backup_import_description),
+            pageLabel = advancedPage,
+            section = stringResource(Res.string.settings_backup_section),
+            category = advancedCategory,
+            icon = Icons.Rounded.Tune,
+        )
+    }
     addRow(
         page = SettingsPage.Advanced,
         key = "clear-cw-cache",
