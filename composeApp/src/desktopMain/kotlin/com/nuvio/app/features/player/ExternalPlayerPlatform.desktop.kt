@@ -21,7 +21,10 @@ internal actual object ExternalPlayerPlatform {
         request: ExternalPlayerPlaybackRequest,
         playerId: String?,
     ): ExternalPlayerOpenResult =
-        if (openUri(request.sourceUrl)) {
+        if (
+            launchInstalledPlayer(request) ||
+            (isSystemOpenableTarget(request.sourceUrl) && openUri(request.sourceUrl))
+        ) {
             ExternalPlayerOpenResult.Opened
         } else {
             ExternalPlayerOpenResult.Failed
@@ -36,6 +39,37 @@ internal actual object ExternalPlayerPlatform {
     internal fun launch(intent: Any): Boolean {
         val desktopIntent = intent as? DesktopExternalPlayerIntent ?: return false
         return open(desktopIntent.request, desktopIntent.playerId) == ExternalPlayerOpenResult.Opened
+    }
+
+    // Starts the first installed video player with the stream as one argument. When no player is
+    // found (or none starts) the caller falls back to the system URL handler as before.
+    private fun launchInstalledPlayer(request: ExternalPlayerPlaybackRequest): Boolean {
+        val osName = System.getProperty("os.name").orEmpty().lowercase()
+        val pathEntries = System.getenv("PATH").orEmpty().split(File.pathSeparatorChar)
+        val players = detectDesktopPlayers(
+            isWindows = osName.contains("win"),
+            isMac = osName.contains("mac"),
+            env = System.getenv(),
+            pathEntries = pathEntries,
+            fileExists = { runCatching { File(it).isFile }.getOrDefault(false) },
+        )
+        for (player in players) {
+            val args = buildDesktopPlayerArguments(
+                player = player,
+                sourceUrl = request.sourceUrl,
+                headers = request.sourceHeaders,
+                title = request.title,
+                resumePositionMs = request.resumePositionMs,
+            ) ?: return false
+            val started = runCatching {
+                ProcessBuilder(args)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start()
+            }.isSuccess
+            if (started) return true
+        }
+        return false
     }
 
     private fun openUri(rawUri: String): Boolean {
