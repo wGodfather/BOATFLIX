@@ -11,6 +11,16 @@ on:
         description: Attach without SHA256SUMS-Linux.txt.sig when UPDATE_SIGNING_KEY is missing (the Linux in-app updater will refuse it)
         type: boolean
         default: false
+  workflow_call:
+    inputs:
+      flatpak_only:
+        description: Skip the package build and build the Flatpak from the Linux app transport an earlier run left on the release
+        type: boolean
+        default: false
+      allow_unsigned:
+        description: Attach without SHA256SUMS-Linux.txt.sig when UPDATE_SIGNING_KEY is missing (the Linux in-app updater will refuse it)
+        type: boolean
+        default: false
 
 permissions:
   contents: write

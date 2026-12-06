@@ -148,3 +148,12 @@ jobs:
           gh release edit "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "BOATFLIX $RELEASE_VERSION — Windows ve Mobil" --notes-file RELEASE_NOTES_TR.md \
             --draft=false --prerelease=true --latest=false
+  # Runs only after this run published the release; a failure leaves the published release as it is.
+  # Retry with "Re-run failed jobs": "Re-run all jobs" sees the release as published and skips publish and linux.
+  linux:
+    needs: publish
+    if: needs.publish.result == 'success'
+    uses: ./.github/workflows/boatflix-linux.yml
+    with:
+      allow_unsigned: ${{ inputs.allow_unsigned == true }}
+    secrets: inherit
