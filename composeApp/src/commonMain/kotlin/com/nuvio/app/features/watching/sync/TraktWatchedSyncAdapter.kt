@@ -10,9 +10,12 @@ import com.nuvio.app.features.trakt.TraktAuthRepository
 import com.nuvio.app.features.trakt.TraktEpisodeMappingService
 import com.nuvio.app.features.trakt.TraktPlatformClock
 import com.nuvio.app.features.trakt.TraktWatchedHttpEngine
+import com.nuvio.app.features.trakt.TraktWatchedHttpException
 import com.nuvio.app.features.trakt.TraktWatchedPageClient
 import com.nuvio.app.features.trakt.TraktWatchedShowSnapshotRepository
 import com.nuvio.app.features.trakt.TraktWatchedSnapshotIds
+import com.nuvio.app.features.trakt.traktRetryAfterHeader
+import com.nuvio.app.features.trakt.traktWatchedRetryDelayMs
 import com.nuvio.app.features.watched.WatchedItem
 import com.nuvio.app.features.watched.normalizeWatchedMarkedAtEpochMs
 import kotlinx.atomicfu.locks.SynchronizedObject
@@ -20,6 +23,7 @@ import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -29,6 +33,24 @@ import kotlinx.serialization.json.Json
 private const val BASE_URL = "https://api.trakt.tv"
 private const val WATCHED_PAGE_LIMIT = 250
 private const val WATCHED_MAX_PAGES = 1_000
+private const val HISTORY_WRITE_MAX_ATTEMPTS = 2
+
+/**
+ * Delay before retrying a Trakt history write, or null when it must not be retried. Only a 429 is
+ * retried (Trakt did not apply the write), once, after its Retry-After capped like watched reads. A
+ * 5xx is not retried here because adding history is not idempotent on Trakt (each add is a play).
+ */
+internal fun traktHistoryWriteRetryDelayMs(
+    status: Int,
+    attempt: Int,
+    retryAfterSeconds: String?,
+): Long? {
+    if (status != 429 || attempt >= HISTORY_WRITE_MAX_ATTEMPTS - 1) return null
+    return traktWatchedRetryDelayMs(attempt = attempt, retryAfterSeconds = retryAfterSeconds)
+}
+
+/** A write rejected for auth or rate limit: a remapped-episode retry would fail the same way. */
+internal fun shouldSkipTraktHistoryRemapRetry(status: Int?): Boolean = status == 401 || status == 429
 
 private val platformTraktWatchedHttpEngine = TraktWatchedHttpEngine { url, headers, maxResponseBodyBytes ->
     httpRequestRaw(
@@ -63,10 +85,15 @@ object TraktWatchedSyncAdapter : TrackingWatchedProvider {
             return emptyList()
         }
 
-        val (movieItems, showItems) = coroutineScope {
-            val movies = async { fetchWatchedMoviePages(headers) }
-            val shows = async { TraktWatchedShowSnapshotRepository.get(headers) }
-            movies.await() to shows.await()
+        val (movieItems, showItems) = try {
+            coroutineScope {
+                val movies = async { fetchWatchedMoviePages(headers) }
+                val shows = async { TraktWatchedShowSnapshotRepository.get(headers) }
+                movies.await() to shows.await()
+            }
+        } catch (error: TraktWatchedHttpException) {
+            if (error.status == 401) TraktAuthRepository.onUnauthorizedResponse(headers)
+            throw error
         }
 
         val candidates = mutableListOf<TraktWatchedProjectionCandidate>()
@@ -236,11 +263,10 @@ object TraktWatchedSyncAdapter : TrackingWatchedProvider {
         )
 
         val response = runCatching {
-            httpRequestRaw(
-                method = "POST",
+            postHistoryWrite(
                 url = "$BASE_URL/sync/history",
                 body = body,
-                headers = jsonHeaders(headers),
+                headers = headers,
             )
         }.onFailure { e ->
             if (e is CancellationException) throw e
@@ -250,7 +276,7 @@ object TraktWatchedSyncAdapter : TrackingWatchedProvider {
         val responseBody = response?.body?.takeIf { it.isNotBlank() }?.let { payload ->
             runCatching { json.decodeFromString<TraktHistoryAddResponseDto>(payload) }.getOrNull()
         }
-        val shouldRetryRemap = shows.isNotEmpty() && (
+        val shouldRetryRemap = shows.isNotEmpty() && !shouldSkipTraktHistoryRemapRetry(response?.status) && (
             response == null ||
                 response.status !in 200..299 ||
                 hasHistoryAddNotFound(responseBody) ||
@@ -342,11 +368,10 @@ object TraktWatchedSyncAdapter : TrackingWatchedProvider {
         )
 
         runCatching {
-            httpRequestRaw(
-                method = "POST",
+            postHistoryWrite(
                 url = "$BASE_URL/sync/history",
                 body = retryBody,
-                headers = jsonHeaders(headers),
+                headers = headers,
             )
         }.onFailure { e ->
             if (e is CancellationException) throw e
@@ -355,12 +380,17 @@ object TraktWatchedSyncAdapter : TrackingWatchedProvider {
     }
 
     // ── delete (remove from history) ────────────────────────────────────
+    /**
+     * Throws when Trakt did not accept the removal (not connected, transport failure, non-2xx), so
+     * the caller keeps its pending delete and retries it on the next sync.
+     */
     override suspend fun delete(
         profileId: Int,
         items: Collection<WatchedItem>,
     ) {
         if (items.isEmpty()) return
-        val headers = TraktAuthRepository.authorizedHeaders() ?: return
+        val headers = TraktAuthRepository.authorizedHeaders()
+            ?: throw IllegalStateException("Trakt is not connected")
 
         val movies = mutableListOf<TraktHistoryMovieRequestDto>()
         val shows = mutableListOf<TraktHistoryShowRequestDto>()
@@ -404,27 +434,25 @@ object TraktWatchedSyncAdapter : TrackingWatchedProvider {
         )
 
         val response = runCatching {
-            httpRequestRaw(
-                method = "POST",
+            postHistoryWrite(
                 url = "$BASE_URL/sync/history/remove",
                 body = body,
-                headers = jsonHeaders(headers),
+                headers = headers,
             )
         }.onFailure { e ->
             if (e is CancellationException) throw e
             log.w { "Failed to remove watched items from Trakt: ${e.message}" }
-        }.getOrNull()
+        }.getOrThrow()
 
         val episodeItems = items.filter {
             it.season != null && it.episode != null &&
                 it.type.trim().lowercase() !in listOf("movie", "film")
         }
-        val responseBody = response?.body?.takeIf { it.isNotBlank() }?.let { payload ->
+        val responseBody = response.body.takeIf { it.isNotBlank() }?.let { payload ->
             runCatching { json.decodeFromString<TraktHistoryRemoveResponseDto>(payload) }.getOrNull()
         }
-        val shouldRetryRemap = episodeItems.isNotEmpty() && (
-            response == null ||
-                response.status !in 200..299 ||
+        val shouldRetryRemap = episodeItems.isNotEmpty() && !shouldSkipTraktHistoryRemapRetry(response.status) && (
+            response.status !in 200..299 ||
                 hasHistoryRemoveNotFound(responseBody) ||
                 (responseBody?.deleted?.episodes ?: 0) == 0
         )
@@ -433,6 +461,9 @@ object TraktWatchedSyncAdapter : TrackingWatchedProvider {
         }
         if (shows.isNotEmpty()) {
             TraktWatchedShowSnapshotRepository.clear()
+        }
+        if (response.status !in 200..299) {
+            throw TraktWatchedHttpException(response.status)
         }
     }
 
@@ -480,11 +511,10 @@ object TraktWatchedSyncAdapter : TrackingWatchedProvider {
         )
 
         runCatching {
-            httpRequestRaw(
-                method = "POST",
+            postHistoryWrite(
                 url = "$BASE_URL/sync/history/remove",
                 body = retryBody,
-                headers = jsonHeaders(headers),
+                headers = headers,
             )
         }.onFailure { e ->
             if (e is CancellationException) throw e
@@ -560,6 +590,46 @@ object TraktWatchedSyncAdapter : TrackingWatchedProvider {
             TmdbService.tmdbToImdb(tmdbId = ids.tmdb, mediaType = contentType)
         }.getOrNull() ?: return ids
         return ids.copy(imdb = imdb)
+    }
+
+    /**
+     * POSTs a history write. A 401 goes through [TraktAuthRepository.onUnauthorizedResponse] like the
+     * other Trakt repositories (the caller sees the failed response; the refreshed token serves the
+     * next sync), and a 429 is retried once after its Retry-After.
+     */
+    private suspend fun postHistoryWrite(
+        url: String,
+        body: String,
+        headers: Map<String, String>,
+    ): RawHttpResponse {
+        var attempt = 0
+        var response = sendHistoryWrite(url = url, body = body, headers = headers)
+        while (true) {
+            val retryDelayMs = traktHistoryWriteRetryDelayMs(
+                status = response.status,
+                attempt = attempt,
+                retryAfterSeconds = response.headers.traktRetryAfterHeader(),
+            ) ?: break
+            delay(retryDelayMs)
+            attempt += 1
+            response = sendHistoryWrite(url = url, body = body, headers = headers)
+        }
+        return response
+    }
+
+    private suspend fun sendHistoryWrite(
+        url: String,
+        body: String,
+        headers: Map<String, String>,
+    ): RawHttpResponse {
+        val response = httpRequestRaw(
+            method = "POST",
+            url = url,
+            body = body,
+            headers = jsonHeaders(headers),
+        )
+        if (response.status == 401) TraktAuthRepository.onUnauthorizedResponse(headers)
+        return response
     }
 
     private fun jsonHeaders(headers: Map<String, String>): Map<String, String> =

@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -42,6 +43,11 @@ internal enum class WatchedTrackerHistorySync {
 }
 
 internal data class WatchedPushOutcome(
+    val nuvioSyncSucceeded: Boolean = false,
+    val succeededTrackerProviderIds: Set<TrackingProviderId> = emptySet(),
+)
+
+internal data class WatchedDeleteOutcome(
     val nuvioSyncSucceeded: Boolean = false,
     val succeededTrackerProviderIds: Set<TrackingProviderId> = emptySet(),
 )
@@ -158,7 +164,8 @@ object WatchedRepository {
     private var extraKeysObserverJob: Job? = null
     private val pendingDeletesLock = SynchronizedObject()
     private var pendingNuvioDeletes: Map<String, WatchedItem> = emptyMap()
-    private val pendingDeleteFlushMutex = Mutex()
+    private var pendingProviderDeletes: Map<TrackingProviderId, Map<String, WatchedItem>> = emptyMap()
+    private val pendingSyncFlushMutex = Mutex()
 
     fun ensureLoaded() {
         ensureTrackingProvidersRegistered()
@@ -202,6 +209,7 @@ object WatchedRepository {
             dirtyProviderKeys.clear()
         }
         replacePendingNuvioDeletes(emptyMap())
+        replacePendingProviderDeletes(emptyMap())
         nuvioFullyWatchedSeriesKeys = emptySet()
         providerFullyWatchedSeriesKeys.clear()
         expandedSiblingKeys = emptySet()
@@ -230,6 +238,7 @@ object WatchedRepository {
             dirtyProviderKeys.clear()
         }
         replacePendingNuvioDeletes(emptyMap())
+        replacePendingProviderDeletes(emptyMap())
         nuvioFullyWatchedSeriesKeys = emptySet()
         providerFullyWatchedSeriesKeys.clear()
         expandedSiblingKeys = emptySet()
@@ -276,6 +285,18 @@ object WatchedRepository {
                         .associateBy { watchedItemKey(it.type, it.id, it.season, it.episode) }
                         // A stored item always wins over a pending delete of the same key.
                         .filterKeys { key -> key !in restoredItems },
+                    nowEpochMs = WatchedClock.nowEpochMs(),
+                ),
+            )
+            val restoredProviderItemKeys = itemsStore.read { _, providerItems, _, _ ->
+                providerItems.mapValues { (_, itemsByKey) -> itemsByKey.keys.toSet() }
+            }
+            replacePendingProviderDeletes(
+                restorePendingProviderWatchedDeletes(
+                    stored = restoredProviderPayloads.mapValues { (_, providerPayload) ->
+                        providerPayload.pendingDeletes
+                    },
+                    storedItemKeys = restoredProviderItemKeys,
                     nowEpochMs = WatchedClock.nowEpochMs(),
                 ),
             )
@@ -436,29 +457,101 @@ object WatchedRepository {
             log.e(error) { "Failed to refresh watched items from $effectiveSource" }
             false
         }
-        if (refreshed && effectiveSource.providerId == null) {
-            flushPendingNuvioDeletes(
-                profileId = profileId,
-                operationGeneration = operation.profileGeneration,
-            )
+        if (refreshed) {
+            val refreshedProviderId = effectiveSource.providerId
+            if (refreshedProviderId == null) {
+                flushPendingNuvioSync(
+                    profileId = profileId,
+                    operationGeneration = operation.profileGeneration,
+                )
+            } else {
+                flushPendingProviderDeletes(
+                    providerId = refreshedProviderId,
+                    profileId = profileId,
+                    operationGeneration = operation.profileGeneration,
+                )
+            }
         }
         return refreshed
     }
 
     /**
-     * Retries Nuvio Sync deletes that an earlier attempt could not deliver. It runs once after each
-     * successful Nuvio pull, never concurrently with itself, and does not reschedule itself on
-     * failure.
+     * Retries what earlier Nuvio Sync writes could not deliver: marks still dirty and pending
+     * deletes. It runs once after each successful Nuvio pull (the pull has already settled which
+     * side is newer), never concurrently with itself, and does not reschedule itself on failure.
+     * Only marks that still exist locally are pushed, at most [WatchedDirtyPushMaxCount] per flush,
+     * and a local unmark waits for a running flush.
      */
-    private fun flushPendingNuvioDeletes(profileId: Int, operationGeneration: Long) {
+    private fun flushPendingNuvioSync(profileId: Int, operationGeneration: Long) {
         accountScopeSnapshot().launch {
-            if (!pendingDeleteFlushMutex.tryLock()) return@launch
+            if (!pendingSyncFlushMutex.tryLock()) return@launch
+            try {
+                flushPendingWatchedSync(
+                    dirtyItems = {
+                        if (profileId == currentProfileId && operationGeneration == profileGeneration) {
+                            itemsStore.read { nuvioItems, _, dirtyNuvioKeys, _ ->
+                                dirtyWatchedItemsToPush(localItems = nuvioItems, dirtyKeys = dirtyNuvioKeys)
+                            }
+                        } else {
+                            emptyList()
+                        }
+                    },
+                    pendingDeletes = {
+                        if (profileId == currentProfileId && operationGeneration == profileGeneration) {
+                            pendingNuvioDeletesSnapshot()
+                        } else {
+                            emptyMap()
+                        }
+                    },
+                    push = { items ->
+                        syncAdapter.push(profileId = profileId, items = items)
+                        recordSuccessfulPush(
+                            profileId = profileId,
+                            operationGeneration = operationGeneration,
+                            items = items,
+                        )
+                    },
+                    delete = { deletes ->
+                        syncAdapter.delete(profileId = profileId, items = deletes.values)
+                        recordSuccessfulDelete(
+                            profileId = profileId,
+                            operationGeneration = operationGeneration,
+                            deletes = deletes,
+                        )
+                    },
+                    onFailure = { error ->
+                        log.w { "Failed to flush pending watched sync: ${error.message}" }
+                    },
+                )
+            } finally {
+                pendingSyncFlushMutex.unlock()
+            }
+        }
+    }
+
+    /**
+     * Retries tracker deletes that an earlier attempt could not deliver. It runs once after each
+     * successful pull from that tracker, never concurrently with another flush, and does not
+     * reschedule itself on failure. A tombstone stays until the tracker accepts the delete, a newer
+     * mark pulled from the tracker supersedes it, or the bound drops it.
+     */
+    private fun flushPendingProviderDeletes(
+        providerId: TrackingProviderId,
+        profileId: Int,
+        operationGeneration: Long,
+    ) {
+        accountScopeSnapshot().launch {
+            if (!pendingSyncFlushMutex.tryLock()) return@launch
             try {
                 if (profileId != currentProfileId || operationGeneration != profileGeneration) return@launch
-                val pendingDeletes = pendingNuvioDeletesSnapshot()
+                val pendingDeletes = providerWatchedDeletesToFlush(pendingProviderDeletesSnapshot(providerId))
                 if (pendingDeletes.isEmpty()) return@launch
-                syncAdapter.delete(profileId = profileId, items = pendingDeletes.values)
-                recordSuccessfulDelete(
+                val provider = TrackingProviderRegistry.connectedWatchedProviders()
+                    .firstOrNull { it.providerId == providerId }
+                    ?: return@launch
+                provider.delete(profileId = profileId, items = pendingDeletes.values)
+                recordSuccessfulProviderDelete(
+                    providerId = providerId,
                     profileId = profileId,
                     operationGeneration = operationGeneration,
                     deletes = pendingDeletes,
@@ -466,9 +559,9 @@ object WatchedRepository {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                log.w { "Failed to retry pending watched deletes: ${error.message}" }
+                log.w { "Failed to retry pending ${providerId.storageId} watched deletes: ${error.message}" }
             } finally {
-                pendingDeleteFlushMutex.unlock()
+                pendingSyncFlushMutex.unlock()
             }
         }
     }
@@ -533,12 +626,12 @@ object WatchedRepository {
             }
             return false
         }
-        // Items unmarked locally whose Nuvio Sync delete is still pending must not come back.
+        // Items unmarked locally whose Nuvio Sync or tracker delete is still pending must not come back.
         val pendingDeleteFilter = filterServerWatchedPendingDeletion(
             serverItems = serverItems,
-            pendingDeletes = if (source.providerId == null) pendingNuvioDeletesSnapshot() else emptyMap(),
+            pendingDeletes = pendingDeletesSnapshotForSource(source),
         )
-        clearPendingNuvioDeletes(pendingDeleteFilter.supersededKeys)
+        clearPendingDeletesForSource(source, pendingDeleteFilter.supersededKeys)
         itemsStore.update { nuvioItems, providerItems, dirtyNuvioKeys, dirtyProviderKeys ->
             val items = source.providerId
                 ?.let { providerId -> providerItems[providerId]?.values.orEmpty() }
@@ -565,7 +658,10 @@ object WatchedRepository {
             setFullyWatchedSeriesKeysForSource(source, keys)
         }
         source.providerId?.let { providerId ->
-            providerExtraWatchedKeys[providerId] = extraWatchedKeys
+            providerExtraWatchedKeys[providerId] = extraWatchedKeysWithoutPendingDeletes(
+                extraKeys = extraWatchedKeys,
+                pendingDeletes = pendingProviderDeletesSnapshot(providerId),
+            )
             loadedProviders += providerId
             providersLoadedFromRemote += providerId
         } ?: run {
@@ -864,11 +960,20 @@ object WatchedRepository {
                 dirtyKeys += key
             }
         }
-        if (source.providerId == null) {
-            // A new local mark supersedes an unconfirmed delete of the same item.
+        // A new local mark supersedes an unconfirmed delete of the same item.
+        val markedProviderId = source.providerId
+        if (markedProviderId == null) {
             synchronized(pendingDeletesLock) {
                 pendingNuvioDeletes = cancelPendingWatchedDeletes(
                     pendingDeletes = pendingNuvioDeletes,
+                    markedItems = timestampedItems,
+                )
+            }
+        } else {
+            synchronized(pendingDeletesLock) {
+                pendingProviderDeletes = cancelPendingProviderWatchedDeletes(
+                    pendingDeletes = pendingProviderDeletes,
+                    providerId = markedProviderId,
                     markedItems = timestampedItems,
                 )
             }
@@ -948,7 +1053,7 @@ object WatchedRepository {
             removed to extraKeysChanged
         }
         if (removedItems.isNotEmpty()) {
-            val pendingDeletes = markNuvioDeletesPending(items = removedItems, source = source)
+            val pendingDeletes = markDeletesPending(items = removedItems, source = source)
             publish()
             persist()
             pushDeleteToServer(items = removedItems, source = source, pendingDeletes = pendingDeletes)
@@ -1151,13 +1256,27 @@ object WatchedRepository {
         accountScopeSnapshot().launch {
             runCatching {
                 if (items.isEmpty()) return@runCatching
-                val nuvioSyncSucceeded = deleteFromTargetsForSource(
-                    profileId = profileId,
-                    items = items,
-                    source = source,
-                )
-                if (nuvioSyncSucceeded) {
-                    recordSuccessfulDelete(
+                // Wait for a running flush: it may still be pushing one of these items, and this
+                // delete must reach the server after that push, not before it.
+                val outcome = pendingSyncFlushMutex.withLock {
+                    deleteFromTargetsForSource(
+                        profileId = profileId,
+                        items = items,
+                        source = source,
+                    )
+                }
+                val sourceProviderId = source.providerId
+                if (sourceProviderId == null) {
+                    if (outcome.nuvioSyncSucceeded) {
+                        recordSuccessfulDelete(
+                            profileId = profileId,
+                            operationGeneration = operationGeneration,
+                            deletes = pendingDeletes,
+                        )
+                    }
+                } else if (sourceProviderId in outcome.succeededTrackerProviderIds) {
+                    recordSuccessfulProviderDelete(
+                        providerId = sourceProviderId,
                         profileId = profileId,
                         operationGeneration = operationGeneration,
                         deletes = pendingDeletes,
@@ -1170,14 +1289,29 @@ object WatchedRepository {
     }
 
     /**
-     * Remembers Nuvio Sync deletes until the server confirms them, so a pull cannot bring the items
-     * back and the next flush can retry. Returns the recorded tombstones by watched key.
+     * Remembers deletes until the source (Nuvio Sync or the tracker) confirms them, so a pull cannot
+     * bring the items back and the next flush can retry. Returns the recorded tombstones by watched
+     * key.
      */
-    private fun markNuvioDeletesPending(
+    private fun markDeletesPending(
         items: Collection<WatchedItem>,
         source: WatchProgressSource,
     ): Map<String, WatchedItem> {
-        if (source.providerId != null) return emptyMap()
+        source.providerId?.let { providerId ->
+            val nowEpochMs = WatchedClock.nowEpochMs()
+            val deletes = pendingProviderWatchedDeletesFor(items = items, nowEpochMs = nowEpochMs)
+            synchronized(pendingDeletesLock) {
+                pendingProviderDeletes = withProviderPendingDeletes(
+                    pendingDeletes = pendingProviderDeletes,
+                    providerId = providerId,
+                    tombstones = boundPendingWatchedDeletes(
+                        pendingDeletes = pendingProviderDeletes[providerId].orEmpty() + deletes,
+                        nowEpochMs = nowEpochMs,
+                    ),
+                )
+            }
+            return deletes
+        }
         val authState = AuthRepository.state.value
         // Without a Nuvio account there is no upstream item to delete later.
         if (authState !is AuthState.Authenticated || authState.isAnonymous) return emptyMap()
@@ -1208,6 +1342,37 @@ object WatchedRepository {
             pendingNuvioDeletes = remaining
             stateChanged
         }
+        // An item marked again while its delete was in flight may have been removed on the server
+        // by that delete; keep it dirty so the next flush pushes it again.
+        val repushed = itemsStore.update { nuvioItems, _, dirtyNuvioKeys, _ ->
+            watchedKeysToRepushAfterDelete(currentItems = nuvioItems, deleted = deletes.values)
+                .count { key -> dirtyNuvioKeys.add(key) } > 0
+        }
+        if (changed || repushed) persist()
+    }
+
+    private fun recordSuccessfulProviderDelete(
+        providerId: TrackingProviderId,
+        profileId: Int,
+        operationGeneration: Long,
+        deletes: Map<String, WatchedItem>,
+    ) {
+        if (deletes.isEmpty()) return
+        if (profileId != currentProfileId || operationGeneration != profileGeneration) return
+        val changed = synchronized(pendingDeletesLock) {
+            val current = pendingProviderDeletes[providerId].orEmpty()
+            val remaining = acknowledgePendingWatchedDeletes(
+                pendingDeletes = current,
+                deleted = deletes,
+            )
+            val stateChanged = remaining.size != current.size
+            pendingProviderDeletes = withProviderPendingDeletes(
+                pendingDeletes = pendingProviderDeletes,
+                providerId = providerId,
+                tombstones = remaining,
+            )
+            stateChanged
+        }
         if (changed) persist()
     }
 
@@ -1215,6 +1380,44 @@ object WatchedRepository {
         synchronized(pendingDeletesLock) {
             pendingNuvioDeletes
         }
+
+    private fun pendingProviderDeletesSnapshot(providerId: TrackingProviderId): Map<String, WatchedItem> =
+        synchronized(pendingDeletesLock) {
+            pendingProviderDeletes[providerId].orEmpty()
+        }
+
+    private fun pendingDeletesSnapshotForSource(source: WatchProgressSource): Map<String, WatchedItem> {
+        val providerId = source.providerId ?: return pendingNuvioDeletesSnapshot()
+        return pendingProviderDeletesSnapshot(providerId)
+    }
+
+    private fun clearPendingDeletesForSource(source: WatchProgressSource, keys: Set<String>) {
+        val providerId = source.providerId
+        if (providerId == null) {
+            clearPendingNuvioDeletes(keys)
+        } else {
+            clearPendingProviderDeletes(providerId, keys)
+        }
+    }
+
+    private fun replacePendingProviderDeletes(
+        pendingDeletes: Map<TrackingProviderId, Map<String, WatchedItem>>,
+    ) {
+        synchronized(pendingDeletesLock) {
+            pendingProviderDeletes = pendingDeletes
+        }
+    }
+
+    private fun clearPendingProviderDeletes(providerId: TrackingProviderId, keys: Set<String>) {
+        if (keys.isEmpty()) return
+        synchronized(pendingDeletesLock) {
+            pendingProviderDeletes = withProviderPendingDeletes(
+                pendingDeletes = pendingProviderDeletes,
+                providerId = providerId,
+                tombstones = pendingProviderDeletes[providerId].orEmpty().filterKeys { key -> key !in keys },
+            )
+        }
+    }
 
     private fun replacePendingNuvioDeletes(pendingDeletes: Map<String, WatchedItem>) {
         synchronized(pendingDeletesLock) {
@@ -1308,11 +1511,19 @@ object WatchedRepository {
                                 log.w(error) { "Failed to refresh watched items from ${providerId.storageId}" }
                             },
                         ) ?: return@collectLatest
-                        providerExtraWatchedKeys[providerId] = extraKeys
+                        val pendingDeleteFilter = filterServerWatchedPendingDeletion(
+                            serverItems = freshItems,
+                            pendingDeletes = pendingProviderDeletesSnapshot(providerId),
+                        )
+                        clearPendingProviderDeletes(providerId, pendingDeleteFilter.supersededKeys)
+                        providerExtraWatchedKeys[providerId] = extraWatchedKeysWithoutPendingDeletes(
+                            extraKeys = extraKeys,
+                            pendingDeletes = pendingProviderDeletesSnapshot(providerId),
+                        )
                         itemsStore.update { _, providerItems, _, dirtyProviderKeys ->
                             val dirtyKeys = dirtyProviderKeys.getOrPut(providerId, ::mutableSetOf)
                             val merged = mergeWatchedSnapshot(
-                                serverItems = freshItems,
+                                serverItems = pendingDeleteFilter.serverItems,
                                 localItems = providerItems[providerId]?.values.orEmpty().toList(),
                                 dirtyKeys = dirtyKeys,
                                 acknowledgeDirtyByPresence = true,
@@ -1337,9 +1548,11 @@ object WatchedRepository {
 
     private fun persist() {
         val pendingDeletes = pendingNuvioDeletesSnapshot().values.toList()
+        val providerPendingDeletes = synchronized(pendingDeletesLock) { pendingProviderDeletes }
         val storedPayload = itemsStore.read { nuvioItems, providerItems, dirtyNuvioKeys, dirtyProviderKeys ->
             val providerIds = buildSet {
                 addAll(providerItems.keys)
+                addAll(providerPendingDeletes.keys)
                 addAll(dirtyProviderKeys.keys)
                 addAll(providerFullyWatchedSeriesKeys.keys)
                 addAll(providerExtraWatchedKeys.keys)
@@ -1367,6 +1580,7 @@ object WatchedRepository {
                             providerExtraWatchedKeys[providerId].orEmpty(),
                         ),
                         dirtyWatchedKeys = dirtyProviderKeys[providerId].orEmpty(),
+                        pendingDeletes = providerPendingDeletes[providerId].orEmpty().values.toList(),
                     )
                 },
                 pendingDeletes = pendingDeletes,
@@ -1452,8 +1666,9 @@ object WatchedRepository {
         profileId: Int,
         items: Collection<WatchedItem>,
         source: WatchProgressSource,
-    ): Boolean {
+    ): WatchedDeleteOutcome {
         var nuvioSyncSucceeded = false
+        val succeededTrackerProviderIds = linkedSetOf<TrackingProviderId>()
         if (source.providerId == null) {
             try {
                 syncAdapter.delete(profileId = profileId, items = items)
@@ -1468,13 +1683,17 @@ object WatchedRepository {
         TrackingProviderRegistry.connectedWatchedProviders().forEach { provider ->
             try {
                 provider.delete(profileId = profileId, items = items)
+                succeededTrackerProviderIds += provider.providerId
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
                 log.e(error) { "Failed to delete watched items from ${provider.providerId.storageId}" }
             }
         }
-        return nuvioSyncSucceeded
+        return WatchedDeleteOutcome(
+            nuvioSyncSucceeded = nuvioSyncSucceeded,
+            succeededTrackerProviderIds = succeededTrackerProviderIds,
+        )
     }
 
     private fun accountScopeSnapshot(): CoroutineScope =

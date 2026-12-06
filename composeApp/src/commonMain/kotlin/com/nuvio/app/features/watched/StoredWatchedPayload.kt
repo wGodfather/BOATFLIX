@@ -38,6 +38,8 @@ internal data class StoredProviderWatchedPayload(
     val extraWatchedKeys: Set<String> = emptySet(),
     val extraWatchedKeyGroups: List<StoredWatchedAliasGroup> = emptyList(),
     val dirtyWatchedKeys: Set<String> = emptySet(),
+    /** Tracker deletes the tracker has not confirmed yet; markedAtEpochMs is the deletion time. */
+    val pendingDeletes: List<WatchedItem> = emptyList(),
 )
 
 @Serializable
