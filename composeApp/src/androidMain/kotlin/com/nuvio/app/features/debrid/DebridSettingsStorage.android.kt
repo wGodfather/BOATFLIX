@@ -3,6 +3,8 @@ package com.nuvio.app.features.debrid
 import android.content.Context
 import android.content.SharedPreferences
 import com.nuvio.app.core.storage.ProfileScopedKey
+import com.nuvio.app.core.storage.ProtectedSecretStore
+import com.nuvio.app.core.storage.protectedSecrets
 import com.nuvio.app.core.sync.decodeSyncBoolean
 import com.nuvio.app.core.sync.decodeSyncInt
 import com.nuvio.app.core.sync.decodeSyncString
@@ -31,6 +33,8 @@ actual object DebridSettingsStorage {
     private const val streamNameTemplateKey = "debrid_stream_name_template"
     private const val streamDescriptionTemplateKey = "debrid_stream_description_template"
     private const val pendingDeviceAuthorizationPrefix = "debrid_pending_device_authorization_"
+    // Keys a sync replace clears before it applies the payload. The provider API keys are left out:
+    // a replace only rewrites one from a value the payload carries and never removes it.
     private fun syncKeys(): List<String> =
         listOf(
             enabledKey,
@@ -46,12 +50,14 @@ actual object DebridSettingsStorage {
             streamPreferencesKey,
             streamNameTemplateKey,
             streamDescriptionTemplateKey,
-        ) + DebridProviders.all().map { providerApiKeyKey(it.id) }
+        )
 
     private var preferences: SharedPreferences? = null
+    private var secrets: ProtectedSecretStore? = null
 
     fun initialize(context: Context) {
         preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        secrets = preferences?.protectedSecrets("Debrid API key")
     }
 
     actual fun loadEnabled(): Boolean? = loadBoolean(enabledKey)
@@ -73,10 +79,10 @@ actual object DebridSettingsStorage {
     }
 
     actual fun loadProviderApiKey(providerId: String): String? =
-        loadString(providerApiKeyKey(providerId))
+        secrets?.load(ProfileScopedKey.of(providerApiKeyKey(providerId)))
 
     actual fun saveProviderApiKey(providerId: String, apiKey: String) {
-        saveString(providerApiKeyKey(providerId), apiKey)
+        secrets?.save(ProfileScopedKey.of(providerApiKeyKey(providerId)), apiKey)
     }
 
     actual fun loadTorboxApiKey(): String? = loadProviderApiKey(DebridProviders.TORBOX_ID)

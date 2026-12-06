@@ -7,6 +7,8 @@ import com.nuvio.app.core.sync.decodeSyncString
 import com.nuvio.app.core.sync.encodeSyncBoolean
 import com.nuvio.app.core.sync.encodeSyncString
 import com.nuvio.app.core.storage.ProfileScopedKey
+import com.nuvio.app.core.storage.ProtectedSecretStore
+import com.nuvio.app.core.storage.protectedSecrets
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -44,9 +46,11 @@ actual object TmdbSettingsStorage {
     )
 
     private var preferences: SharedPreferences? = null
+    private var secrets: ProtectedSecretStore? = null
 
     fun initialize(context: Context) {
         preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        secrets = preferences?.protectedSecrets("TMDB API key")
     }
 
     actual fun loadEnabled(): Boolean? = loadBoolean(enabledKey)
@@ -56,13 +60,10 @@ actual object TmdbSettingsStorage {
     }
 
     actual fun loadApiKey(): String? =
-        preferences?.getString(ProfileScopedKey.of(apiKeyKey), null)
+        secrets?.load(ProfileScopedKey.of(apiKeyKey))
 
     actual fun saveApiKey(apiKey: String) {
-        preferences
-            ?.edit()
-            ?.putString(ProfileScopedKey.of(apiKeyKey), apiKey)
-            ?.apply()
+        secrets?.save(ProfileScopedKey.of(apiKeyKey), apiKey)
     }
 
     actual fun loadLanguage(): String? =

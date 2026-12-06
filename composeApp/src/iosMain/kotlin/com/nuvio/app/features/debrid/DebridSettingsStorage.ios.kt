@@ -29,6 +29,8 @@ actual object DebridSettingsStorage {
     private const val streamNameTemplateKey = "debrid_stream_name_template"
     private const val streamDescriptionTemplateKey = "debrid_stream_description_template"
     private const val pendingDeviceAuthorizationPrefix = "debrid_pending_device_authorization_"
+    // Keys a sync replace clears before it applies the payload. The provider API keys are left out:
+    // a replace only rewrites one from a value the payload carries and never removes it.
     private fun syncKeys(): List<String> =
         listOf(
             enabledKey,
@@ -44,7 +46,7 @@ actual object DebridSettingsStorage {
             streamPreferencesKey,
             streamNameTemplateKey,
             streamDescriptionTemplateKey,
-        ) + DebridProviders.all().map { providerApiKeyKey(it.id) }
+        )
 
     actual fun loadEnabled(): Boolean? = loadBoolean(enabledKey)
 

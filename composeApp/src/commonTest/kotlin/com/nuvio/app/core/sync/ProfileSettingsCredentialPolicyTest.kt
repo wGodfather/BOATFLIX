@@ -24,6 +24,25 @@ class ProfileSettingsCredentialPolicyTest {
     }
 
     @Test
+    fun `a debrid provider that is not listed by name still keeps its key out of the payload`() {
+        val local = buildJsonObject {
+            put("debrid_enabled", JsonPrimitive(true))
+            put("debrid_newprovider_api_key", JsonPrimitive("local"))
+        }
+        val remote = buildJsonObject {
+            put("debrid_enabled", JsonPrimitive(false))
+            put("debrid_newprovider_api_key", JsonPrimitive("remote"))
+        }
+
+        val sanitized = withoutProfileCredentials(PROFILE_DEBRID_SETTINGS_FEATURE, local)
+        val merged = preservingLocalProfileCredentials(PROFILE_DEBRID_SETTINGS_FEATURE, remote, local)
+
+        assertFalse("debrid_newprovider_api_key" in sanitized)
+        assertEquals(JsonPrimitive("local"), merged["debrid_newprovider_api_key"])
+        assertEquals(JsonPrimitive(false), merged["debrid_enabled"])
+    }
+
+    @Test
     fun `legacy remote credential fields cannot overwrite local credentials`() {
         val remote = buildJsonObject {
             put("mdblist_enabled", JsonPrimitive(true))

@@ -2,6 +2,7 @@ package com.nuvio.app.features.debrid
 
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.storage.ProfileScopedKey
+import com.nuvio.app.core.storage.protectedSecrets
 import com.nuvio.app.core.sync.decodeSyncBoolean
 import com.nuvio.app.core.sync.decodeSyncInt
 import com.nuvio.app.core.sync.decodeSyncString
@@ -30,6 +31,7 @@ internal actual object DebridSettingsStorage {
     private const val streamDescriptionTemplateKey = "debrid_stream_description_template"
     private const val pendingDeviceAuthorizationPrefix = "debrid_pending_device_authorization_"
     private val store = DesktopStorage.store("nuvio_debrid_settings")
+    private val secrets = store.protectedSecrets("Debrid API key")
 
     actual fun loadEnabled(): Boolean? = loadBoolean(enabledKey)
     actual fun saveEnabled(enabled: Boolean) = saveBoolean(enabledKey, enabled)
@@ -37,8 +39,12 @@ internal actual object DebridSettingsStorage {
     actual fun saveCloudLibraryEnabled(enabled: Boolean) = saveBoolean(cloudLibraryEnabledKey, enabled)
     actual fun loadPreferredResolverProviderId(): String? = loadString(preferredResolverProviderIdKey)
     actual fun savePreferredResolverProviderId(providerId: String) = saveString(preferredResolverProviderIdKey, providerId)
-    actual fun loadProviderApiKey(providerId: String): String? = loadString(providerApiKeyKey(providerId))
-    actual fun saveProviderApiKey(providerId: String, apiKey: String) = saveString(providerApiKeyKey(providerId), apiKey)
+    actual fun loadProviderApiKey(providerId: String): String? =
+        secrets.load(ProfileScopedKey.of(providerApiKeyKey(providerId)))
+
+    actual fun saveProviderApiKey(providerId: String, apiKey: String) =
+        secrets.save(ProfileScopedKey.of(providerApiKeyKey(providerId)), apiKey)
+
     actual fun loadTorboxApiKey(): String? = loadProviderApiKey(DebridProviders.TORBOX_ID)
     actual fun saveTorboxApiKey(apiKey: String) = saveProviderApiKey(DebridProviders.TORBOX_ID, apiKey)
     actual fun loadRealDebridApiKey(): String? = loadProviderApiKey(DebridProviders.REAL_DEBRID_ID)
@@ -118,6 +124,8 @@ internal actual object DebridSettingsStorage {
         payload.decodeSyncString(streamDescriptionTemplateKey)?.let(::saveStreamDescriptionTemplate)
     }
 
+    // Keys a sync replace clears before it applies the payload. The provider API keys are left out:
+    // a replace only rewrites one from a value the payload carries and never removes it.
     private fun syncKeys(): List<String> =
         listOf(
             enabledKey,
@@ -133,7 +141,7 @@ internal actual object DebridSettingsStorage {
             streamPreferencesKey,
             streamNameTemplateKey,
             streamDescriptionTemplateKey,
-        ) + DebridProviders.all().map { providerApiKeyKey(it.id) }
+        )
 
     private fun providerApiKeyKey(providerId: String): String {
         val normalized = DebridProviders.byId(providerId)?.id

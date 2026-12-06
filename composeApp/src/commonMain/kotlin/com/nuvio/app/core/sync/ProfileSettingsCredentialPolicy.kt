@@ -21,10 +21,15 @@ private val profileCredentialKeys = mapOf(
     PROFILE_MDBLIST_SETTINGS_FEATURE to setOf("mdblist_api_key"),
 )
 
+// Debrid storage names every provider key debrid_<provider>_api_key, so a provider added later is covered
+// without being listed above.
+private fun isProfileCredentialKey(feature: String, key: String): Boolean =
+    key in profileCredentialKeys[feature].orEmpty() ||
+        (feature == PROFILE_DEBRID_SETTINGS_FEATURE && key.startsWith("debrid_") && key.endsWith("_api_key"))
+
 internal fun withoutProfileCredentials(feature: String, payload: JsonObject): JsonObject {
-    val keys = profileCredentialKeys[feature].orEmpty()
-    if (keys.isEmpty() || payload.keys.none(keys::contains)) return payload
-    return JsonObject(payload.filterKeys { it !in keys })
+    if (payload.keys.none { isProfileCredentialKey(feature, it) }) return payload
+    return JsonObject(payload.filterKeys { !isProfileCredentialKey(feature, it) })
 }
 
 internal fun preservingLocalProfileCredentials(
@@ -33,16 +38,9 @@ internal fun preservingLocalProfileCredentials(
     localPayload: JsonObject,
 ): JsonObject {
     if (feature == PROFILE_TMDB_SETTINGS_FEATURE) return withoutProfileCredentials(feature, remotePayload)
-    val keys = profileCredentialKeys[feature].orEmpty()
-    if (keys.isEmpty()) return remotePayload
-    val merged = remotePayload.toMutableMap()
-    keys.forEach { key ->
-        val localValue = localPayload[key]
-        if (localValue == null) {
-            merged.remove(key)
-        } else {
-            merged[key] = localValue
-        }
+    val merged = withoutProfileCredentials(feature, remotePayload).toMutableMap()
+    localPayload.forEach { (key, localValue) ->
+        if (isProfileCredentialKey(feature, key)) merged[key] = localValue
     }
     return JsonObject(merged)
 }

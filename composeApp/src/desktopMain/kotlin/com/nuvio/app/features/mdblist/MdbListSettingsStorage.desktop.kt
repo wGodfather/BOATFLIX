@@ -2,6 +2,7 @@ package com.nuvio.app.features.mdblist
 
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.storage.ProfileScopedKey
+import com.nuvio.app.core.storage.protectedSecrets
 import com.nuvio.app.core.sync.decodeSyncBoolean
 import com.nuvio.app.core.sync.decodeSyncString
 import com.nuvio.app.core.sync.encodeSyncBoolean
@@ -21,9 +22,10 @@ internal actual object MdbListSettingsStorage {
     private const val useLetterboxdKey = "mdblist_use_letterboxd"
     private const val useAudienceKey = "mdblist_use_audience"
     private const val useMalKey = "mdblist_use_mal"
+    // Keys a sync replace clears before it applies the payload. The API key is left out:
+    // a replace only rewrites it from a value the payload carries and never removes it.
     private val syncKeys = listOf(
         enabledKey,
-        apiKey,
         useImdbKey,
         useTmdbKey,
         useTomatoesKey,
@@ -34,11 +36,12 @@ internal actual object MdbListSettingsStorage {
         useMalKey,
     )
     private val store = DesktopStorage.store("nuvio_mdblist_settings")
+    private val secrets = store.protectedSecrets("MDBList API key")
 
     actual fun loadEnabled(): Boolean? = loadBoolean(enabledKey)
     actual fun saveEnabled(enabled: Boolean) = saveBoolean(enabledKey, enabled)
-    actual fun loadApiKey(): String? = loadString(apiKey)
-    actual fun saveApiKey(apiKey: String) = saveString(this.apiKey, apiKey)
+    actual fun loadApiKey(): String? = secrets.load(ProfileScopedKey.of(apiKey))
+    actual fun saveApiKey(apiKey: String) = secrets.save(ProfileScopedKey.of(this.apiKey), apiKey)
     actual fun loadUseImdb(): Boolean? = loadBoolean(useImdbKey)
     actual fun saveUseImdb(enabled: Boolean) = saveBoolean(useImdbKey, enabled)
     actual fun loadUseTmdb(): Boolean? = loadBoolean(useTmdbKey)
@@ -56,8 +59,6 @@ internal actual object MdbListSettingsStorage {
     actual fun loadUseMal(): Boolean? = loadBoolean(useMalKey)
     actual fun saveUseMal(enabled: Boolean) = saveBoolean(useMalKey, enabled)
 
-    private fun loadString(key: String): String? = store.getString(ProfileScopedKey.of(key))
-    private fun saveString(key: String, value: String) = store.putString(ProfileScopedKey.of(key), value)
     private fun loadBoolean(key: String): Boolean? = store.getBoolean(ProfileScopedKey.of(key))
     private fun saveBoolean(key: String, value: Boolean) = store.putBoolean(ProfileScopedKey.of(key), value)
 

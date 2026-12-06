@@ -21,9 +21,10 @@ actual object MdbListSettingsStorage {
     private const val useLetterboxdKey = "mdblist_use_letterboxd"
     private const val useAudienceKey = "mdblist_use_audience"
     private const val useMalKey = "mdblist_use_mal"
+    // Keys a sync replace clears before it applies the payload. The API key is left out:
+    // a replace only rewrites it from a value the payload carries and never removes it.
     private val syncKeys = listOf(
         enabledKey,
-        apiKey,
         useImdbKey,
         useTmdbKey,
         useTomatoesKey,

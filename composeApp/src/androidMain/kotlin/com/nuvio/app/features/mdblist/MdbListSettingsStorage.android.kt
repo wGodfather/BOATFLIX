@@ -7,6 +7,8 @@ import com.nuvio.app.core.sync.decodeSyncString
 import com.nuvio.app.core.sync.encodeSyncBoolean
 import com.nuvio.app.core.sync.encodeSyncString
 import com.nuvio.app.core.storage.ProfileScopedKey
+import com.nuvio.app.core.storage.ProtectedSecretStore
+import com.nuvio.app.core.storage.protectedSecrets
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -23,9 +25,10 @@ actual object MdbListSettingsStorage {
     private const val useLetterboxdKey = "mdblist_use_letterboxd"
     private const val useAudienceKey = "mdblist_use_audience"
     private const val useMalKey = "mdblist_use_mal"
+    // Keys a sync replace clears before it applies the payload. The API key is left out:
+    // a replace only rewrites it from a value the payload carries and never removes it.
     private val syncKeys = listOf(
         enabledKey,
-        apiKey,
         useImdbKey,
         useTmdbKey,
         useTomatoesKey,
@@ -37,9 +40,11 @@ actual object MdbListSettingsStorage {
     )
 
     private var preferences: SharedPreferences? = null
+    private var secrets: ProtectedSecretStore? = null
 
     fun initialize(context: Context) {
         preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        secrets = preferences?.protectedSecrets("MDBList API key")
     }
 
     actual fun loadEnabled(): Boolean? = loadBoolean(enabledKey)
@@ -49,13 +54,10 @@ actual object MdbListSettingsStorage {
     }
 
     actual fun loadApiKey(): String? =
-        preferences?.getString(ProfileScopedKey.of(apiKey), null)
+        secrets?.load(ProfileScopedKey.of(apiKey))
 
     actual fun saveApiKey(apiKey: String) {
-        preferences
-            ?.edit()
-            ?.putString(ProfileScopedKey.of(this.apiKey), apiKey)
-            ?.apply()
+        secrets?.save(ProfileScopedKey.of(this.apiKey), apiKey)
     }
 
     actual fun loadUseImdb(): Boolean? = loadBoolean(useImdbKey)

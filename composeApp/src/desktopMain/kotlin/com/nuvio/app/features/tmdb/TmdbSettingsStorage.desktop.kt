@@ -2,6 +2,7 @@ package com.nuvio.app.features.tmdb
 
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.storage.ProfileScopedKey
+import com.nuvio.app.core.storage.protectedSecrets
 import com.nuvio.app.core.sync.decodeSyncBoolean
 import com.nuvio.app.core.sync.decodeSyncString
 import com.nuvio.app.core.sync.encodeSyncBoolean
@@ -41,11 +42,12 @@ internal actual object TmdbSettingsStorage {
         useCollectionsKey,
     )
     private val store = DesktopStorage.store("nuvio_tmdb_settings")
+    private val secrets = store.protectedSecrets("TMDB API key")
 
     actual fun loadEnabled(): Boolean? = loadBoolean(enabledKey)
     actual fun saveEnabled(enabled: Boolean) = saveBoolean(enabledKey, enabled)
-    actual fun loadApiKey(): String? = loadString(apiKeyKey)
-    actual fun saveApiKey(apiKey: String) = saveString(apiKeyKey, apiKey)
+    actual fun loadApiKey(): String? = secrets.load(ProfileScopedKey.of(apiKeyKey))
+    actual fun saveApiKey(apiKey: String) = secrets.save(ProfileScopedKey.of(apiKeyKey), apiKey)
     actual fun loadLanguage(): String? = loadString(languageKey)
     actual fun saveLanguage(language: String) = saveString(languageKey, language)
     actual fun loadUseTrailers(): Boolean? = loadBoolean(useTrailersKey)

@@ -2,6 +2,7 @@ package com.nuvio.app.features.simkl
 
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.storage.ProfileScopedKey
+import com.nuvio.app.core.storage.protectedSecrets
 import java.security.MessageDigest
 import java.security.SecureRandom
 
@@ -24,6 +25,7 @@ internal actual object SimklAuthStorage {
     private const val accessTokenKey = "simkl_access_token"
     private const val codeVerifierKey = "simkl_code_verifier"
     private val store = DesktopStorage.store("nuvio_simkl_auth")
+    private val secrets = store.protectedSecrets("Simkl credential")
 
     actual fun loadMetadataPayload(): String? =
         store.getString(ProfileScopedKey.of(metadataKey))
@@ -33,17 +35,17 @@ internal actual object SimklAuthStorage {
     }
 
     actual fun loadAccessToken(): String? =
-        store.getString(ProfileScopedKey.of(accessTokenKey))
+        secrets.load(ProfileScopedKey.of(accessTokenKey))
 
     actual fun saveAccessToken(value: String?) {
-        store.putString(ProfileScopedKey.of(accessTokenKey), value)
+        secrets.save(ProfileScopedKey.of(accessTokenKey), value)
     }
 
     actual fun loadCodeVerifier(): String? =
-        store.getString(ProfileScopedKey.of(codeVerifierKey))
+        secrets.load(ProfileScopedKey.of(codeVerifierKey))
 
     actual fun saveCodeVerifier(value: String?) {
-        store.putString(ProfileScopedKey.of(codeVerifierKey), value)
+        secrets.save(ProfileScopedKey.of(codeVerifierKey), value)
     }
 
     actual fun removeProfile(profileId: Int) {
