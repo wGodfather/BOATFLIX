@@ -27,6 +27,17 @@ class TmdbCatalogTransportTest {
         assertEquals(1, manifest.catalogs.first().extra.size)
     }
 
+    @Test fun `locally executed catalog addon is never asked for streams`() {
+        val local = AddonManifestParser.parse("https://catalog-streams.example/manifest.json", """{
+          "id":"community.nuvio.boat","name":"Test","version":"1.7.6","types":["movie","series"],"resources":["catalog","meta","stream"],
+          "catalogs":[{"id":"tmdb_trending_movies","type":"movie"}]}
+        """)
+        assertEquals(listOf("catalog", "meta"), local.resources.map { it.name })
+
+        val ordinary = AddonManifestParser.parse("https://streams.example/manifest.json", """{"id":"other","name":"Other","version":"1","types":["movie"],"resources":["catalog","stream"]}""")
+        assertEquals(listOf("catalog", "stream"), ordinary.resources.map { it.name })
+    }
+
     @Test fun `Turkish search is encoded and resolves true IMDb IDs`() = runBlocking {
         val urls = mutableListOf<Url>()
         val client = client { url ->

@@ -45,7 +45,10 @@ internal object TmdbCatalogTransport {
                 },
             ))
         }
-        return manifest.copy(catalogs = manifest.catalogs.map { catalog ->
+        // Only catalogs and metadata are executed locally. A stream request would go to GitHub Raw and
+        // come back as 404 on every title, so the manifest's stream resource is not offered.
+        val resources = manifest.resources.filterNot { it.name == "stream" }
+        return manifest.copy(resources = resources, catalogs = manifest.catalogs.map { catalog ->
             if (TMDB_CATALOG_TYPES[catalog.id] != catalog.type) return@map catalog
             catalog.copy(extra = buildList {
                 // One general search per media type avoids repeating the same results in every row.
