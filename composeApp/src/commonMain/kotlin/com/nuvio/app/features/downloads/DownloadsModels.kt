@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.downloads_enqueue_missing_url
+import nuvio.composeapp.generated.resources.downloads_enqueue_queued
 import nuvio.composeapp.generated.resources.downloads_enqueue_replaced
 import nuvio.composeapp.generated.resources.downloads_enqueue_started
 import nuvio.composeapp.generated.resources.downloads_enqueue_unsupported_format
@@ -18,6 +19,9 @@ enum class DownloadStatus {
     Paused,
     Completed,
     Failed,
+
+    /** Waiting for a free download slot; it starts on its own (see nextDownloadsToStart). */
+    Queued,
 }
 
 @Serializable
@@ -61,6 +65,10 @@ data class DownloadItem(
     val selectedTorrentFilename: String? = null,
     val selectedTorrentFileIndex: Int? = null,
     val torrentPackBytes: Long? = null,
+    /** Place in the start order, assigned anew at the end by every start, resume and retry. */
+    val queuePosition: Long? = null,
+    /** The folder chosen when this download was added (desktop); null for the app's own folder. */
+    val downloadDirectory: String? = null,
     @kotlinx.serialization.Transient val downloadSpeedBytesPerSecond: Long? = null,
     @kotlinx.serialization.Transient val speedUpdatedAtEpochMs: Long? = null,
     /** A torrent download holding back while a P2P stream plays (desktop); it resumes on its own. */
@@ -99,8 +107,13 @@ data class DownloadItem(
 data class DownloadsUiState(
     val items: List<DownloadItem> = emptyList(),
 ) {
+    /** Not yet completed; waiting downloads come last, in the order they will start. */
     val activeItems: List<DownloadItem>
-        get() = items.filter { it.status != DownloadStatus.Completed }
+        get() {
+            val active = items.filter { it.status != DownloadStatus.Completed }
+            return active.filter { it.status != DownloadStatus.Queued } +
+                active.filter { it.status == DownloadStatus.Queued }.sortedWith(downloadQueueComparator)
+        }
 
     val completedItems: List<DownloadItem>
         get() = items.filter { it.status == DownloadStatus.Completed }
@@ -108,6 +121,7 @@ data class DownloadsUiState(
 
 enum class DownloadEnqueueResult {
     Started,
+    Queued,
     Replaced,
     MissingUrl,
     UnsupportedFormat,
@@ -116,6 +130,7 @@ enum class DownloadEnqueueResult {
     fun toastMessage(): String = runBlocking {
         when (this@DownloadEnqueueResult) {
             Started -> getString(Res.string.downloads_enqueue_started)
+            Queued -> getString(Res.string.downloads_enqueue_queued)
             Replaced -> getString(Res.string.downloads_enqueue_replaced)
             MissingUrl -> getString(Res.string.downloads_enqueue_missing_url)
             UnsupportedFormat -> getString(Res.string.downloads_enqueue_unsupported_format)

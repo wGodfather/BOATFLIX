@@ -64,6 +64,8 @@ internal actual object DownloadsPlatformDownloader {
                         DownloadStatus.Completed -> onSuccess(checkNotNull(item.localFileUri), item.totalBytes)
                         DownloadStatus.Failed -> onFailure(item.errorMessage ?: "Download failed")
                         DownloadStatus.Paused -> onPaused()
+                        // A waiting download is never handed to the scheduler.
+                        DownloadStatus.Queued -> Unit
                     }
                     item.status == DownloadStatus.Downloading
                 }.collect()
@@ -84,7 +86,7 @@ internal actual object DownloadsPlatformDownloader {
         return runCatching { file.delete() }.getOrDefault(false)
     }
 
-    actual fun removePartialFile(destinationFileName: String): Boolean {
+    actual fun removePartialFile(destinationFileName: String, directory: String?): Boolean {
         val scheduler = downloadScheduler ?: return false
         scheduler.remove(destinationFileName)
         return true

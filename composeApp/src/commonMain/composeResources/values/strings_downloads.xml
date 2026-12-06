@@ -1,4 +1,25 @@
 <resources>
     <string name="downloads_state_waiting_for_playback">Waiting while a video plays</string>
     <string name="downloads_error_not_enough_space">Not enough free disk space for this download. It needs %1$s more. Free up space and try again.</string>
+    <string name="downloads_state_queued">Queued</string>
+    <string name="downloads_enqueue_queued">Added to the download queue</string>
+    <string name="downloads_overview_queued">%1$d queued</string>
+    <string name="downloads_error_folder_unavailable">The download folder %1$s is missing or not writable. Reconnect it and try again, or remove this download and add it again after choosing another folder.</string>
+    <string name="downloads_settings_title">Download settings</string>
+    <string name="downloads_settings_concurrent">Simultaneous downloads</string>
+    <string name="downloads_settings_concurrent_description">The other downloads wait in the queue and start on their own.</string>
+    <string name="downloads_settings_folder">Download folder</string>
+    <string name="downloads_settings_folder_description">Applies to new downloads only. Existing downloads stay where they are.</string>
+    <string name="downloads_settings_folder_default">Default: %1$s</string>
+    <string name="downloads_settings_folder_choose">Choose folder</string>
+    <string name="downloads_settings_folder_reset">Reset to default</string>
+    <string name="downloads_settings_folder_unusable">This folder cannot be used: it does not exist or is not writable.</string>
+    <string name="downloads_season_download">Download season</string>
+    <string name="downloads_season_looking_up">Checking the torrent…</string>
+    <string name="downloads_season_lookup_failed">The season could not be read from this torrent. Check the connection and try again.</string>
+    <string name="downloads_season_nothing_to_add">This torrent has no other episodes of this season to download.</string>
+    <string name="downloads_season_confirm_message">Other episodes of season %2$d in this torrent: %1$d (%3$s in total). Add them to the download queue?</string>
+    <string name="downloads_season_confirm_episodes">Episodes: %1$s</string>
+    <string name="downloads_season_confirm_action">Add to queue</string>
+    <string name="downloads_season_queued">Episodes added to the queue: %1$d</string>
 </resources>

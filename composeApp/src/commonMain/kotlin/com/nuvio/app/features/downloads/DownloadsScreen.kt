@@ -163,6 +163,7 @@ internal fun LazyListScope.downloadsRootContent(
         .sortedBy { (item, _) -> item.title.lowercase() }
 
     if (uiState.items.isNotEmpty()) item(key = "downloads-overview") { DownloadsOverview(uiState) }
+    if (downloadsSettingsAvailable) item(key = "downloads-settings") { DownloadsSettingsCard() }
 
     if (activeItems.isNotEmpty()) {
         item {
@@ -411,6 +412,7 @@ private fun statusText(item: DownloadItem): String {
             formatBytes(item.totalBytes ?: item.downloadedBytes),
         )
         DownloadStatus.Failed -> item.errorMessage ?: stringResource(Res.string.downloads_status_failed)
+        DownloadStatus.Queued -> stringResource(Res.string.downloads_state_queued)
     }
 }
 

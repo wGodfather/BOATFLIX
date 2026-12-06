@@ -35,7 +35,8 @@ internal expect object DownloadsPlatformDownloader {
 
     fun removeFile(localFileUri: String?): Boolean
 
-    fun removePartialFile(destinationFileName: String): Boolean
+    /** [directory] is the download's own folder ([DownloadItem.downloadDirectory]); null for the app's folder. */
+    fun removePartialFile(destinationFileName: String, directory: String?): Boolean
 
     /**
      * Startup sweep of partial files that no download record references (leftovers of older

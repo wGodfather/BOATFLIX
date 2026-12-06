@@ -72,7 +72,8 @@ internal fun DownloadDetailsRow(item: DownloadItem, subtitle: String, onOpen: ()
                     Text(stringResource(if (expanded) Res.string.downloads_details_hide else Res.string.downloads_details_show))
                 }
                 when (item.status) {
-                    DownloadStatus.Downloading -> IconButton(onPause) { Icon(Icons.Rounded.Pause, stringResource(Res.string.compose_action_pause)) }
+                    // Pausing a waiting download takes it out of the queue.
+                    DownloadStatus.Downloading, DownloadStatus.Queued -> IconButton(onPause) { Icon(Icons.Rounded.Pause, stringResource(Res.string.compose_action_pause)) }
                     DownloadStatus.Paused -> IconButton(onResume) { Icon(Icons.Rounded.PlayArrow, stringResource(Res.string.action_resume)) }
                     DownloadStatus.Failed -> IconButton(onRetry) { Icon(Icons.Rounded.Refresh, stringResource(Res.string.action_retry)) }
                     DownloadStatus.Completed -> IconButton(onOpen) { Icon(Icons.Rounded.PlayArrow, stringResource(Res.string.action_play)) }
@@ -92,6 +93,7 @@ internal fun DownloadDetailsRow(item: DownloadItem, subtitle: String, onOpen: ()
                 }
                 if (item.isEpisode && selected != null) Text(stringResource(Res.string.downloads_episode_only),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (SeasonDownloads.isOfferedFor(item)) SeasonDownloadButton(item)
             }
         }
     }
@@ -124,6 +126,9 @@ internal fun DownloadsOverview(state: DownloadsUiState) {
                 state.items.count { it.status == DownloadStatus.Downloading }, state.items.count { it.status == DownloadStatus.Paused },
                 state.items.count { it.status == DownloadStatus.Failed }, state.items.count { it.status == DownloadStatus.Completed }),
                 style = MaterialTheme.typography.bodySmall)
+            state.items.count { it.status == DownloadStatus.Queued }.takeIf { it > 0 }?.let { queued ->
+                Text(stringResource(Res.string.downloads_overview_queued, queued), style = MaterialTheme.typography.bodySmall)
+            }
             Text(stringResource(Res.string.downloads_received_total, formatDownloadBytes(state.items.sumOf { it.downloadedBytes })),
                 style = MaterialTheme.typography.labelLarge)
         }

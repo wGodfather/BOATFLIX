@@ -216,7 +216,7 @@ object DownloadsRepository {
             sourceSubtitles = stream.externalSubtitles,
             localFileUri = null,
             fileName = fileName,
-            status = DownloadStatus.Downloading,
+            status = DownloadStatus.Queued,
             downloadedBytes = 0L,
             totalBytes = null,
             errorMessage = null,
@@ -228,59 +228,145 @@ object DownloadsRepository {
             p2pFilename = if (isTorrent) stream.behaviorHints.filename else null,
             isHlsDownload = isHls,
             sourceKey = originalSource.downloadSourceKey(),
+            downloadDirectory = newDownloadDirectory(),
         )
 
-        itemsState.update { items -> listOf(item) + items.filterNot { it.id == existing?.id } }
-        notifyLiveStatusPlatform()
-        persist()
-        startDownload(item)
+        itemsState.update { items ->
+            listOf(item.copy(queuePosition = nextQueuePosition(items))) + items.filterNot { it.id == existing?.id }
+        }
+        saveUnlessSlotsFilled()
 
-        return if (replacedExisting) {
-            DownloadEnqueueResult.Replaced
-        } else {
-            DownloadEnqueueResult.Started
+        val waiting = _uiState.value.items.firstOrNull { it.id == downloadId }?.status == DownloadStatus.Queued
+        return when {
+            replacedExisting -> DownloadEnqueueResult.Replaced
+            waiting -> DownloadEnqueueResult.Queued
+            else -> DownloadEnqueueResult.Started
         }
     }
 
+    /**
+     * Queues [episodes] (see [planSeasonDownload]) from the torrent of the download [sourceId], each
+     * as a download of its own with its episode's file. Episodes that got a download meanwhile are
+     * skipped. Returns how many were added.
+     */
+    internal fun enqueueSeasonEpisodes(sourceId: String, episodes: List<SeasonDownloadEpisode>): Int {
+        ensureLoaded()
+        val now = DownloadsClock.nowEpochMs()
+        val directory = newDownloadDirectory()
+        var added = 0
+        itemsState.update { items ->
+            val source = items.firstOrNull { it.id == sourceId } ?: return@update items
+            val season = source.seasonNumber ?: return@update items
+            val taken = items.map { it.logicalContentKey }.toSet()
+            var position = nextQueuePosition(items)
+            val created = episodes.sortedBy { it.episodeNumber }.mapNotNull { episode ->
+                if (buildLogicalKey(source.parentMetaId, season, episode.episodeNumber) in taken) return@mapNotNull null
+                val downloadId = nextDownloadId(now)
+                DownloadItem(
+                    id = downloadId,
+                    contentType = source.contentType,
+                    parentMetaId = source.parentMetaId,
+                    parentMetaType = source.parentMetaType,
+                    videoId = episode.videoId,
+                    title = source.title,
+                    logo = source.logo,
+                    poster = source.poster,
+                    background = source.background,
+                    seasonNumber = season,
+                    episodeNumber = episode.episodeNumber,
+                    episodeTitle = episode.episodeTitle,
+                    episodeThumbnail = episode.episodeThumbnail,
+                    streamTitle = source.streamTitle,
+                    streamSubtitle = source.streamSubtitle,
+                    providerName = source.providerName,
+                    providerAddonId = source.providerAddonId,
+                    sourceUrl = source.sourceUrl,
+                    subtitleRequests = addonSubtitleRequests(source.contentType, episode.videoId),
+                    fileName = buildFileName(
+                        title = source.title,
+                        seasonNumber = season,
+                        episodeNumber = episode.episodeNumber,
+                        episodeTitle = episode.episodeTitle,
+                        fallbackTitle = source.streamTitle,
+                        sourceUrl = source.sourceUrl,
+                        downloadId = downloadId,
+                        isTorrent = true,
+                        filenameHint = episode.filePath,
+                    ),
+                    status = DownloadStatus.Queued,
+                    totalBytes = episode.fileBytes.takeIf { it > 0L },
+                    createdAtEpochMs = now,
+                    updatedAtEpochMs = now,
+                    p2pInfoHash = source.p2pInfoHash,
+                    // The file the plan found for this episode; the transfer still checks it against the episode.
+                    p2pFileIdx = episode.fileIndex,
+                    p2pTrackers = source.p2pTrackers,
+                    p2pFilename = episode.filePath,
+                    queuePosition = position++,
+                    downloadDirectory = directory,
+                )
+            }
+            added = created.size
+            // Newest first like single downloads; the queue position keeps the episode order.
+            created.asReversed() + items
+        }
+        if (added == 0) return 0
+        saveUnlessSlotsFilled()
+        return added
+    }
+
+    /** Pauses a running download, or takes a waiting one out of the queue. */
     fun pauseDownload(downloadId: String) {
         ensureLoaded()
-        val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
-        if (item.status != DownloadStatus.Downloading) return
-
-        detachHandle(downloadId)?.cancel()
+        // The status decides under the list lock: a waiting download can get its slot on a
+        // downloader thread at this very moment.
+        var paused = false
         mutateItem(downloadId) { current ->
+            if (current.status != DownloadStatus.Downloading && current.status != DownloadStatus.Queued) {
+                return@mutateItem current
+            }
+            paused = true
             current.withoutSpeedSample().copy(
                 status = DownloadStatus.Paused,
+                queuePosition = null,
                 updatedAtEpochMs = DownloadsClock.nowEpochMs(),
                 errorMessage = null,
             )
         }
+        if (!paused) return
+        detachHandle(downloadId)?.cancel()
+        fillFreeSlots()
     }
 
     fun pauseActiveDownloads() {
         ensureLoaded()
-        _uiState.value.items
-            .filter { it.status == DownloadStatus.Downloading }
+        // Waiting ones first, so that none of them takes a slot the others free.
+        val active = _uiState.value.items
+        (active.filter { it.status == DownloadStatus.Queued } + active.filter { it.status == DownloadStatus.Downloading })
             .map { it.id }
             .forEach(::pauseDownload)
     }
 
+    /** Puts a paused or failed download at the end of the queue; it starts once a slot is free. */
     fun resumeDownload(downloadId: String) {
         ensureLoaded()
-        val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
-        if (item.status != DownloadStatus.Paused && item.status != DownloadStatus.Failed) return
-
-        val reset = item.withoutSpeedSample().copy(
-            status = DownloadStatus.Downloading,
-            errorMessage = null,
-            localFileUri = null,
-            updatedAtEpochMs = DownloadsClock.nowEpochMs(),
-            waitingForPlayback = false,
-        )
-
-        replaceItem(reset)
-        persist()
-        startDownload(reset)
+        var queued = false
+        itemsState.update { items ->
+            val item = items.firstOrNull { it.id == downloadId } ?: return@update items
+            if (item.status != DownloadStatus.Paused && item.status != DownloadStatus.Failed) return@update items
+            queued = true
+            val reset = item.withoutSpeedSample().copy(
+                status = DownloadStatus.Queued,
+                queuePosition = nextQueuePosition(items),
+                errorMessage = null,
+                localFileUri = null,
+                updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                waitingForPlayback = false,
+            )
+            items.map { existing -> if (existing.id == downloadId) reset else existing }
+        }
+        if (!queued) return
+        saveUnlessSlotsFilled()
     }
 
     fun retryDownload(downloadId: String) {
@@ -304,7 +390,12 @@ object DownloadsRepository {
         removeDownloadFiles(item)
         itemsState.update { items -> items.filterNot { it.id == downloadId } }
         notifyLiveStatusPlatform()
-        persist()
+        if (!fillFreeSlots()) persist()
+    }
+
+    /** The user changed how many downloads may run at once. Running ones are never stopped for it. */
+    internal fun onConcurrentDownloadLimitChanged() {
+        if (hasLoaded) fillFreeSlots()
     }
 
     /**
@@ -315,16 +406,16 @@ object DownloadsRepository {
     private fun removeDownloadFiles(item: DownloadItem) {
         attempts.remove(item)?.cancel()
         DownloadsPlatformDownloader.removeFile(playableLocalFileUri(item) ?: item.localFileUri)
-        removePartialFiles(item.fileName)
+        removePartialFiles(item)
     }
 
     /** Retries a delete the platform refused; the desktop leaves a marker for the next start meanwhile. */
-    private fun removePartialFiles(fileName: String) {
-        if (DownloadsPlatformDownloader.removePartialFile(fileName)) return
+    private fun removePartialFiles(item: DownloadItem) {
+        if (DownloadsPlatformDownloader.removePartialFile(item.fileName, item.downloadDirectory)) return
         repositoryScope.launch {
             for (retry in 1..PartialRemovalRetries) {
                 delay(PartialRemovalRetryDelayMs * retry)
-                if (DownloadsPlatformDownloader.removePartialFile(fileName)) return@launch
+                if (DownloadsPlatformDownloader.removePartialFile(item.fileName, item.downloadDirectory)) return@launch
             }
         }
     }
@@ -345,9 +436,14 @@ object DownloadsRepository {
         // Shown as empty below, and the next save replaces it: keep the original first. The kept
         // copy also stops every later startup sweep until it is resolved.
         if (decoded == null) runCatching { DownloadsStorage.backupUnreadablePayload(payload) }
-        val normalized = decoded.orEmpty()
+        val restored = decoded.orEmpty()
             .map { item ->
-                val statusNormalized = DownloadsPlatformDownloader.restoreItem(item)
+                // A waiting download has no transfer to restore; it starts when a slot is free.
+                val statusNormalized = if (item.status == DownloadStatus.Queued) {
+                    item
+                } else {
+                    DownloadsPlatformDownloader.restoreItem(item)
+                }
 
                 val localUriNormalized = normalizeCompletedLocalFileUri(statusNormalized)
                 if (localUriNormalized != item) {
@@ -355,6 +451,10 @@ object DownloadsRepository {
                 }
                 localUriNormalized
             }
+        val normalized = restoreDownloadQueue(restored, concurrentDownloadLimit())
+        if (normalized != restored) {
+            shouldPersistNormalized = true
+        }
 
         itemsState.set(normalized)
         notifyLiveStatusPlatform()
@@ -365,7 +465,9 @@ object DownloadsRepository {
         startLeftoverSweepOnce(listLoaded = decoded != null)
         val alreadyActive = attempts.currentIds()
         normalized.filter { it.status == DownloadStatus.Downloading && it.id !in alreadyActive }
+            .sortedWith(downloadQueueComparator)
             .forEach(::startDownload)
+        fillFreeSlots()
     }
 
     /** Once per process, after the first list load: partial files no record references any more. */
@@ -386,7 +488,75 @@ object DownloadsRepository {
         if (current.status == DownloadStatus.Downloading) startDownload(current)
     }
 
+    /** How many downloads may run at once; null where the platform does not hold downloads back. */
+    private fun concurrentDownloadLimit(): Int? =
+        if (DownloadsPlatformOptions.limitsConcurrentDownloads) {
+            DownloadsSettingsRepository.current().maxConcurrentDownloads
+        } else {
+            null
+        }
+
+    /** The folder a download added now is saved to; null for the app's own folder. */
+    private fun newDownloadDirectory(): String? =
+        if (DownloadsPlatformOptions.supportsCustomFolder) DownloadsSettingsRepository.current().downloadFolder else null
+
+    /**
+     * Starts waiting downloads while slots are free (see [nextDownloadsToStart]). Called whenever a
+     * download is added or a slot is given up: completed, failed for good, paused, removed. Picking
+     * the downloads and marking them Downloading is one step under the list lock, so two transfers
+     * ending at the same moment never fill the same slot twice. True when something started (the
+     * list was saved then).
+     */
+    private fun fillFreeSlots(): Boolean {
+        val limit = concurrentDownloadLimit()
+        var starting = emptyList<DownloadItem>()
+        itemsState.update { items ->
+            val ids = nextDownloadsToStart(items, limit).map { it.id }
+            if (ids.isEmpty()) return@update items
+            val now = DownloadsClock.nowEpochMs()
+            val updated = items.map { item ->
+                if (item.id in ids) item.copy(status = DownloadStatus.Downloading, updatedAtEpochMs = now) else item
+            }
+            starting = ids.mapNotNull { id -> updated.firstOrNull { it.id == id } }
+            updated
+        }
+        if (starting.isEmpty()) return false
+        notifyLiveStatusPlatform()
+        persist()
+        starting.forEach(::startDownload)
+        return true
+    }
+
+    /**
+     * After downloads were put in the queue: starts what may start, and otherwise announces and saves
+     * the list here. Filling a slot does both itself, so a download that starts at once is never
+     * announced as waiting first.
+     */
+    private fun saveUnlessSlotsFilled() {
+        if (fillFreeSlots()) return
+        notifyLiveStatusPlatform()
+        persist()
+    }
+
     private fun startDownload(item: DownloadItem, retryBudget: DownloadRetryBudget = DownloadRetryBudget()) {
+        val directory = item.downloadDirectory
+        if (directory != null && !DownloadsPlatformOptions.isUsableFolder(directory)) {
+            // The user chose where this download goes: it fails rather than land somewhere else.
+            mutateItem(item.id) { current ->
+                if (current.status != DownloadStatus.Downloading) {
+                    current
+                } else {
+                    current.withoutSpeedSample().copy(
+                        status = DownloadStatus.Failed,
+                        errorMessage = runBlocking { getString(Res.string.downloads_error_folder_unavailable, directory) },
+                        updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                    )
+                }
+            }
+            fillFreeSlots()
+            return
+        }
+
         // Downloader callbacks run on IO threads, possibly before start() returns and possibly long
         // after the attempt was cancelled: a torrent read blocks until the next piece arrives, and
         // pausing cannot interrupt the finally block that drops the torrent. Every callback is fenced
@@ -446,13 +616,16 @@ object DownloadsRepository {
                 completion.removed?.let { removed ->
                     // Removed while its last bytes arrived: the finished file is not wanted either.
                     DownloadsPlatformDownloader.removeFile(localFileUri)
-                    removePartialFiles(removed.fileName)
+                    removePartialFiles(removed)
                     return@success
                 }
                 // The file is complete even when the pause arrived during the last bytes: no other
                 // attempt can be running (a queued one only starts below, and sees Completed).
+                // The same holds for a resume that still waits for a slot: nothing is left to fetch.
                 mutateItem(item.id) { current ->
-                    if (current.status != DownloadStatus.Downloading && current.status != DownloadStatus.Paused) {
+                    if (current.status != DownloadStatus.Downloading && current.status != DownloadStatus.Paused &&
+                        current.status != DownloadStatus.Queued
+                    ) {
                         return@mutateItem current
                     }
                     current.withoutSpeedSample().copy(
@@ -474,11 +647,12 @@ object DownloadsRepository {
                     }
                 }
                 completion.next?.let(::startQueuedDownload)
+                fillFreeSlots()
             },
             onFailure = onFailure@{ message ->
                 val completion = attempts.finish(token)
                 // The transfer has closed its files now, so a removal that Windows refused can finish.
-                completion.removed?.let { removePartialFiles(it.fileName) }
+                completion.removed?.let(::removePartialFiles)
                 if (!completion.wasCurrent) {
                     // A paused or replaced attempt failing while it unwinds is not this item's failure,
                     // and must not spawn a retry next to the attempt the user resumed.
@@ -513,10 +687,11 @@ object DownloadsRepository {
                     }
                 }
                 completion.next?.let(::startQueuedDownload)
+                fillFreeSlots()
             },
             onPaused = {
                 val completion = attempts.finish(token)
-                completion.removed?.let { removePartialFiles(it.fileName) }
+                completion.removed?.let(::removePartialFiles)
                 if (completion.wasCurrent) {
                     mutateItem(item.id) { current ->
                         if (current.status != DownloadStatus.Downloading) return@mutateItem current
@@ -526,10 +701,20 @@ object DownloadsRepository {
                 // An attempt the user paused reports here after it unwound; the item is Paused already,
                 // or Downloading again because a resume is waiting for exactly this moment.
                 completion.next?.let(::startQueuedDownload)
+                fillFreeSlots()
             },
         )
 
-        if (attempts.register(token, handle)) handle.cancel()
+        if (attempts.register(token, handle)) {
+            handle.cancel()
+            return
+        }
+        // Slots are filled from downloader threads too, so a pause or a removal on the UI thread can
+        // land between the status change and this start. Its detach found no attempt yet; the
+        // transfer must not run on unseen for a download that is paused or gone.
+        if (_uiState.value.items.firstOrNull { it.id == item.id }?.status != DownloadStatus.Downloading) {
+            detachHandle(item.id)?.cancel()
+        }
     }
 
     private suspend fun refreshHlsRequest(item: DownloadItem): DownloadPlatformRequest? {

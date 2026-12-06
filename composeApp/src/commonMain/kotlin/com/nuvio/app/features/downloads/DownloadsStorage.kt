@@ -10,6 +10,10 @@ internal expect object DownloadsStorage {
      * deletes nothing.
      */
     fun backupUnreadablePayload(payload: String)
+
+    /** The download preferences of this device (see [DownloadsSettings]); shared by every profile. */
+    fun loadSettingsPayload(): String?
+    fun saveSettingsPayload(payload: String)
 }
 
 /** Suffix of the key that keeps a downloads payload which could not be parsed. */

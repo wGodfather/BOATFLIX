@@ -7,6 +7,9 @@ import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.p2p.P2pStreamingState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -59,6 +62,12 @@ internal actual object DownloadsPlatformDownloader {
         get() = File(DesktopStorage.rootDir.resolve("downloads").also { it.createDirectories() }.toUri())
 
     /**
+     * Where [item] is saved: the folder chosen when it was added, else the app's own folder. A
+     * chosen folder is never created here; the repository fails a download whose folder is gone.
+     */
+    private fun directoryOf(item: DownloadItem): File = item.downloadDirectory?.let(::File) ?: downloadsDir
+
+    /**
      * A record still Downloading at load time was interrupted by the app closing (a pause is stored
      * as Paused): it stays Downloading, so the repository starts it again and the transfer resumes
      * its partial file (HTTP range request, torrent identity check, HLS checkpoint).
@@ -75,13 +84,16 @@ internal actual object DownloadsPlatformDownloader {
         val job = SupervisorJob()
         val scope = CoroutineScope(job + Dispatchers.IO)
 
-        scope.launch {
+        // ATOMIC: a job cancelled before its first dispatch would never run its body, so the pause would
+        // never be reported and the download would keep its slot for good.
+        @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+        scope.launch(start = CoroutineStart.ATOMIC) {
             try {
                 when {
                     request.isP2pDownload -> {
                         downloadViaTorrServer(
                             request = request,
-                            downloadsDir = downloadsDir,
+                            downloadsDir = directoryOf(request.item),
                             onProgress = onProgress,
                             onSuccess = onSuccess,
                         )
@@ -89,7 +101,7 @@ internal actual object DownloadsPlatformDownloader {
                     request.isHlsDownload -> {
                         downloadHlsWithSourceRefresh(
                             request = request,
-                            downloadsDir = downloadsDir,
+                            downloadsDir = directoryOf(request.item),
                             onProgress = onProgress,
                             onSuccess = onSuccess,
                         )
@@ -97,7 +109,7 @@ internal actual object DownloadsPlatformDownloader {
                     else -> {
                         downloadViaHttp(
                             request = request,
-                            downloadsDir = downloadsDir,
+                            downloadsDir = directoryOf(request.item),
                             onProgress = onProgress,
                             onSuccess = onSuccess,
                         )
@@ -126,8 +138,8 @@ internal actual object DownloadsPlatformDownloader {
         return runCatching { file.delete() }.getOrDefault(false)
     }
 
-    actual fun removePartialFile(destinationFileName: String): Boolean =
-        removeDownloadPartialFiles(downloadsDir, destinationFileName)
+    actual fun removePartialFile(destinationFileName: String, directory: String?): Boolean =
+        removeDownloadPartialFiles(directory?.let(::File) ?: downloadsDir, destinationFileName)
 
     actual fun removeLeftoverPartialFiles(currentItems: () -> List<DownloadItem>) {
         removeLeftoverDownloadPartials(
@@ -151,7 +163,9 @@ internal actual object DownloadsPlatformDownloader {
     }
 
     actual fun openDownloadsDirectory(): Boolean {
-        val directory = downloadsDir
+        // The folder new downloads go to. A chosen folder that is gone is reported, not replaced.
+        val directory = DownloadsSettingsRepository.current().downloadFolder?.let(::File) ?: downloadsDir
+        if (!directory.isDirectory) return false
         val desktop = runCatching { Desktop.getDesktop() }.getOrNull()
 
         if (desktop != null && Desktop.isDesktopSupported() && desktop.isSupported(Desktop.Action.OPEN)) {

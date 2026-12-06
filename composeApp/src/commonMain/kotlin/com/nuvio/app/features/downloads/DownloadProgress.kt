@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -103,6 +104,7 @@ internal fun DownloadProgressRing(item: DownloadItem? = null, preparing: Boolean
             status == DownloadStatus.Completed -> Icon(Icons.Rounded.Check, null, tint = foreground)
             status == DownloadStatus.Failed -> Icon(Icons.Rounded.ErrorOutline, null, tint = color)
             status == DownloadStatus.Paused && !known -> Icon(Icons.Rounded.Pause, null, tint = foreground)
+            status == DownloadStatus.Queued && !known -> Icon(Icons.Rounded.Schedule, null, tint = foreground)
             known -> Text("${(item!!.progressFraction * 100).roundToInt()}%", color = foreground,
                 style = if (ringScale < .9f) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                 fontWeight = if (ringScale < .9f) FontWeight.Bold else FontWeight.SemiBold)
@@ -116,6 +118,7 @@ internal fun downloadStateLabel(status: DownloadStatus?): String = stringResourc
     DownloadStatus.Paused -> Res.string.downloads_state_paused
     DownloadStatus.Completed -> Res.string.downloads_state_completed
     DownloadStatus.Failed -> Res.string.downloads_state_failed
+    DownloadStatus.Queued -> Res.string.downloads_state_queued
     null -> Res.string.downloads_preparing
 })
 

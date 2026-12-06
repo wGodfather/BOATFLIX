@@ -128,7 +128,8 @@ internal fun DownloadSourceControls(
                 onClick = onCancelPreparation, destructive = true, modifier = Modifier.testTag("download-source-cancel"))
         } else if (item != null) {
             when (item.status) {
-                DownloadStatus.Downloading -> DownloadControlButton(Icons.Rounded.Pause, stringResource(Res.string.compose_action_pause),
+                // Pausing a waiting download takes it out of the queue.
+                DownloadStatus.Downloading, DownloadStatus.Queued -> DownloadControlButton(Icons.Rounded.Pause, stringResource(Res.string.compose_action_pause),
                     onClick = { onPause(item.id) }, modifier = Modifier.testTag("download-source-pause"))
                 DownloadStatus.Paused, DownloadStatus.Failed -> DownloadControlButton(Icons.Rounded.PlayArrow, stringResource(Res.string.action_resume),
                     onClick = { onResume(item.id) }, modifier = Modifier.testTag("download-source-resume"))

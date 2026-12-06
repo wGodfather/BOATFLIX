@@ -8,6 +8,9 @@ import java.util.Properties
 
 private const val DownloadsStoreName = "nuvio_downloads"
 
+// Not a download list: must never match storedDownloadsKey below.
+private const val DownloadSettingsKey = "download_settings"
+
 internal actual object DownloadsStorage {
     private val store = DesktopStorage.store(DownloadsStoreName)
 
@@ -22,6 +25,12 @@ internal actual object DownloadsStorage {
         backupUnreadableDownloadsPayload(store, ProfileScopedKey.of("downloads"), payload) { line ->
             DesktopDiagnosticsLog.append("downloads.log", line)
         }
+    }
+
+    actual fun loadSettingsPayload(): String? = store.getString(DownloadSettingsKey)
+
+    actual fun saveSettingsPayload(payload: String) {
+        store.putString(DownloadSettingsKey, payload)
     }
 }
 

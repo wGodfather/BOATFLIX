@@ -1,4 +1,25 @@
 <resources>
     <string name="downloads_state_waiting_for_playback">Video oynatılırken bekliyor</string>
     <string name="downloads_error_not_enough_space">Bu indirme için yeterli boş disk alanı yok. %1$s daha gerekiyor. Yer açıp tekrar deneyin.</string>
+    <string name="downloads_state_queued">Sırada</string>
+    <string name="downloads_enqueue_queued">İndirme sırasına eklendi</string>
+    <string name="downloads_overview_queued">%1$d sırada</string>
+    <string name="downloads_error_folder_unavailable">İndirme klasörü %1$s bulunamıyor veya yazılamıyor. Klasörü yeniden bağlayıp tekrar deneyin ya da bu indirmeyi kaldırıp başka bir klasör seçtikten sonra yeniden ekleyin.</string>
+    <string name="downloads_settings_title">İndirme ayarları</string>
+    <string name="downloads_settings_concurrent">Aynı anda indirme sayısı</string>
+    <string name="downloads_settings_concurrent_description">Diğer indirmeler sırada bekler ve kendiliğinden başlar.</string>
+    <string name="downloads_settings_folder">İndirme klasörü</string>
+    <string name="downloads_settings_folder_description">Yalnızca yeni indirmeler için geçerlidir. Mevcut indirmeler yerinde kalır.</string>
+    <string name="downloads_settings_folder_default">Varsayılan: %1$s</string>
+    <string name="downloads_settings_folder_choose">Klasör seç</string>
+    <string name="downloads_settings_folder_reset">Varsayılana dön</string>
+    <string name="downloads_settings_folder_unusable">Bu klasör kullanılamıyor: klasör yok veya yazılamıyor.</string>
+    <string name="downloads_season_download">Sezonu indir</string>
+    <string name="downloads_season_looking_up">Torrent inceleniyor…</string>
+    <string name="downloads_season_lookup_failed">Sezon bilgisi bu torrentten okunamadı. Bağlantıyı kontrol edip yeniden deneyin.</string>
+    <string name="downloads_season_nothing_to_add">Bu torrentte bu sezondan indirilecek başka bölüm yok.</string>
+    <string name="downloads_season_confirm_message">Bu torrentte %2$d. sezonun %1$d bölümü daha var (toplam %3$s). İndirme sırasına eklensin mi?</string>
+    <string name="downloads_season_confirm_episodes">Bölümler: %1$s</string>
+    <string name="downloads_season_confirm_action">Sıraya ekle</string>
+    <string name="downloads_season_queued">%1$d bölüm sıraya eklendi</string>
 </resources>
