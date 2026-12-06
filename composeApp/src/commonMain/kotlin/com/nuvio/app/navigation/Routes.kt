@@ -127,6 +127,9 @@ data class FolderDetailRoute(
 ) : AppRoute
 
 @Serializable
+data class CalendarRoute(override val title: String = "") : AppRoute
+
+@Serializable
 data class StreamRoute(
     val launchId: Long,
     override val title: String = "",

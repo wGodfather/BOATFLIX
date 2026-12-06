@@ -87,6 +87,7 @@ import com.nuvio.app.features.addons.AddAddonResult
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.addons.isWaitingForFirstEnabledManifest
+import com.nuvio.app.features.calendar.CalendarScreen
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.cloud.CloudLibraryContentType
 import com.nuvio.app.features.cloud.CloudLibraryFile
@@ -367,6 +368,7 @@ internal fun MainAppContent(
     val supportersSettingsTitle = stringResource(Res.string.compose_settings_page_supporters_contributors)
     val licensesSettingsTitle = stringResource(Res.string.compose_settings_page_licenses_attributions)
     val collectionsTitle = stringResource(Res.string.collections_header)
+    val calendarTitle = stringResource(Res.string.calendar_title)
     val newCollectionTitle = stringResource(Res.string.collections_new)
     val detailsFallbackTitle = stringResource(Res.string.meta_section_details_title)
     val isRemoteLibrarySource = libraryUiState.sourceMode != LibrarySourceMode.LOCAL
@@ -1333,6 +1335,7 @@ internal fun MainAppContent(
                                     )
                                 },
                                 onLibrarySectionViewAllClick = onLibrarySectionViewAllClick,
+                                onLibraryCalendarClick = { navController.navigate(CalendarRoute(calendarTitle)) },
                                 onOpenDownload = ::openDownloadedItem,
                                 onCloudFilePlay = { item, file ->
                                     coroutineScope.launch {
@@ -1658,6 +1661,16 @@ internal fun MainAppContent(
                         navController = navController,
                         onCatalogClick = onCatalogClick,
                     )
+                }
+                entry<CalendarRoute> { route ->
+                    SettingsDestination(route, navController) { onBack ->
+                        CalendarScreen(
+                            onBack = onBack,
+                            onSeriesClick = { type, id, title ->
+                                navController.navigate(DetailRoute(type = type, id = id, title = title))
+                            },
+                        )
+                    }
                 }
                     }.let { provider ->
                         { key ->
