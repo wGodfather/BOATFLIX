@@ -776,6 +776,31 @@ private fun PlaybackSettingsSection(
                     }
                 }
             }
+            // Only Android reports a metered network (see isP2pNetworkMetered).
+            if (!isDesktop && !isIos) {
+                SettingsSection(
+                    title = stringResource(Res.string.settings_p2p_metered_section),
+                    isTablet = isTablet,
+                ) {
+                    SettingsGroup(isTablet = isTablet) {
+                        SettingsSwitchRow(
+                            title = stringResource(Res.string.settings_p2p_metered_upload_title),
+                            description = stringResource(Res.string.settings_p2p_metered_upload_subtitle),
+                            checked = p2pSettings.disableUploadOnMetered,
+                            isTablet = isTablet,
+                            onCheckedChange = P2pSettingsRepository::setDisableUploadOnMetered,
+                        )
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsSwitchRow(
+                            title = stringResource(Res.string.settings_p2p_metered_warn_title),
+                            description = stringResource(Res.string.settings_p2p_metered_warn_subtitle),
+                            checked = p2pSettings.warnOnMetered,
+                            isTablet = isTablet,
+                            onCheckedChange = P2pSettingsRepository::setWarnOnMetered,
+                        )
+                    }
+                }
+            }
         }
 
         SettingsSection(

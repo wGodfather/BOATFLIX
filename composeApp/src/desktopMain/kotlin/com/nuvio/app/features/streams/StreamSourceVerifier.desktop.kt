@@ -135,6 +135,7 @@ internal actual object StreamSourceVerifier {
 
     private suspend fun verifyTorrent(stream: StreamItem, context: StreamVerificationContext): StreamItem? {
         var hash: String? = null
+        var verified = false
         P2pStreamingEngine.incrementActiveDownloads()
         try {
             P2pStreamingEngine.ensureTorrServerRunning()
@@ -162,8 +163,10 @@ internal actual object StreamSourceVerifier {
                 languageSource = LanguageSource.Probed.takeIf { probedLanguages })
             return verifiedPresentation(stream.copy(fileIdx = file.id - 1, torrentSourceDetails = selection,
                 behaviorHints = stream.behaviorHints.copy(filename = file.path.substringAfterLast('/'), videoSize = file.length)), media.copy(sizeBytes = file.length))
+                .also { verified = true }
         } finally {
-            withContext(NonCancellable) { hash?.let { P2pStreamingEngine.dropTorrent(it) }; P2pStreamingEngine.decrementActiveDownloads() }
+            // A verified torrent stays added for a short time, so playing it does not fetch its metadata again.
+            withContext(NonCancellable) { hash?.let { P2pStreamingEngine.releaseVerifiedTorrent(it, keep = verified) }; P2pStreamingEngine.decrementActiveDownloads() }
         }
     }
 

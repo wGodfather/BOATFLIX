@@ -196,6 +196,7 @@ open class MainActivity : AppCompatActivity() {
             runCatching { unregisterReceiver(receiver) }
             pipRemoteActionReceiver = null
         }
+        P2pStreamingEngine.onActivityDestroyed(isChangingConfigurations)
         super.onDestroy()
     }
 

@@ -64,6 +64,9 @@ actual object P2pStreamingEngine {
     private val api = TorrServerApi(binary)
     private val activeDownloadCount = java.util.concurrent.atomic.AtomicInteger(0)
     private val torrentLeases = mutableMapOf<String, Int>()
+    // Verified torrents that stay added for a short time so that playback reuses them; guarded by lifecycleLock.
+    private val verifiedTorrents = VerifiedTorrentKeeper()
+    private var verifiedTorrentsJob: Job? = null
 
     internal fun incrementActiveDownloads() = activeDownloadCount.incrementAndGet()
     internal fun decrementActiveDownloads() = activeDownloadCount.decrementAndGet().coerceAtLeast(0)
@@ -90,10 +93,59 @@ actual object P2pStreamingEngine {
         val shouldDrop = synchronized(lifecycleLock) {
             val count = ((torrentLeases[hash] ?: 1) - 1).coerceAtLeast(0)
             if (count == 0) torrentLeases.remove(hash) else torrentLeases[hash] = count
-            count == 0 && currentHash != hash
+            count == 0 && currentHash != hash && hash !in verifiedTorrents
         }
         if (shouldDrop) api.dropTorrent(hash)
     }
+
+    /**
+     * A verification ended. A verified torrent stays added for a short time (see [VerifiedTorrentKeeper]):
+     * TorrServer answers an add for a hash it already has with that torrent, so playing the source finds
+     * its metadata and peers ready. It is dropped when its time is over, when more recent ones replace it,
+     * when a torrent starts playing and when the server is stopped.
+     */
+    internal suspend fun releaseVerifiedTorrent(hash: String, keep: Boolean) {
+        if (keep) {
+            val evicted = synchronized(lifecycleLock) {
+                verifiedTorrents.keep(hash, monotonicMillis()).also { startVerifiedTorrentsJobLocked() }
+            }
+            evicted.forEach { dropTorrentIfUnused(it) }
+        }
+        dropTorrent(hash)
+    }
+
+    private suspend fun dropKeptVerifiedTorrents() {
+        synchronized(lifecycleLock) { verifiedTorrents.releaseAll() }.forEach { dropTorrentIfUnused(it) }
+    }
+
+    private suspend fun dropTorrentIfUnused(hash: String) {
+        val unused = synchronized(lifecycleLock) {
+            currentHash != hash && (torrentLeases[hash] ?: 0) == 0 && hash !in verifiedTorrents
+        }
+        if (unused) api.dropTorrent(hash)
+    }
+
+    // The caller holds lifecycleLock. Runs only while something is kept.
+    private fun startVerifiedTorrentsJobLocked() {
+        if (verifiedTorrentsJob?.isActive == true) return
+        verifiedTorrentsJob = scope.launch {
+            while (true) {
+                delay(VERIFIED_TORRENT_CHECK_INTERVAL_MS)
+                val (expired, kept) = synchronized(lifecycleLock) {
+                    val overdue = verifiedTorrents.expire(monotonicMillis())
+                    if (verifiedTorrents.isEmpty) verifiedTorrentsJob = null
+                    overdue to verifiedTorrents.hashes
+                }
+                expired.forEach { dropTorrentIfUnused(it) }
+                if (kept.isEmpty()) return@launch
+                // TorrServer closes a torrent nobody reads after TorrentDisconnectTimeout (30 s, see
+                // TorrServerSettings.kt); a status request moves that deadline.
+                kept.forEach { api.getTorrentStats(it) }
+            }
+        }
+    }
+
+    private fun monotonicMillis(): Long = System.nanoTime() / 1_000_000L
 
     internal suspend fun torrentFiles(hash: String): List<VerifiedTorrentFile> =
         api.getTorrentStats(hash)?.files.orEmpty().map { VerifiedTorrentFile(it.id, it.path, it.length) }
@@ -132,9 +184,11 @@ actual object P2pStreamingEngine {
             val hash = api.addTorrent(magnetLink)
                 ?: throw P2pStreamingException("Failed to add torrent")
             if (!attachTorrentIfCurrent(generation, hash)) {
-                api.dropTorrent(hash)
+                dropTorrentIfUnused(hash)
                 throw CancellationException("P2P stream start was cancelled")
             }
+            // Playback holds this torrent now; the other verified torrents kept for reuse go.
+            scope.launch { dropKeptVerifiedTorrents() }
 
             _state.value = P2pStreamingState.Connecting(phase = "prepare_stream")
             val resolvedIdx = resolveFileIndex(
@@ -240,13 +294,13 @@ actual object P2pStreamingEngine {
     private suspend fun cleanupDetachedStream(hash: String?, stopBinary: Boolean) {
         hash?.let {
             try {
-                val shouldDrop = synchronized(lifecycleLock) { currentHash != it && (torrentLeases[it] ?: 0) == 0 }
-                if (shouldDrop) api.dropTorrent(it)
+                dropTorrentIfUnused(it)
             } catch (e: Exception) {
                 log.w(e) { "Error dropping torrent" }
             }
         }
 
+        if (stopBinary) dropKeptVerifiedTorrents()
         if (stopBinary && !hasActiveDownloads()) {
             try {
                 binary.stop()
@@ -351,6 +405,8 @@ actual object P2pStreamingEngine {
             }
         }
     }
+
+    private const val VERIFIED_TORRENT_CHECK_INTERVAL_MS = 15_000L
 
     private val DEFAULT_TRACKERS = listOf(
         "udp://tracker.opentrackr.org:1337/announce",

@@ -13,10 +13,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.p2p.P2pMeteredNetworkDialog
+import com.nuvio.app.features.p2p.P2pMeteredWarning
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamRequest
 import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.p2p.P2pStreamingState
+import com.nuvio.app.features.p2p.isP2pNetworkMetered
 import com.nuvio.app.features.player.skip.AutoSkipSegmentType
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
@@ -38,6 +41,7 @@ import com.nuvio.app.isDesktop
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import com.nuvio.app.features.watching.application.WatchingState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
@@ -121,6 +125,9 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         WatchProgressRepository.ensureLoaded()
     }
 
+    // The answer to the metered-network question that is open, if any.
+    var meteredNetworkAnswer by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
+
     LaunchedEffect(
         activeTorrentInfoHash,
         activeTorrentFileIdx,
@@ -157,6 +164,25 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         playbackSnapshot = PlayerPlaybackSnapshot()
         initialLoadCompleted = false
 
+        if (P2pMeteredWarning.isNeeded(p2pSettingsUiState, isP2pNetworkMetered())) {
+            // Nothing is downloaded while the question is open.
+            P2pStreamingEngine.stopStream()
+            val answer = CompletableDeferred<Boolean>()
+            meteredNetworkAnswer = answer
+            val proceed = try {
+                answer.await()
+            } finally {
+                if (meteredNetworkAnswer === answer) meteredNetworkAnswer = null
+            }
+            if (!proceed) {
+                errorMessage = getString(Res.string.player_error_p2p_metered_cancelled)
+                controlsVisible = !playerControlsLocked
+                initialLoadCompleted = true
+                return@LaunchedEffect
+            }
+            P2pMeteredWarning.accept()
+        }
+
         try {
             val localUrl = P2pStreamingEngine.startStream(
                 P2pStreamRequest(
@@ -186,6 +212,13 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
             controlsVisible = !playerControlsLocked
             initialLoadCompleted = true
         }
+    }
+
+    meteredNetworkAnswer?.let { answer ->
+        P2pMeteredNetworkDialog(
+            onContinue = { answer.complete(true) },
+            onCancel = { answer.complete(false) },
+        )
     }
 
     LaunchedEffect(p2pStreamingState, activeTorrentInfoHash) {
@@ -403,7 +436,8 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         onDispose {
             playerController?.clearNowPlayingInfo()
             // Desktop keeps the TorrServer process (and its warm DHT) for the next stream; it stops
-            // at application exit. Android and iOS shut their engine down here as before.
+            // at application exit. Android drops the torrent here and closes its engine after a grace
+            // period (see its shutdown()); iOS shuts its engine down here as before.
             if (isDesktop) P2pStreamingEngine.stopStream() else P2pStreamingEngine.shutdown()
             PlayerStreamsRepository.clearAll()
         }

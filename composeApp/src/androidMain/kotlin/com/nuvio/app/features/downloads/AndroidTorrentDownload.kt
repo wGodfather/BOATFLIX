@@ -4,7 +4,9 @@ import android.content.Context
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.buildNuvioEngineConfig
 import com.nuvio.app.features.p2p.buildP2pMagnetUri
+import com.nuvio.app.features.p2p.isNetworkMetered
 import com.nuvio.app.features.p2p.prepareEpisodeAwareStream
+import com.nuvio.app.features.p2p.uploadAllowed
 import com.nuvio.engine.NuvioEngine
 import java.io.File
 import java.io.IOException
@@ -38,7 +40,7 @@ internal class NuvioEngineDownloadSession(private val context: Context) : Androi
         val activeEngine = NuvioEngine.create(buildNuvioEngineConfig(
             stateDirectory = state,
             cacheDirectory = cache,
-            uploadEnabled = settings.enableUpload,
+            uploadEnabled = settings.uploadAllowed(isNetworkMetered(context)),
             torrentProfile = settings.torrentProfile,
             diskCacheCapacityBytes = settings.cacheSize.bytes,
         )).also { engine = it }

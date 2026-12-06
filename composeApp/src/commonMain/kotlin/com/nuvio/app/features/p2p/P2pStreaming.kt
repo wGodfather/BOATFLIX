@@ -11,6 +11,8 @@ data class P2pSettingsUiState(
     val hideTorrentStats: Boolean = false,
     val torrentProfile: P2pTorrentProfile = P2pTorrentProfile.FAST,
     val cacheSize: P2pCacheSize = P2pCacheSize.GB_2,
+    val disableUploadOnMetered: Boolean = true,
+    val warnOnMetered: Boolean = true,
 )
 
 enum class P2pTorrentProfile {
@@ -52,6 +54,8 @@ object P2pSettingsRepository {
     private var hideTorrentStats = false
     private var torrentProfile = P2pTorrentProfile.FAST
     private var cacheSize = P2pCacheSize.GB_2
+    private var disableUploadOnMetered = true
+    private var warnOnMetered = true
 
     fun ensureLoaded() {
         if (hasLoaded) return
@@ -69,6 +73,8 @@ object P2pSettingsRepository {
         hideTorrentStats = false
         torrentProfile = P2pTorrentProfile.FAST
         cacheSize = P2pCacheSize.GB_2
+        disableUploadOnMetered = true
+        warnOnMetered = true
         publish()
     }
 
@@ -112,6 +118,22 @@ object P2pSettingsRepository {
         publish()
     }
 
+    fun setDisableUploadOnMetered(enabled: Boolean) {
+        ensureLoaded()
+        if (disableUploadOnMetered == enabled) return
+        disableUploadOnMetered = enabled
+        P2pSettingsStorage.saveDisableUploadOnMetered(enabled)
+        publish()
+    }
+
+    fun setWarnOnMetered(enabled: Boolean) {
+        ensureLoaded()
+        if (warnOnMetered == enabled) return
+        warnOnMetered = enabled
+        P2pSettingsStorage.saveWarnOnMetered(enabled)
+        publish()
+    }
+
     private fun loadFromDisk() {
         hasLoaded = true
         p2pEnabled = P2pSettingsStorage.loadP2pEnabled() ?: false
@@ -123,6 +145,8 @@ object P2pSettingsRepository {
         cacheSize = P2pSettingsStorage.loadCacheSize()
             ?.let { stored -> P2pCacheSize.entries.firstOrNull { it.name == stored } }
             ?: P2pCacheSize.GB_2
+        disableUploadOnMetered = P2pSettingsStorage.loadDisableUploadOnMetered() ?: true
+        warnOnMetered = P2pSettingsStorage.loadWarnOnMetered() ?: true
         publish()
     }
 
@@ -133,6 +157,8 @@ object P2pSettingsRepository {
             hideTorrentStats = hideTorrentStats,
             torrentProfile = torrentProfile,
             cacheSize = cacheSize,
+            disableUploadOnMetered = disableUploadOnMetered,
+            warnOnMetered = warnOnMetered,
         )
     }
 }
@@ -148,6 +174,29 @@ internal expect object P2pSettingsStorage {
     fun saveTorrentProfile(profile: String)
     fun loadCacheSize(): String?
     fun saveCacheSize(size: String)
+    fun loadDisableUploadOnMetered(): Boolean?
+    fun saveDisableUploadOnMetered(enabled: Boolean)
+    fun loadWarnOnMetered(): Boolean?
+    fun saveWarnOnMetered(enabled: Boolean)
+}
+
+/** Whether the active connection is metered (mobile data, or Wi-Fi marked as metered). Android only; false elsewhere. */
+internal expect fun isP2pNetworkMetered(): Boolean
+
+/** Upload as an engine applies it: the user's switch, and off on a metered network while that protection is on. */
+internal fun P2pSettingsUiState.uploadAllowed(metered: Boolean): Boolean =
+    enableUpload && !(disableUploadOnMetered && metered)
+
+/** The warning before P2P playback on a metered network: asked until the user continues once in this app session. */
+internal object P2pMeteredWarning {
+    private var accepted = false
+
+    fun isNeeded(settings: P2pSettingsUiState, metered: Boolean): Boolean =
+        settings.warnOnMetered && metered && !accepted
+
+    fun accept() {
+        accepted = true
+    }
 }
 
 data class P2pStreamRequest(

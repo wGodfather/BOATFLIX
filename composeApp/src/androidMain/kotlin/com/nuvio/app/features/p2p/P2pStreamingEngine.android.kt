@@ -36,6 +36,9 @@ private const val TAG = "P2pStreamingEngine"
 private const val DIAGNOSTIC_TAG = "NuvioP2PDiag"
 private const val DIAGNOSTIC_SAMPLE_INTERVAL_MS = 1_000L
 
+/** How long the engine (DHT, sockets) stays up after the player closes, so the next play does not start cold. */
+internal const val ENGINE_GRACE_PERIOD_MS = 3 * 60_000L
+
 internal fun buildNuvioEngineConfig(
     stateDirectory: File,
     cacheDirectory: File,
@@ -117,21 +120,36 @@ actual object P2pStreamingEngine {
     private val startMutex = Mutex()
     private var statsJob: Job? = null
     private var cleanupJob: Job? = null
+    private var graceShutdownJob: Job? = null
     private var engineEventsJob: Job? = null
     private var streamGeneration = 0L
     @Volatile
     private var currentTorrentId: String? = null
     @Volatile
     private var currentStreamId: String? = null
-    private var appContext: Context? = null
+    internal var appContext: Context? = null
+        private set
+    private var liveActivities = 0
     @Volatile
     private var engine: NuvioEngine? = null
     private var engineConfigurationKey: EngineConfigurationKey? = null
-    private val knownTorrentIds = mutableSetOf<String>()
+    // Also touched by cleanup jobs that run beside a start.
+    private val knownTorrentIds: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
     private var diagnosticRequestSequence = 0L
 
+    /** Called from every activity's onCreate (main thread). */
     fun initialize(context: Context) {
         appContext = context.applicationContext
+        liveActivities += 1
+    }
+
+    /**
+     * Called from every activity's onDestroy (main thread). When the last one goes away for real
+     * (not a configuration change) nothing can start a play, so the grace period ends at once.
+     */
+    fun onActivityDestroyed(changingConfigurations: Boolean) {
+        liveActivities = (liveActivities - 1).coerceAtLeast(0)
+        if (liveActivities == 0 && !changingConfigurations) shutdownNow()
     }
 
     actual suspend fun startStream(request: P2pStreamRequest): String = withContext(Dispatchers.IO) {
@@ -176,6 +194,7 @@ actual object P2pStreamingEngine {
         val requestSequence = nextDiagnosticRequestSequence()
         val startedAtMs = SystemClock.elapsedRealtime()
         val phase = AtomicReference("stop_previous")
+        cancelGraceShutdown()
         Log.i(
             DIAGNOSTIC_TAG,
             "start request=$requestSequence phase=accepted hash=${diagnosticId(request.infoHash)} " +
@@ -342,11 +361,42 @@ actual object P2pStreamingEngine {
         scheduleStop(shutdownEngine = false)
     }
 
+    /**
+     * The player closed. The stream and its torrents go now; the engine itself stays for
+     * [ENGINE_GRACE_PERIOD_MS] and a start within that time cancels its shutdown. Only a coroutine
+     * waits for it: no service and no wake lock.
+     */
     actual fun shutdown() {
+        scheduleStop(shutdownEngine = false, removeTorrents = true)
+        scheduleGraceShutdown()
+    }
+
+    /** The application is going away: no grace period. */
+    fun shutdownNow() {
+        cancelGraceShutdown()
         scheduleStop(shutdownEngine = true)
     }
 
-    private fun scheduleStop(shutdownEngine: Boolean) {
+    private fun scheduleGraceShutdown() = synchronized(lifecycleLock) {
+        // Still waiting since an earlier close and no torrent started in between: the period is not extended.
+        if (graceShutdownJob?.isActive == true) return@synchronized
+        graceShutdownJob = scope.launch {
+            delay(ENGINE_GRACE_PERIOD_MS)
+            // A start holds this lock and cancels this job first; otherwise it waits and creates a new engine.
+            startMutex.withLock {
+                ensureActive()
+                Log.i(DIAGNOSTIC_TAG, "engine grace period over")
+                closeEngine(engine)
+            }
+        }
+    }
+
+    private fun cancelGraceShutdown() = synchronized(lifecycleLock) {
+        graceShutdownJob?.cancel()
+        graceShutdownJob = null
+    }
+
+    private fun scheduleStop(shutdownEngine: Boolean, removeTorrents: Boolean = false) {
         val startedAtMs = SystemClock.elapsedRealtime()
         val detached = detachActiveStream()
         Log.i(
@@ -357,6 +407,7 @@ actual object P2pStreamingEngine {
         cleanupJob = scope.launch {
             previousCleanup?.join()
             cleanupDetachedStream(detached, shutdownEngine)
+            if (removeTorrents) removeKnownTorrents(detached.engine)
             Log.i(
                 DIAGNOSTIC_TAG,
                 "cleanup complete shutdownEngine=$shutdownEngine stream=${diagnosticId(detached.streamId)} " +
@@ -420,6 +471,20 @@ actual object P2pStreamingEngine {
         }
     }
 
+    private suspend fun removeKnownTorrents(target: NuvioEngine?) {
+        if (target == null || engine !== target) return
+        val torrentIds = synchronized(knownTorrentIds) { knownTorrentIds.toList().also { knownTorrentIds.clear() } }
+        torrentIds.forEach { torrentId ->
+            try {
+                target.removeTorrent(torrentId)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                Log.w(TAG, "Error removing Nuvio Engine torrent", error)
+            }
+        }
+    }
+
     private suspend fun cleanupFailedStart(
         generation: Long,
         activeEngine: NuvioEngine?,
@@ -452,7 +517,8 @@ actual object P2pStreamingEngine {
         P2pSettingsRepository.ensureLoaded()
         val settings = P2pSettingsRepository.uiState.value
         val configurationKey = EngineConfigurationKey(
-            uploadEnabled = settings.enableUpload,
+            // Read at every start: a changed network type takes effect with the next stream.
+            uploadEnabled = settings.uploadAllowed(isP2pNetworkMetered()),
             torrentProfile = settings.torrentProfile,
             diskCacheCapacityBytes = settings.cacheSize.bytes,
         )

@@ -11,6 +11,8 @@ internal actual object P2pSettingsStorage {
     private const val hideTorrentStatsKey = "hide_torrent_stats"
     private const val torrentProfileKey = "torrent_profile"
     private const val cacheSizeKey = "cache_size"
+    private const val disableUploadOnMeteredKey = "disable_upload_on_metered"
+    private const val warnOnMeteredKey = "warn_on_metered"
 
     private var preferences: SharedPreferences? = null
 
@@ -49,6 +51,20 @@ internal actual object P2pSettingsStorage {
 
     actual fun saveCacheSize(size: String) {
         saveString(cacheSizeKey, size)
+    }
+
+    actual fun loadDisableUploadOnMetered(): Boolean? =
+        loadBoolean(disableUploadOnMeteredKey)
+
+    actual fun saveDisableUploadOnMetered(enabled: Boolean) {
+        saveBoolean(disableUploadOnMeteredKey, enabled)
+    }
+
+    actual fun loadWarnOnMetered(): Boolean? =
+        loadBoolean(warnOnMeteredKey)
+
+    actual fun saveWarnOnMetered(enabled: Boolean) {
+        saveBoolean(warnOnMeteredKey, enabled)
     }
 
     private fun loadBoolean(keyBase: String): Boolean? =
