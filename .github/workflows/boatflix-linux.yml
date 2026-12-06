@@ -21,7 +21,11 @@ jobs:
       APPIMAGE_WEBSITE_URL: https://github.com/wGodfather/BOATFLIX
       UPDATE_INFORMATION: gh-releases-zsync|wGodfather|BOATFLIX|latest|BOATFLIX-Linux-x86_64-*.AppImage.zsync
     steps:
+      # gh calls authenticate with GH_TOKEN, and the git lfs pull below matches no LFS-tracked
+      # file (see .gitattributes), so no step needs the checkout credential.
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Release must exist and carry no Linux packages yet
         env:
           GH_TOKEN: ${{ github.token }}
@@ -123,6 +127,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Release must exist and carry no Flatpak yet
         env:
           GH_TOKEN: ${{ github.token }}

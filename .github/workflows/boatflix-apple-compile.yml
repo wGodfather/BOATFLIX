@@ -1,0 +1,41 @@
+name: BOATFLIX Apple compile check
+
+# Compiles the iOS Kotlin targets and the macOS desktop code (JVM target plus the native
+# player bridge) without packaging or signing. Manual only: macOS minutes are expensive.
+# iOS compiles the default "appstore" distribution; "full" needs the external
+# NuvioEngine.xcframework (scripts/prepare-ios-dependencies.sh) and is not covered here.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: boatflix-apple-compile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apple:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      # Credentials stay persisted for the scoped `git lfs pull` (same pattern as the Windows
+      # release job); the token is read-only (contents: read).
+      - uses: actions/checkout@v6
+      - name: macOS player runtime from Git LFS
+        run: |
+          git lfs pull --include="composeApp/src/desktopMain/native/macos/runtime/arm64/**" --exclude=""
+          touch local.properties
+          chmod +x gradlew
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Compile iOS and macOS targets
+        env:
+          JAVA_TOOL_OPTIONS: -Duser.language=en -Duser.country=US
+        run: |
+          ./gradlew :composeApp:compileKotlinIosArm64 :composeApp:compileKotlinIosSimulatorArm64 :composeApp:compileKotlinDesktop :composeApp:buildMacosPlayerBridge -Pkotlin.compiler.execution.strategy=in-process --no-configuration-cache --no-daemon --stacktrace
+          echo '### Apple compile check passed: iosArm64, iosSimulatorArm64, desktop (macOS JVM) and the macOS player bridge (arm64)' >> "$GITHUB_STEP_SUMMARY"
