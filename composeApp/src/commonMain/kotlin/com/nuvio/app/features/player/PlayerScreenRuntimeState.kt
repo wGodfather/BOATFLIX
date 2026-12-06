@@ -243,6 +243,9 @@ internal class PlayerScreenRuntime(
     var sleepTimer by mutableStateOf(PlayerSleepTimer())
     var sleepTimerRemainingMs by mutableStateOf<Long?>(null)
     var sleepTimerJob by mutableStateOf<Job?>(null)
+    /** Stats overlay of this player session: off by default and not persisted. */
+    var statsOverlayVisible by mutableStateOf(false)
+    var engineStats by mutableStateOf<PlayerEngineStats?>(null)
     var pendingP2pSwitch by mutableStateOf<PendingPlayerP2pSwitch?>(null)
     var credentialRefreshJob by mutableStateOf<Job?>(null)
     var credentialRefreshAttemptedSourceUrl by mutableStateOf<String?>(null)

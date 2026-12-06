@@ -8,6 +8,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -28,8 +29,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.dp
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.i18n.localizedByteUnit
@@ -179,6 +182,22 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
             (bufferedSeconds / 10f).coerceIn(0f, 1f)
         }
     }
+    PollEngineStatsWhileVisible()
+    val statsOverlayLines = if (statsOverlayVisible) {
+        playerStatsLines(
+            torrentStatus = p2pStats?.let {
+                stringResource(
+                    Res.string.player_torrent_loading_status,
+                    formatP2pMegabytes(p2pLoadingBytes),
+                    p2pPeerInfo.orEmpty(),
+                    p2pDownloadSpeed.orEmpty(),
+                )
+            },
+        )
+    } else {
+        emptyList()
+    }
+    val sleepTimerValueLabel = sleepTimerShortLabel()
     val playerSurfaceSourceUrl = if (isP2pPlaybackActive) p2pResolvedSourceUrl else activeSourceUrl
     val initialPositionRequestKey = currentInitialPositionRequestKey()
     val currentPlayerSurfaceSource = playerSurfaceSourceUrl?.let { sourceUrl ->
@@ -468,6 +487,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
             stringResource(Res.string.player_next_episode_unaired)
         },
         nextEpisodePlayable = nextEpisodeInfo?.hasAired == true,
+        sleepTimerLabel = stringResource(Res.string.player_sleep_timer),
+        sleepTimerValueLabel = sleepTimerValueLabel.orEmpty(),
+        statsOverlayLabel = stringResource(Res.string.player_stats_for_nerds),
+        statsOverlayVisible = statsOverlayVisible,
+        statsOverlayLines = statsOverlayLines,
     )
     val gestureCallbacks = rememberSurfaceGestureCallbacks()
     val playbackGesturesEnabled = initialLoadCompleted && errorMessage == null
@@ -513,29 +537,24 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
                                 KeyEventType.KeyDown -> tvKeyRepeat.onKeyDown(event.key)
                                 KeyEventType.KeyUp -> tvKeyRepeat.onKeyUp(event.key)
                             }
-                            when (event.key) {
-                                // Handled here so the runtime play state stays in sync; the media session
-                                // would pause the engine directly and leave shouldPlay stale.
-                                Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> {
-                                    if (event.type == KeyEventType.KeyDown) {
-                                        val play = when (event.key) {
-                                            Key.MediaPlay -> true
-                                            Key.MediaPause -> false
-                                            else -> !playbackSnapshot.isPlaying
-                                        }
+                            // Media keys are handled here so the runtime play state stays in sync; the media
+                            // session would pause the engine directly and leave shouldPlay stale.
+                            val mediaKeyAction = playerMediaKeyAction(event.key)
+                            if (mediaKeyAction != null) {
+                                if (event.type == KeyEventType.KeyDown) {
+                                    mediaKeyAction.targetIsPlaying(playbackSnapshot.isPlaying)?.let { play ->
                                         if (play != playbackSnapshot.isPlaying) togglePlayback()
                                     }
-                                    true
-                                }
-                                Key.MediaFastForward, Key.MediaRewind -> {
-                                    if (event.type == KeyEventType.KeyDown) {
+                                    mediaKeyAction.seekOffsetMs(tvKeyRepeat.repeatCount)?.let { offsetMs ->
+                                        // Seek like Left/Right: the seek feedback shows the jump, the controls stay as they were.
                                         val wasVisible = controlsVisible
-                                        val stepMs = remoteSeekStepMs(tvKeyRepeat.repeatCount)
-                                        seekBy(if (event.key == Key.MediaFastForward) stepMs else -stepMs)
+                                        seekBy(offsetMs)
                                         controlsVisible = wasVisible
                                     }
-                                    true
                                 }
+                                return@onPreviewKeyEvent true
+                            }
+                            when (event.key) {
                                 // BACK hides the controls first; the next BACK leaves the player. The matching
                                 // KeyUp is consumed too, because the system handles BACK on KeyUp.
                                 Key.Back -> when {
@@ -652,8 +671,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
                 },
                 onControllerReady = { controller ->
                     // A new source gets a new engine, which starts at 1x: keep the speed chosen in this session.
-                    // Desktop picks its speed in the HTML controls, outside this runtime, so it is left alone.
-                    if (sourceAvailable && !isDesktop) {
+                    // Desktop reports the same controller on every recomposition and keeps the speed itself
+                    // across its sources, so it only needs the session speed when the controller is new.
+                    if (sourceAvailable && (!isDesktop || controller !== playerLifecycleController)) {
                         playbackSpeedForNewController(sessionPlaybackSpeed)?.let(controller::setPlaybackSpeed)
                     }
                     playerController = controller.takeIf { sourceAvailable }
@@ -721,6 +741,15 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
             p2pRebufferProgress = p2pRebufferProgress,
             suppressOpeningOverlay = isDesktop && playerSurfaceSourceUrl != null,
         )
+        // Desktop draws the overlay in its HTML controls, above the native video surface.
+        if (statsOverlayVisible && !isDesktop && !isInPip) {
+            PlayerStatsOverlay(
+                lines = statsOverlayLines,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = horizontalSafePadding + 12.dp, top = 12.dp),
+            )
+        }
         RenderPlayerModals(displayedPositionMs = displayedPositionMs)
     }
 }
@@ -794,15 +823,9 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             onSeekForward = { seekBy(10_000L) },
             onResizeModeClick = { cycleResizeMode() },
             onSpeedClick = { cyclePlaybackSpeed() },
-            sleepTimerLabel = when (sleepTimer.option) {
-                PlayerSleepTimerOption.Off -> null
-                PlayerSleepTimerOption.EndOfEpisode -> stringResource(Res.string.player_sleep_timer_end_of_episode_short)
-                else -> stringResource(
-                    Res.string.settings_playback_minutes_value,
-                    sleepTimerRemainingMinutes(sleepTimerRemainingMs ?: 0L).toString(),
-                )
-            },
+            sleepTimerLabel = sleepTimerShortLabel(),
             onSleepTimerClick = { cycleSleepTimer() },
+            onStatsClick = { toggleStatsOverlay() },
             onSubtitleClick = {
                 refreshTracks()
                 showSubtitleModal = true
@@ -1225,6 +1248,14 @@ private fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: D
         "parentalGuideComplete" -> {
             showParentalGuide = false
         }
+        "sleepTimer" -> cycleSleepTimer()
+        "toggleStatsOverlay" -> toggleStatsOverlay()
+        // The desktop controller applies the speed itself; the runtime only remembers it for the next controller.
+        "setPlaybackSpeed" -> {
+            value.toFloat().takeIf { it.isFinite() && it > 0f }?.let { sessionPlaybackSpeed = it }
+        }
+        // A desktop media key seek (FF/RW): the desktop controller seeks, the runtime shows the feedback.
+        "mediaKeySeek" -> prepareSeekByForNativeFallback(value.toLong(), revealControls = false)
         else -> return false
     }
     return true

@@ -45,6 +45,10 @@ const sourcesLabel = document.getElementById("sourcesLabel");
 const episodesLabel = document.getElementById("episodesLabel");
 const submitIntroButton = document.getElementById("submitIntroButton");
 const videoSettingsButton = document.getElementById("videoSettingsButton");
+const statsButton = document.getElementById("statsButton");
+const statsOverlay = document.getElementById("statsOverlay");
+const sleepTimerButton = document.getElementById("sleepTimerButton");
+const sleepTimerLabel = document.getElementById("sleepTimerLabel");
 const backButton = document.getElementById("backButton");
 const openingOverlay = document.getElementById("openingOverlay");
 const openingArtwork = document.getElementById("openingArtwork");
@@ -357,6 +361,11 @@ let state = {
   submitIntroContentKey: "",
   notificationMessage: "",
   notificationToken: 0,
+  sleepTimerLabel: "Sleep timer",
+  sleepTimerValueLabel: "",
+  statsOverlayLabel: "Stats for nerds",
+  statsOverlayVisible: false,
+  statsOverlayLines: [],
 };
 let isScrubbing = false;
 let scrubPositionMs = 0;
@@ -2279,6 +2288,42 @@ const finishChromePointerInteraction = event => {
   noteChromeActivity(true);
 };
 
+// Sleep timer: the button shows minutes left or "end of episode" while it runs, its name when it is off;
+// a click moves to the next option in the app (cycleSleepTimer).
+const renderSleepTimerButton = () => {
+  if (!sleepTimerButton || !sleepTimerLabel) return;
+  const name = String(state.sleepTimerLabel || "Sleep timer").trim();
+  const value = String(state.sleepTimerValueLabel || "").trim();
+  sleepTimerLabel.textContent = value || name;
+  const description = `${name}: ${value || state.offLabel || "Off"}`;
+  sleepTimerButton.setAttribute("aria-label", description);
+  sleepTimerButton.setAttribute("title", description);
+  sleepTimerButton.classList.toggle("timer-active", Boolean(value));
+};
+
+// Stats overlay: plain text lines from the app, top-left, never focusable or clickable.
+let statsOverlayText = "";
+const renderStatsOverlay = () => {
+  const visible = Boolean(state.statsOverlayVisible);
+  const label = String(state.statsOverlayLabel || "Stats for nerds").trim();
+  if (statsButton) {
+    statsButton.setAttribute("aria-label", label);
+    statsButton.setAttribute("title", label);
+    statsButton.setAttribute("aria-pressed", String(visible));
+  }
+  if (!statsOverlay) return;
+  const lines = Array.isArray(state.statsOverlayLines)
+    ? state.statsOverlayLines.map(line => String(line || "")).filter(line => line.trim())
+    : [];
+  const show = visible && lines.length > 0;
+  statsOverlay.hidden = !show;
+  const text = show ? lines.join("\n") : "";
+  if (text !== statsOverlayText) {
+    statsOverlayText = text;
+    statsOverlay.textContent = text;
+  }
+};
+
 const renderChrome = () => {
   const durationMs = Math.max(0, Number(state.durationMs) || 0);
   const positionMs = isScrubbing ? scrubPositionMs : Math.max(0, Number(state.positionMs) || 0);
@@ -2309,6 +2354,8 @@ const renderChrome = () => {
   setActionButtonLabel("audio", state.audioLabel || "Audio");
   setActionButtonLabel("sources", state.sourcesLabel || "Sources");
   setActionButtonLabel("episodes", state.episodesLabel || "Episodes");
+  renderSleepTimerButton();
+  renderStatsOverlay();
   if (pipButton) {
     const pipLabel = String(state.pipLabel || "").trim();
     pipButton.setAttribute("aria-label", pipLabel);
@@ -3234,7 +3281,8 @@ const startSpeedBoost = () => {
     requestPlaybackState("setPlaybackStateQuiet", false);
   }
   showPlayerToast("2x", { icon: "icon-speed", persistent: true });
-  send("setPlaybackSpeed", 2.0);
+  // Temporary: not remembered as the session speed; stopSpeedBoost restores it with setPlaybackSpeed.
+  send("setPlaybackSpeedBoost", 2.0);
 };
 
 const stopSpeedBoost = () => {
@@ -3365,7 +3413,73 @@ root.addEventListener("wheel", event => {
   }
 }, { passive: false });
 
+// Keyboard media keys, where the platform delivers them to the page (it may keep them for the system media
+// controls instead). Play/pause keys go through the same request as Space; FF/RW seek like the TV remote:
+// 10 s per press, 20 s after about a second of holding, 30 s after about three (remoteSeekStepMs in the app).
+let mediaSeekKey = "";
+let mediaSeekRepeatCount = 0;
+
+const mediaKeyName = event => {
+  const key = String(event.key || "");
+  return key.startsWith("Media") ? key : String(event.code || "");
+};
+
+const mediaSeekStepMs = repeatCount => {
+  if (repeatCount >= 60) return 30000;
+  if (repeatCount >= 20) return 20000;
+  return 10000;
+};
+
+const handleMediaKeyDown = event => {
+  const key = mediaKeyName(event);
+  const currentIsPlaying = pendingIsPlaying === null ? Boolean(state.isPlaying) : pendingIsPlaying;
+  let wantsPlaying = null;
+  switch (key) {
+    case "MediaPlayPause":
+      wantsPlaying = !currentIsPlaying;
+      break;
+    case "MediaPlay":
+      wantsPlaying = true;
+      break;
+    case "MediaPause":
+    case "MediaStop":
+      wantsPlaying = false;
+      break;
+    case "MediaFastForward":
+    case "MediaRewind": {
+      event.preventDefault();
+      if (event.repeat && key === mediaSeekKey) {
+        mediaSeekRepeatCount += 1;
+      } else {
+        mediaSeekKey = key;
+        mediaSeekRepeatCount = 0;
+      }
+      const stepMs = mediaSeekStepMs(mediaSeekRepeatCount);
+      const offsetMs = key === "MediaFastForward" ? stepMs : -stepMs;
+      noteChromeActivity();
+      showPlayerToast(`${offsetMs > 0 ? "+" : "-"}${Math.round(stepMs / 1000)}s`);
+      send("mediaKeySeek", offsetMs);
+      return true;
+    }
+    default:
+      return false;
+  }
+  event.preventDefault();
+  if (event.repeat) return true;
+  if (wantsPlaying !== currentIsPlaying) {
+    focusShortcutRoot();
+    noteChromeActivity();
+    requestPlaybackState("setPlaybackStateQuiet", false);
+  }
+  return true;
+};
+
 document.addEventListener("keyup", event => {
+  const releasedMediaKey = mediaKeyName(event);
+  if (releasedMediaKey && releasedMediaKey === mediaSeekKey) {
+    mediaSeekKey = "";
+    mediaSeekRepeatCount = 0;
+  }
   if (event.key === "Alt" || event.key === "Control" || event.key === "Meta" || event.metaKey || event.ctrlKey || event.altKey) {
     clearSpaceHoldTimerAndStopSpeedBoost();
     return;
@@ -3417,6 +3531,10 @@ document.addEventListener("keydown", event => {
     return;
   }
   if (isTextEntryTarget(event.target)) {
+    return;
+  }
+
+  if (handleMediaKeyDown(event)) {
     return;
   }
 

@@ -224,6 +224,34 @@ button:disabled {
   pointer-events: none;
 }
 
+/* Stats overlay: small text-only box, top-left; it never takes clicks or focus and stays when the chrome hides. */
+.stats-overlay {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  left: calc(12px + env(safe-area-inset-left));
+  z-index: 4;
+  max-width: min(520px, calc(100% - 24px));
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, .6);
+  color: #fff;
+  font: 11px/1.35 ui-monospace, "Cascadia Mono", Consolas, Menlo, "DejaVu Sans Mono", monospace;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  user-select: none;
+}
+
+.stats-overlay[hidden],
+.player.opening-active .stats-overlay {
+  display: none;
+}
+
+.action.timer-active svg {
+  color: var(--theme-accent);
+}
+
 .player-toast {
   position: absolute;
   top: calc(20px + env(safe-area-inset-top));
@@ -874,6 +902,8 @@ button:disabled {
 .player.pip-mode .metadata,
 .player.pip-mode [data-command="resize"],
 .player.pip-mode [data-command="speed"],
+.player.pip-mode [data-command="sleepTimer"],
+.player.pip-mode .stats-overlay,
 .player.pip-mode [data-command="sources"],
 .player.pip-mode [data-command="episodes"],
 .player.pip-mode .next-episode-card,

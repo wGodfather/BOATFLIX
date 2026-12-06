@@ -37,6 +37,9 @@ interface PlayerEngineController {
     fun updateNowPlayingMetadata(info: PlayerNowPlayingInfo) {}
     fun clearNowPlayingInfo() {}
 
+    /** Engine details for the stats overlay; null when the engine reports none. Called on the main thread. */
+    fun playbackStats(): PlayerEngineStats? = null
+
     /** Optional barrier for platforms that must release native resources before their route is removed. */
     fun releaseBeforeNavigation(
         onReleased: () -> Unit,
@@ -257,6 +260,12 @@ data class PlayerControlsState(
     val submitIntroSuccessToken: Long = 0L,
     val notificationMessage: String = "",
     val notificationToken: Long = 0L,
+    val sleepTimerLabel: String = "Sleep timer",
+    /** Minutes left or "end of episode" while the sleep timer runs; empty when it is off. */
+    val sleepTimerValueLabel: String = "",
+    val statsOverlayLabel: String = "Stats for nerds",
+    val statsOverlayVisible: Boolean = false,
+    val statsOverlayLines: List<String> = emptyList(),
 )
 
 data class PlayerControlFilterItem(

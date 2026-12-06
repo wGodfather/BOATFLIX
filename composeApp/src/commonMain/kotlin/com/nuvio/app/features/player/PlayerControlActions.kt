@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.SkipNext
@@ -104,6 +105,7 @@ internal fun PlayerControlActions(
     onSleepTimerClick: (() -> Unit)?,
     onResizeModeClick: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
+    onStatsClick: (() -> Unit)?,
     onOpenInExternalPlayer: (() -> Unit)?,
     onSubmitIntroClick: (() -> Unit)?,
     onInteraction: () -> Unit,
@@ -165,6 +167,12 @@ internal fun PlayerControlActions(
             PlayerControlAction(
                 stringResource(Res.string.submit_intro_action), it,
                 icon = Icons.Rounded.Flag,
+            )
+        },
+        onStatsClick?.let {
+            PlayerControlAction(
+                stringResource(Res.string.player_stats_for_nerds), it,
+                icon = Icons.Rounded.Info,
             )
         },
     )

@@ -801,6 +801,8 @@ private fun ExoPlayerSurface(
                     nowPlayingController.clear()
                 }
 
+                override fun playbackStats(): PlayerEngineStats = exoPlayer.playbackStats()
+
                 override fun getAudioTracks(): List<AudioTrack> =
                     exoPlayer.extractAudioTracks(context)
 
@@ -1827,6 +1829,24 @@ private fun ExoPlayer.snapshot(): PlayerPlaybackSnapshot {
         playbackSpeed = playbackParameters.speed,
         videoWidth = videoWidth,
         videoHeight = videoHeight,
+    )
+}
+
+/** Stats overlay details from ExoPlayer's current formats and video decoder counters. */
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun ExoPlayer.playbackStats(): PlayerEngineStats {
+    val video = videoFormat
+    val audio = audioFormat
+    val decoderCounters = videoDecoderCounters?.also { it.ensureUpdated() }
+    return PlayerEngineStats(
+        videoWidth = video?.width?.takeIf { it > 0 } ?: videoSize.width.takeIf { it > 0 },
+        videoHeight = video?.height?.takeIf { it > 0 } ?: videoSize.height.takeIf { it > 0 },
+        videoFrameRate = video?.frameRate?.takeIf { it > 0f },
+        videoCodec = video?.let { playerCodecDisplayName(it.sampleMimeType, it.codecs) },
+        audioCodec = audio?.let { playerCodecDisplayName(it.sampleMimeType, it.codecs) },
+        audioChannels = audio?.channelCount?.takeIf { it > 0 },
+        droppedFrames = decoderCounters?.droppedBufferCount,
+        bufferedAheadMs = totalBufferedDuration.coerceAtLeast(0L),
     )
 }
 

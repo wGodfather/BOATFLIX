@@ -104,6 +104,9 @@ internal class NativePlayerController(
     private var controlsState = PlayerControlsState()
     @Volatile
     private var currentVolumeLevel = rememberedVolumeLevel.coerceDesktopPlayerVolumeLevel()
+    /** Speed picked for this controller; every new native player of it starts at this speed. */
+    @Volatile
+    private var requestedSpeed: Float = 1f
     private var pendingSubtitleDelayMs: Int? = null
     private var pendingSubtitleStyle: SubtitleStyleState? = null
     private var pendingUseLibass: Boolean = false
@@ -359,6 +362,7 @@ internal class NativePlayerController(
                                 "initialPositionMs=${pending.initialPositionMs}"
                         }
                         applyRememberedVolume()
+                        applyRequestedSpeed()
                         updateControls(controlsState)
                         setResizeMode(rememberedResizeMode)
                         applyPendingSubtitleSettings()
@@ -548,7 +552,18 @@ internal class NativePlayerController(
             "volumeChangeTemporary" -> setTemporaryVolume(value.toFloat())
             "setPlaybackSpeed" -> {
                 val speed = value.toFloat()
+                // The runtime remembers the speed for the session (next episode, source switch).
+                onEvent(type, value)
                 setPlaybackSpeed(speed)
+            }
+            // Hold-to-speed: a temporary speed that is not remembered; the release sends setPlaybackSpeed.
+            "setPlaybackSpeedBoost" -> {
+                handle.takeIf { it != 0L }?.let { NativePlayerBridge.setSpeed(it, value.toFloat()) }
+            }
+            // FF/RW media key: the offset grows while the key is held (computed by the controls page).
+            "mediaKeySeek" -> {
+                onEvent(type, value)
+                fallbackSeekBy(value.toLong())
             }
             else -> {
                 val eventHandled = onEvent(type, value)
@@ -1059,7 +1074,18 @@ internal class NativePlayerController(
 
     override fun setPlaybackSpeed(speed: Float) {
         log.d { "setPlaybackSpeed speed=$speed handle=$handle" }
+        if (speed.isFinite() && speed > 0f) requestedSpeed = speed
         handle.takeIf { it != 0L }?.let { NativePlayerBridge.setSpeed(it, speed) }
+    }
+
+    /** A new native player starts at 1x; give it the speed picked before it was created. */
+    private fun applyRequestedSpeed() {
+        val speed = requestedSpeed
+        if (kotlin.math.abs(speed - 1f) < 0.01f) return
+        handle.takeIf { it != 0L }?.let { current ->
+            NativePlayerBridge.setSpeed(current, speed)
+            log.d { "applied requested speed=$speed handle=$current" }
+        }
     }
 
     override fun getAudioTracks(): List<AudioTrack> =
@@ -1721,6 +1747,16 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, buffering
         appendJsonField("notificationMessage", notificationMessage)
         append(',')
         appendJsonField("notificationToken", notificationToken)
+        append(',')
+        appendJsonField("sleepTimerLabel", sleepTimerLabel)
+        append(',')
+        appendJsonField("sleepTimerValueLabel", sleepTimerValueLabel)
+        append(',')
+        appendJsonField("statsOverlayLabel", statsOverlayLabel)
+        append(',')
+        appendJsonField("statsOverlayVisible", statsOverlayVisible)
+        append(',')
+        appendJsonArrayField("statsOverlayLines", statsOverlayLines) { append(it.toJsonString()) }
         append('}')
     }
 
