@@ -151,6 +151,7 @@ open class MainActivity : AppCompatActivity() {
         PlatformLocalAccountDataCleaner.initialize(applicationContext)
         EpisodeReleaseNotificationPlatform.initialize(applicationContext)
         EpisodeReleaseNotificationPlatform.bindActivity(this)
+        com.nuvio.app.features.tv.WatchNextPublisher.start(applicationContext)
         handleIncomingAppIntent(intent)
 
         setContent {
