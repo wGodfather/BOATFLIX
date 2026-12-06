@@ -2,17 +2,16 @@ name: BOATFLIX TV device QA
 on:
   workflow_dispatch:
     inputs:
-      build_run:
-        description: Signed Android APK build run ID
-        required: true
+      version:
+        description: Published release whose signed APK is tested (empty = VERSION_NAME in DesktopVersion.properties)
         type: string
+        default: ''
       include_mobile_qa:
         description: Repeat phone/tablet checks when they have not already passed
         type: boolean
         default: false
 permissions:
   contents: read
-  actions: read
 jobs:
   tv:
     runs-on: ubuntu-latest
@@ -22,7 +21,7 @@ jobs:
       matrix:
         target: [android-tv, google-tv]
     env:
-      RELEASE_VERSION: '1.39'
+      GH_TOKEN: ${{ github.token }}
       TV_ABI: x86_64
     steps:
       - uses: actions/checkout@v6
@@ -37,12 +36,22 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v6
-      - uses: actions/download-artifact@v4
-        with:
-          name: BOATFLIX-Android-1.39
-          path: dist
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.build_run }}
+      - name: Signed APK from the release
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version="${INPUT_VERSION:-$(sed -n 's/^VERSION_NAME=//p' composeApp/Configuration/DesktopVersion.properties | tr -d '\r')}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected version '$version'"; exit 1; }
+          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+          mkdir -p dist
+          gh release download "$version" --repo "$GITHUB_REPOSITORY" --pattern "BOATFLIX-Android-$TV_ABI-$version.apk" --pattern SHA256SUMS.txt --dir dist
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, os
+          p = Path(f"dist/BOATFLIX-Android-{os.environ['TV_ABI']}-{os.environ['RELEASE_VERSION']}.apk")
+          sums = dict((name, digest) for digest, name in (line.split(maxsplit=1) for line in (p.parent/'SHA256SUMS.txt').read_text().splitlines()))
+          assert hashlib.sha256(p.read_bytes()).hexdigest() == sums[p.name]
+          PY
       - name: Emulator acceleration and debug build settings
         run: |
           touch local.properties
@@ -62,17 +71,14 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: false
           script: bash .github/scripts/run-boatflix-tv-qa.sh
-      - uses: actions/upload-artifact@v4
+      - name: QA summary
         if: always()
-        with:
-          name: BOATFLIX-${{ matrix.target }}-QA-1.39
-          path: |
-            tv-qa
-            androidApp/build/reports/androidTests
-            androidApp/build/outputs/androidTest-results
+        run: |
+          python3 .github/scripts/write-qa-summary.py "BOATFLIX $RELEASE_VERSION ${{ matrix.target }} QA" \
+            tv-qa androidApp/build/reports/androidTests androidApp/build/outputs/androidTest-results
 
   phone-tablet:
     if: inputs.include_mobile_qa
     uses: ./.github/workflows/boatflix-mobile-qa.yml
     with:
-      build_run: ${{ inputs.build_run }}
+      version: ${{ inputs.version }}

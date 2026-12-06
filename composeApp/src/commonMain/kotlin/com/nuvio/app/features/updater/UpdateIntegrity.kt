@@ -15,6 +15,11 @@ internal const val updateChecksumsAssetName = "SHA256SUMS.txt"
 // release workflow (.github/workflows/boatflix-release.yml).
 internal const val updateChecksumsSignatureAssetName = "SHA256SUMS.txt.sig"
 
+// Linux packages are attached later by .github/workflows/boatflix-linux.yml, which
+// publishes and signs its own pair; a Linux install verifies against that pair only.
+internal const val linuxUpdateChecksumsAssetName = "SHA256SUMS-Linux.txt"
+internal const val linuxUpdateChecksumsSignatureAssetName = "SHA256SUMS-Linux.txt.sig"
+
 private val sha256SumLine = Regex("([0-9a-fA-F]{64}) [ *](.+)")
 
 internal enum class UpdateIntegrityResult {

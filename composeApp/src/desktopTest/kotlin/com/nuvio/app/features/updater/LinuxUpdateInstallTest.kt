@@ -231,6 +231,47 @@ class LinuxUpdateInstallTest {
         assertFalse(script.contains("Ar'jun"))
     }
 
+    @Test
+    fun `linux installs verify against the signed linux checksum pair`() {
+        LinuxInstallMethod.entries.forEach { method ->
+            val selector = linuxUpdateAssetSelector(method, listOf("x64", "x86_64", "amd64"))
+            assertEquals("SHA256SUMS-Linux.txt", selector.checksumsAssetName)
+            assertEquals("SHA256SUMS-Linux.txt.sig", selector.checksumsSignatureAssetName)
+            assertEquals(linuxUpdateFileExtensions(method), selector.fileExtensions)
+        }
+    }
+
+    @Test
+    fun `a release without the linux signature is refused on linux`() {
+        val response = """[
+            {"tag_name": "1.46", "prerelease": true, "assets": [
+                {"name": "BOATFLIX-Linux-x86_64-1.46.deb", "browser_download_url": "https://example.test/BOATFLIX-Linux-x86_64-1.46.deb"},
+                {"name": "SHA256SUMS.txt", "browser_download_url": "https://example.test/SHA256SUMS.txt"},
+                {"name": "SHA256SUMS.txt.sig", "browser_download_url": "https://example.test/SHA256SUMS.txt.sig"},
+                {"name": "SHA256SUMS-Linux.txt", "browser_download_url": "https://example.test/SHA256SUMS-Linux.txt"}]}
+        ]"""
+        val update = AppUpdaterRepository.selectUpdate(
+            responseBody = response,
+            channel = UpdateChannel.ALL_RELEASES,
+            supportedAbis = emptyList(),
+            selector = linuxUpdateAssetSelector(LinuxInstallMethod.DEB, listOf("x86_64")),
+        )
+
+        assertNull(update?.checksumsSignatureUrl)
+        // downloadUpdateAsset passes the missing signature on as null, which is refused.
+        assertEquals(
+            UpdateIntegrityResult.SIGNATURE_MISSING,
+            verifyChecksumsSignature("checksums".encodeToByteArray(), null, updateSigningPublicKey),
+        )
+    }
+
+    @Test
+    fun `non linux selectors keep the main checksum pair`() {
+        val selector = AppUpdateAssetSelector(fileExtensions = listOf(".msi", ".exe"))
+        assertEquals("SHA256SUMS.txt", selector.checksumsAssetName)
+        assertEquals("SHA256SUMS.txt.sig", selector.checksumsSignatureAssetName)
+    }
+
     private fun selectFor(method: LinuxInstallMethod): AppUpdateAssetCandidate? =
         selectBestUpdateAsset(
             assets = releaseAssets,

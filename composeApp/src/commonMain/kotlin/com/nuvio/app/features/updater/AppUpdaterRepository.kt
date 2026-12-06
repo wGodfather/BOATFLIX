@@ -154,10 +154,10 @@ internal object AppUpdaterRepository {
                 assetUrl = asset.downloadUrl,
                 assetSizeBytes = asset.size,
                 checksumsUrl = release.assets
-                    .firstOrNull { it.name == updateChecksumsAssetName }
+                    .firstOrNull { it.name == selector.checksumsAssetName }
                     ?.browserDownloadUrl,
                 checksumsSignatureUrl = release.assets
-                    .firstOrNull { it.name == updateChecksumsSignatureAssetName }
+                    .firstOrNull { it.name == selector.checksumsSignatureAssetName }
                     ?.browserDownloadUrl,
             )
         }

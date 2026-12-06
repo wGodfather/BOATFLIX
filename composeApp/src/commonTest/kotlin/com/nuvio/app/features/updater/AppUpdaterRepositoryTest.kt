@@ -134,6 +134,46 @@ class AppUpdaterRepositoryTest {
         assertEquals("app.apk", select(response, UpdateChannel.STABLE)?.assetName)
     }
 
+    @Test
+    fun linuxSelectorUsesOnlyTheLinuxChecksumPair() {
+        val response = """[
+            {"tag_name": "1.46", "prerelease": true, "assets": [
+                {"name": "BOATFLIX-Linux-x86_64-1.46.deb", "browser_download_url": "https://example.com/1.46/BOATFLIX-Linux-x86_64-1.46.deb"},
+                {"name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/1.46/SHA256SUMS.txt"},
+                {"name": "SHA256SUMS.txt.sig", "browser_download_url": "https://example.com/1.46/SHA256SUMS.txt.sig"},
+                {"name": "SHA256SUMS-Linux.txt", "browser_download_url": "https://example.com/1.46/SHA256SUMS-Linux.txt"},
+                {"name": "SHA256SUMS-Linux.txt.sig", "browser_download_url": "https://example.com/1.46/SHA256SUMS-Linux.txt.sig"}]}
+        ]"""
+
+        val update = AppUpdaterRepository.selectUpdate(response, UpdateChannel.ALL_RELEASES, emptyList(), linuxSelector)
+
+        assertEquals("BOATFLIX-Linux-x86_64-1.46.deb", update?.assetName)
+        assertEquals("https://example.com/1.46/SHA256SUMS-Linux.txt", update?.checksumsUrl)
+        assertEquals("https://example.com/1.46/SHA256SUMS-Linux.txt.sig", update?.checksumsSignatureUrl)
+    }
+
+    @Test
+    fun linuxSelectorNeverFallsBackToTheMainSignature() {
+        val response = """[
+            {"tag_name": "1.46", "prerelease": true, "assets": [
+                {"name": "BOATFLIX-Linux-x86_64-1.46.deb", "browser_download_url": "https://example.com/1.46/BOATFLIX-Linux-x86_64-1.46.deb"},
+                {"name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/1.46/SHA256SUMS.txt"},
+                {"name": "SHA256SUMS.txt.sig", "browser_download_url": "https://example.com/1.46/SHA256SUMS.txt.sig"},
+                {"name": "SHA256SUMS-Linux.txt", "browser_download_url": "https://example.com/1.46/SHA256SUMS-Linux.txt"}]}
+        ]"""
+
+        val update = AppUpdaterRepository.selectUpdate(response, UpdateChannel.ALL_RELEASES, emptyList(), linuxSelector)
+
+        assertEquals("https://example.com/1.46/SHA256SUMS-Linux.txt", update?.checksumsUrl)
+        assertNull(update?.checksumsSignatureUrl)
+    }
+
+    private val linuxSelector = AppUpdateAssetSelector(
+        fileExtensions = listOf(".deb"),
+        checksumsAssetName = linuxUpdateChecksumsAssetName,
+        checksumsSignatureAssetName = linuxUpdateChecksumsSignatureAssetName,
+    )
+
     private fun select(response: String, channel: UpdateChannel): AppUpdate? =
         AppUpdaterRepository.selectUpdate(response, channel, listOf("arm64-v8a"))
 }

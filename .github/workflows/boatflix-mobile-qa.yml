@@ -2,18 +2,17 @@ name: BOATFLIX isolated phone and tablet QA
 on:
   workflow_call:
     inputs:
-      build_run:
-        required: true
+      version:
         type: string
+        default: ''
   workflow_dispatch:
     inputs:
-      build_run:
-        description: Signed 1.39 Android APK build run
-        required: true
+      version:
+        description: Published release whose signed APK is tested (empty = VERSION_NAME in DesktopVersion.properties)
         type: string
+        default: ''
 permissions:
   contents: read
-  actions: read
 jobs:
   mobile:
     runs-on: ubuntu-latest
@@ -24,7 +23,6 @@ jobs:
         device: [phone, tablet]
     env:
       GH_TOKEN: ${{ github.token }}
-      RELEASE_VERSION: '1.39'
     steps:
       - uses: actions/checkout@v6
       - name: Space for emulator and native debug build
@@ -38,24 +36,37 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v6
-      - uses: actions/download-artifact@v4
-        with:
-          name: BOATFLIX-Android-1.39
-          path: dist
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.build_run }}
+      - name: Signed APK from the release
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version="${INPUT_VERSION:-$(sed -n 's/^VERSION_NAME=//p' composeApp/Configuration/DesktopVersion.properties | tr -d '\r')}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected version '$version'"; exit 1; }
+          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+          echo "BASELINE_VERSION=$(sed -n 's/^UPGRADE_BASELINE_VERSION=//p' composeApp/Configuration/DesktopVersion.properties | tr -d '\r')" >> "$GITHUB_ENV"
+          mkdir -p dist
+          gh release download "$version" --repo "$GITHUB_REPOSITORY" --pattern "BOATFLIX-Android-x86_64-$version.apk" --pattern SHA256SUMS.txt --dir dist
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, os
+          p = Path(f"dist/BOATFLIX-Android-x86_64-{os.environ['RELEASE_VERSION']}.apk")
+          sums = dict((name, digest) for digest, name in (line.split(maxsplit=1) for line in (p.parent/'SHA256SUMS.txt').read_text().splitlines()))
+          assert hashlib.sha256(p.read_bytes()).hexdigest() == sums[p.name]
+          PY
       - name: Previous version and emulator acceleration
         run: |
           touch local.properties
           chmod +x gradlew
-          mkdir -p build/upgrade-138
-          gh release download 1.38 --repo "$GITHUB_REPOSITORY" --pattern BOATFLIX-Android-universal-1.38.apk --pattern SHA256SUMS.txt --dir build/upgrade-138
+          test -n "$BASELINE_VERSION" || { echo '::error::UPGRADE_BASELINE_VERSION is missing from composeApp/Configuration/DesktopVersion.properties'; exit 1; }
+          mkdir -p "build/upgrade-${BASELINE_VERSION//./}"
+          gh release download "$BASELINE_VERSION" --repo "$GITHUB_REPOSITORY" --pattern "BOATFLIX-Android-universal-$BASELINE_VERSION.apk" --pattern SHA256SUMS.txt --dir "build/upgrade-${BASELINE_VERSION//./}"
           python3 - <<'PY'
           from pathlib import Path
-          import hashlib
-          p=Path('build/upgrade-138/BOATFLIX-Android-universal-1.38.apk')
-          expected=next(line.split()[0] for line in (p.parent/'SHA256SUMS.txt').read_text().splitlines() if line.split()[-1]==p.name)
-          assert hashlib.sha256(p.read_bytes()).hexdigest()==expected
+          import hashlib, os
+          baseline = os.environ['BASELINE_VERSION']
+          p = Path(f"build/upgrade-{baseline.replace('.', '')}/BOATFLIX-Android-universal-{baseline}.apk")
+          sums = dict((name, digest) for digest, name in (line.split(maxsplit=1) for line in (p.parent/'SHA256SUMS.txt').read_text().splitlines()))
+          assert hashlib.sha256(p.read_bytes()).hexdigest() == sums[p.name]
           PY
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -87,14 +98,9 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: false
           script: bash .github/scripts/run-boatflix-tablet-qa.sh
-      - uses: actions/upload-artifact@v4
+      - name: QA summary
         if: always()
-        with:
-          name: BOATFLIX-${{ matrix.device }}-QA-1.39
-          path: |
-            androidApp/build/outputs/androidTest-results
-            androidApp/build/reports/androidTests
-            build/upgrade-qa
-            android-ui-screenshots
-            android-seed.log
-            android-pack-seed.log
+        run: |
+          python3 .github/scripts/write-qa-summary.py "BOATFLIX $RELEASE_VERSION ${{ matrix.device }} QA" \
+            androidApp/build/outputs/androidTest-results androidApp/build/reports/androidTests build/upgrade-qa \
+            android-ui-screenshots android-seed.log android-pack-seed.log

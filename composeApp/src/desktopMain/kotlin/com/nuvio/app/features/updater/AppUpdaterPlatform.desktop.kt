@@ -243,11 +243,7 @@ private enum class DesktopUpdaterOs {
                 preferredNameFragments = archFragments + listOf("macos", "mac", "darwin"),
                 fallbackNameFragments = listOf("universal", "all"),
             )
-            LINUX -> AppUpdateAssetSelector(
-                fileExtensions = linuxUpdateFileExtensions(linuxInstallMethod),
-                preferredNameFragments = archFragments + listOf("linux"),
-                fallbackNameFragments = listOf("universal", "all"),
-            )
+            LINUX -> linuxUpdateAssetSelector(linuxInstallMethod, archFragments)
             UNKNOWN -> AppUpdateAssetSelector(fileExtensions = emptyList())
         }
     }
@@ -309,6 +305,21 @@ internal fun linuxUpdateFileExtensions(method: LinuxInstallMethod): List<String>
     LinuxInstallMethod.FLATPAK -> emptyList()
     LinuxInstallMethod.UNKNOWN -> listOf(".deb", ".AppImage")
 }
+
+// The Linux packages are not listed in the release's SHA256SUMS.txt, so a Linux
+// install trusts only SHA256SUMS-Linux.txt and its own signature. A release whose
+// Linux list is unsigned is refused like any unsigned release, never checked
+// against the main pair instead.
+internal fun linuxUpdateAssetSelector(
+    method: LinuxInstallMethod,
+    archFragments: List<String>,
+): AppUpdateAssetSelector = AppUpdateAssetSelector(
+    fileExtensions = linuxUpdateFileExtensions(method),
+    preferredNameFragments = archFragments + listOf("linux"),
+    fallbackNameFragments = listOf("universal", "all"),
+    checksumsAssetName = linuxUpdateChecksumsAssetName,
+    checksumsSignatureAssetName = linuxUpdateChecksumsSignatureAssetName,
+)
 
 internal fun resolveLinuxInstallMethod(
     appImagePath: String?,
