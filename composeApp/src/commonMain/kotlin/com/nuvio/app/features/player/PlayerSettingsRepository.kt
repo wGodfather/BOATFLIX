@@ -32,6 +32,17 @@ fun snapToAllowedTimeout(value: Int): Int {
     return bestValue
 }
 
+/** Largest file auto-play may pick, in GB; 0 is unlimited. */
+val STREAM_AUTO_PLAY_MAX_SIZE_GB_VALUES: List<Int> = listOf(0, 10, 20, 40, 80)
+
+/** Source listing thresholds; 0 switches a threshold off. The defaults are the values that used to be fixed. */
+val STREAM_LISTING_MIN_WIDTH_VALUES: List<Int> = listOf(0, 1280, 1920, 3840)
+val STREAM_LISTING_MIN_SIZE_MB_VALUES: List<Int> = listOf(0, 500, 1024, 2048, 5120)
+val STREAM_LISTING_MIN_SEEDERS_VALUES: List<Int> = listOf(0, 1, 5, 10, 25)
+const val STREAM_LISTING_DEFAULT_MIN_WIDTH = 1920
+const val STREAM_LISTING_DEFAULT_MIN_SIZE_MB = 1024
+const val STREAM_LISTING_DEFAULT_MIN_SEEDERS = 5
+
 data class PlayerSettingsUiState(
     val useLegacyPlayerLayout: Boolean = false,
     val showLoadingOverlay: Boolean = true,
@@ -76,6 +87,11 @@ data class PlayerSettingsUiState(
     val streamAutoPlayNextEpisodeFallbackEnabled: Boolean = true,
     val streamAutoPlayPreferBingeGroup: Boolean = true,
     val streamAutoPlayReuseBingeGroup: Boolean = false,
+    val streamAutoPlayMaxSizeGb: Int = 0,
+    val streamListingMinWidth: Int = STREAM_LISTING_DEFAULT_MIN_WIDTH,
+    val streamListingMinSizeMb: Int = STREAM_LISTING_DEFAULT_MIN_SIZE_MB,
+    val streamListingMinSeeders: Int = STREAM_LISTING_DEFAULT_MIN_SEEDERS,
+    val streamShowNonTorrentSources: Boolean = false,
     val nextEpisodeThresholdMode: NextEpisodeThresholdMode = NextEpisodeThresholdMode.PERCENTAGE,
     val nextEpisodeThresholdPercent: Float = 99f,
     val nextEpisodeThresholdMinutesBeforeEnd: Float = 2f,
@@ -147,6 +163,11 @@ object PlayerSettingsRepository {
     private var streamAutoPlayNextEpisodeFallbackEnabled = true
     private var streamAutoPlayPreferBingeGroup = true
     private var streamAutoPlayReuseBingeGroup = false
+    private var streamAutoPlayMaxSizeGb = 0
+    private var streamListingMinWidth = STREAM_LISTING_DEFAULT_MIN_WIDTH
+    private var streamListingMinSizeMb = STREAM_LISTING_DEFAULT_MIN_SIZE_MB
+    private var streamListingMinSeeders = STREAM_LISTING_DEFAULT_MIN_SEEDERS
+    private var streamShowNonTorrentSources = false
     private var nextEpisodeThresholdMode = NextEpisodeThresholdMode.PERCENTAGE
     private var nextEpisodeThresholdPercent = 99f
     private var nextEpisodeThresholdMinutesBeforeEnd = 2f
@@ -223,6 +244,11 @@ object PlayerSettingsRepository {
         streamAutoPlayNextEpisodeFallbackEnabled = true
         streamAutoPlayPreferBingeGroup = true
         streamAutoPlayReuseBingeGroup = false
+        streamAutoPlayMaxSizeGb = 0
+        streamListingMinWidth = STREAM_LISTING_DEFAULT_MIN_WIDTH
+        streamListingMinSizeMb = STREAM_LISTING_DEFAULT_MIN_SIZE_MB
+        streamListingMinSeeders = STREAM_LISTING_DEFAULT_MIN_SEEDERS
+        streamShowNonTorrentSources = false
         nextEpisodeThresholdMode = NextEpisodeThresholdMode.PERCENTAGE
         nextEpisodeThresholdPercent = 99f
         nextEpisodeThresholdMinutesBeforeEnd = 2f
@@ -362,6 +388,15 @@ object PlayerSettingsRepository {
         streamAutoPlayNextEpisodeFallbackEnabled = PlayerSettingsStorage.loadStreamAutoPlayNextEpisodeFallbackEnabled() ?: true
         streamAutoPlayPreferBingeGroup = PlayerSettingsStorage.loadStreamAutoPlayPreferBingeGroup() ?: true
         streamAutoPlayReuseBingeGroup = PlayerSettingsStorage.loadStreamAutoPlayReuseBingeGroup() ?: false
+        streamAutoPlayMaxSizeGb = PlayerSettingsStorage.loadStreamAutoPlayMaxSizeGb()
+            ?.takeIf { it in STREAM_AUTO_PLAY_MAX_SIZE_GB_VALUES } ?: 0
+        streamListingMinWidth = PlayerSettingsStorage.loadStreamListingMinWidth()
+            ?.takeIf { it in STREAM_LISTING_MIN_WIDTH_VALUES } ?: STREAM_LISTING_DEFAULT_MIN_WIDTH
+        streamListingMinSizeMb = PlayerSettingsStorage.loadStreamListingMinSizeMb()
+            ?.takeIf { it in STREAM_LISTING_MIN_SIZE_MB_VALUES } ?: STREAM_LISTING_DEFAULT_MIN_SIZE_MB
+        streamListingMinSeeders = PlayerSettingsStorage.loadStreamListingMinSeeders()
+            ?.takeIf { it in STREAM_LISTING_MIN_SEEDERS_VALUES } ?: STREAM_LISTING_DEFAULT_MIN_SEEDERS
+        streamShowNonTorrentSources = PlayerSettingsStorage.loadStreamShowNonTorrentSources() ?: false
         nextEpisodeThresholdMode = PlayerSettingsStorage.loadNextEpisodeThresholdMode()
             ?.let { runCatching { NextEpisodeThresholdMode.valueOf(it) }.getOrNull() }
             ?: NextEpisodeThresholdMode.PERCENTAGE
@@ -776,6 +811,46 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveStreamAutoPlayReuseBingeGroup(enabled)
     }
 
+    fun setStreamAutoPlayMaxSizeGb(gigabytes: Int) {
+        ensureLoaded()
+        if (streamAutoPlayMaxSizeGb == gigabytes) return
+        streamAutoPlayMaxSizeGb = gigabytes
+        publish()
+        PlayerSettingsStorage.saveStreamAutoPlayMaxSizeGb(gigabytes)
+    }
+
+    fun setStreamListingMinWidth(width: Int) {
+        ensureLoaded()
+        if (streamListingMinWidth == width) return
+        streamListingMinWidth = width
+        publish()
+        PlayerSettingsStorage.saveStreamListingMinWidth(width)
+    }
+
+    fun setStreamListingMinSizeMb(megabytes: Int) {
+        ensureLoaded()
+        if (streamListingMinSizeMb == megabytes) return
+        streamListingMinSizeMb = megabytes
+        publish()
+        PlayerSettingsStorage.saveStreamListingMinSizeMb(megabytes)
+    }
+
+    fun setStreamListingMinSeeders(seeders: Int) {
+        ensureLoaded()
+        if (streamListingMinSeeders == seeders) return
+        streamListingMinSeeders = seeders
+        publish()
+        PlayerSettingsStorage.saveStreamListingMinSeeders(seeders)
+    }
+
+    fun setStreamShowNonTorrentSources(enabled: Boolean) {
+        ensureLoaded()
+        if (streamShowNonTorrentSources == enabled) return
+        streamShowNonTorrentSources = enabled
+        publish()
+        PlayerSettingsStorage.saveStreamShowNonTorrentSources(enabled)
+    }
+
     fun setNextEpisodeThresholdMode(mode: NextEpisodeThresholdMode) {
         ensureLoaded()
         if (nextEpisodeThresholdMode == mode) return
@@ -1034,6 +1109,11 @@ object PlayerSettingsRepository {
             streamAutoPlayNextEpisodeFallbackEnabled = streamAutoPlayNextEpisodeFallbackEnabled,
             streamAutoPlayPreferBingeGroup = streamAutoPlayPreferBingeGroup,
             streamAutoPlayReuseBingeGroup = streamAutoPlayReuseBingeGroup,
+            streamAutoPlayMaxSizeGb = streamAutoPlayMaxSizeGb,
+            streamListingMinWidth = streamListingMinWidth,
+            streamListingMinSizeMb = streamListingMinSizeMb,
+            streamListingMinSeeders = streamListingMinSeeders,
+            streamShowNonTorrentSources = streamShowNonTorrentSources,
             nextEpisodeThresholdMode = nextEpisodeThresholdMode,
             nextEpisodeThresholdPercent = nextEpisodeThresholdPercent,
             nextEpisodeThresholdMinutesBeforeEnd = nextEpisodeThresholdMinutesBeforeEnd,

@@ -114,7 +114,6 @@ import com.nuvio.app.navigation.LocalUseNativeNavigation
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import nuvio.composeapp.generated.resources.*
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.core.ui.tvFocusIndicationOrNull
@@ -867,9 +866,16 @@ internal fun StreamList(
     val hasAnyStreams = filteredGroups.any { it.streams.isNotEmpty() } || revealedStreams.isNotEmpty()
     val anyLoading = filteredGroups.any { it.isLoading }
     val torrentSourcesText = stringResource(Res.string.streams_torrent_sources)
+    val directSourcesText = stringResource(Res.string.streams_direct_sources)
     val qualityFilteredSectionText = stringResource(Res.string.streams_quality_filtered_section)
-    val streamSections = remember(filteredGroups, torrentSourcesText, revealedStreams, qualityFilteredSectionText) {
-        buildStreamSectionRenderModels(filteredGroups, torrentSourcesText, revealedStreams, qualityFilteredSectionText)
+    val listingThresholds = uiState.listingThresholds
+    val ranking = uiState.ranking
+    val streamSections = remember(
+        filteredGroups, torrentSourcesText, directSourcesText, listingThresholds, ranking, revealedStreams, qualityFilteredSectionText,
+    ) {
+        buildStreamSectionRenderModels(
+            filteredGroups, torrentSourcesText, directSourcesText, listingThresholds, ranking, revealedStreams, qualityFilteredSectionText,
+        )
     }
     val qualityFilteredCount = uiState.filteredStreams.qualityThresholdCount()
     // TV: nothing on this screen asks for focus, so move it to the first stream card once it is laid out.
@@ -936,6 +942,7 @@ internal fun StreamList(
                             reason = uiState.emptyStateReason,
                             filteredStreams = uiState.filteredStreams,
                             qualityFilterReveal = uiState.qualityFilterReveal,
+                            thresholds = listingThresholds,
                         )
                     }
                 }
@@ -1009,21 +1016,27 @@ internal fun StreamList(
 private fun buildStreamSectionRenderModels(
     groups: List<AddonStreamGroup>,
     torrentLabel: String,
+    directLabel: String,
+    thresholds: StreamListingThresholds,
+    ranking: StreamRanking,
     revealedStreams: List<StreamItem> = emptyList(),
     revealedLabel: String = "",
 ): List<StreamSectionRenderModel> =
-    (listOf(true to torrentLabel).map { (torrent, label) ->
+    // Non-torrent sources reach the groups only when the user asked for them; they are listed after the torrents.
+    (listOf(true to torrentLabel, false to directLabel).map { (torrent, label) ->
         AddonStreamGroup(
             addonName = label,
             addonId = if (torrent) "torrent-sources" else "direct-sources",
-            streams = groups.flatMap { it.streams }.filter { it.isTorrentStream == torrent && StreamListingPolicy.isVisible(it) }.sortedForSourceListing(),
+            streams = groups.flatMap { it.streams }
+                .filter { it.isTorrentStream == torrent && StreamListingPolicy.rejectionAfterVerification(it, thresholds) == null }
+                .sortedForSourceListing(ranking),
             isLoading = groups.any { it.isLoading },
         )
     } + AddonStreamGroup(
         // "Show anyway": below the listing thresholds on purpose, so listed after the normal sources.
         addonName = revealedLabel,
         addonId = QUALITY_FILTERED_SECTION_ID,
-        streams = revealedStreams.sortedForSourceListing(),
+        streams = revealedStreams.sortedForSourceListing(ranking),
     )).filter { it.streams.isNotEmpty() }
         .withDuplicateSafeLazyKeys { group -> streamSectionRenderKey(group) }
         .map { keyedGroup ->
@@ -1639,6 +1652,7 @@ private fun EmptyStateBlock(
     reason: StreamsEmptyStateReason?,
     filteredStreams: List<FilteredStream> = emptyList(),
     qualityFilterReveal: QualityFilterReveal = QualityFilterReveal.Hidden,
+    thresholds: StreamListingThresholds = StreamListingThresholds(),
     modifier: Modifier = Modifier,
 ) {
     val title: String
@@ -1649,7 +1663,7 @@ private fun EmptyStateBlock(
             title = pluralStringResource(Res.plurals.streams_all_filtered_title, filteredStreams.size, filteredStreams.size)
             message = filteredStreams.countsByReason().entries
                 .sortedBy { it.key.ordinal }
-                .map { (filterReason, count) -> stringResource(filterReason.labelRes(), count) }
+                .map { (filterReason, count) -> filterReason.label(count, thresholds) }
                 .joinToString("\n")
         }
 
@@ -1716,12 +1730,17 @@ private fun EmptyStateBlock(
     }
 }
 
-private fun StreamFilterReason.labelRes(): StringResource = when (this) {
-    StreamFilterReason.TooFewSeeders -> Res.string.streams_filtered_reason_seeders
-    StreamFilterReason.BelowFullHd -> Res.string.streams_filtered_reason_resolution
-    StreamFilterReason.TooSmall -> Res.string.streams_filtered_reason_size
-    StreamFilterReason.NotTorrent -> Res.string.streams_filtered_reason_not_torrent
-    StreamFilterReason.FailedVerification -> Res.string.streams_filtered_reason_verification
+/** The line names the threshold this request was filtered with, so it stays true when the settings change. */
+@Composable
+private fun StreamFilterReason.label(count: Int, thresholds: StreamListingThresholds): String = when (this) {
+    StreamFilterReason.TooFewSeeders ->
+        stringResource(Res.string.streams_filtered_reason_min_seeders, thresholds.minimumSeeders, count)
+    StreamFilterReason.BelowFullHd ->
+        stringResource(Res.string.streams_filtered_reason_min_resolution, streamResolutionLabel(thresholds.minimumWidth), count)
+    StreamFilterReason.TooSmall ->
+        stringResource(Res.string.streams_filtered_reason_min_size, streamSizeLabel((thresholds.minimumBytes / 1_048_576L).toInt()), count)
+    StreamFilterReason.NotTorrent -> stringResource(Res.string.streams_filtered_reason_not_torrent, count)
+    StreamFilterReason.FailedVerification -> stringResource(Res.string.streams_filtered_reason_verification, count)
 }
 
 /** One unobtrusive line after a non-empty list: sources the quality thresholds hid, with a "Show" action. */

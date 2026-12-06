@@ -339,6 +339,9 @@ data class StreamsUiState(
     val qualityFilterReveal: QualityFilterReveal = QualityFilterReveal.Hidden,
     /** Quality-threshold sources the user chose to see. Kept out of [groups], so auto-play never picks them. */
     val revealedStreams: List<StreamItem> = emptyList(),
+    /** The listing thresholds and source order this request was loaded with; the screen filters and sorts by the same. */
+    val listingThresholds: StreamListingThresholds = StreamListingThresholds(),
+    val ranking: StreamRanking = StreamRanking(),
 ) {
     val filteredGroups: List<AddonStreamGroup>
         get() = if (selectedFilter == null) groups

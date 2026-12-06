@@ -2535,9 +2535,6 @@
         <item quantity="one">%1$d source was found, but it was filtered out</item>
         <item quantity="other">%1$d sources were found, but all were filtered out</item>
     </plurals>
-    <string name="streams_filtered_reason_seeders">Too few or unknown seeders: %1$d</string>
-    <string name="streams_filtered_reason_resolution">Below 1080p or unknown resolution: %1$d</string>
-    <string name="streams_filtered_reason_size">Smaller than 1 GB or unknown size: %1$d</string>
     <string name="streams_filtered_reason_not_torrent">Not a torrent: %1$d</string>
     <string name="streams_filtered_reason_verification">Failed verification: %1$d</string>
     <string name="streams_filtered_show_anyway">Show anyway</string>
@@ -2546,4 +2543,25 @@
         <item quantity="other">%1$d sources hidden by quality filters</item>
     </plurals>
     <string name="streams_quality_filtered_section">Below quality filters</string>
+    <string name="settings_p2p_metered_section">P2P ON MOBILE DATA</string>
+    <string name="settings_p2p_metered_upload_title">Turn off upload on metered networks</string>
+    <string name="settings_p2p_metered_upload_subtitle">On mobile data or a metered Wi-Fi network nothing is uploaded, even when upload to other peers is on.</string>
+    <string name="settings_p2p_metered_warn_title">Warn before P2P playback on metered networks</string>
+    <string name="settings_p2p_metered_warn_subtitle">Asks once each time the app is opened, before a torrent starts on mobile data.</string>
+    <string name="p2p_metered_dialog_title">Metered network</string>
+    <string name="p2p_metered_dialog_body">You are on mobile data or a metered network. P2P playback can use a lot of data. Continue?</string>
+    <string name="player_error_p2p_metered_cancelled">Playback was not started on the metered network.</string>
+    <string name="settings_streams_sources_section">SOURCE SELECTION</string>
+    <string name="settings_streams_min_resolution_title">Minimum resolution</string>
+    <string name="settings_streams_min_size_title">Minimum file size</string>
+    <string name="settings_streams_min_seeders_title">Minimum seeders</string>
+    <string name="settings_streams_threshold_description">Sources below this are left out of the list. Show anyway on the sources screen still lists them.</string>
+    <string name="settings_streams_threshold_off">No minimum</string>
+    <string name="settings_streams_show_non_torrent_title">Show non-torrent sources</string>
+    <string name="settings_streams_show_non_torrent_description">Also list direct and debrid sources, below the torrents. Auto-play still picks a torrent when one is ready.</string>
+    <string name="settings_streams_autoplay_max_size_title">Largest file for auto-play</string>
+    <string name="settings_streams_autoplay_max_size_description">Auto-play skips larger sources. They stay in the list, and the limit is ignored when every source is larger.</string>
+    <string name="streams_filtered_reason_min_seeders">Fewer than %1$d seeders or unknown: %2$d</string>
+    <string name="streams_filtered_reason_min_resolution">Below %1$s or unknown resolution: %2$d</string>
+    <string name="streams_filtered_reason_min_size">Smaller than %1$s or unknown size: %2$d</string>
 </resources>

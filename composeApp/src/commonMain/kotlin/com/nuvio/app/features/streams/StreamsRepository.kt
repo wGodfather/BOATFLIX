@@ -93,7 +93,11 @@ object StreamsRepository {
             episode = episode,
             manualSelection = manualSelection,
         )
-        val requestKey = "$requestToken::pluginsGrouped=${pluginUiState.groupStreamsByRepository}"
+        PlayerSettingsRepository.ensureLoaded()
+        val playerSettings = PlayerSettingsRepository.uiState.value
+        val listingThresholds = playerSettings.streamListingThresholds()
+        // Changed listing thresholds are a different request: the sources are filtered again.
+        val requestKey = "$requestToken::pluginsGrouped=${pluginUiState.groupStreamsByRepository}::listing=$listingThresholds"
         val currentState = _uiState.value
         if (
             !forceRefresh &&
@@ -108,10 +112,15 @@ object StreamsRepository {
         activeJob?.cancel()
         revealJob?.cancel()
         revealVerify = null
-        _uiState.value = StreamsUiState(requestToken = requestToken)
+        val ranking = playerSettings.streamRanking(
+            runtimeMinutes = MetaDetailsRepository.uiState.value.meta
+                ?.takeIf { it.id == videoId || it.id == parentMetaId || it.imdbId == videoId.substringBefore(':') }
+                ?.runtime?.let { Regex("[0-9]+").find(it)?.value?.toIntOrNull() },
+        )
+        // Every state of this request carries the thresholds and the source order it is loaded with.
+        val requestState = StreamsUiState(requestToken = requestToken, listingThresholds = listingThresholds, ranking = ranking)
+        _uiState.value = requestState
 
-        PlayerSettingsRepository.ensureLoaded()
-        val playerSettings = PlayerSettingsRepository.uiState.value
         val debridSettings = DebridSettingsRepository.snapshot()
         val streamBadgeRules = StreamBadgeSettingsRepository.snapshot()
         val autoPlayMode = playerSettings.streamAutoPlayMode
@@ -135,8 +144,7 @@ object StreamsRepository {
         val isDirectAutoPlayFlow = isAutoPlayEnabled || bingeGroupDirectFlow
 
         if (isDirectAutoPlayFlow) {
-            _uiState.value = StreamsUiState(
-                requestToken = requestToken,
+            _uiState.value = requestState.copy(
                 isDirectAutoPlayFlow = true,
                 autoPlayDecided = true,
                 showDirectAutoPlayOverlay = true,
@@ -152,8 +160,8 @@ object StreamsRepository {
                 streams = embeddedStreams,
                 isLoading = false,
             )
-            _uiState.value = StreamsUiState(
-                requestToken = requestToken, groups = listOf(group.copy(streams = emptyList(), isLoading = true)),
+            _uiState.value = requestState.copy(
+                groups = listOf(group.copy(streams = emptyList(), isLoading = true)),
                 isAnyLoading = true, autoPlayDecided = true, activeAddonIds = setOf("embedded"),
             )
             activeJob = scope.launch {
@@ -162,17 +170,18 @@ object StreamsRepository {
                     meta?.releaseInfo?.take(4)?.toIntOrNull(), season, episode,
                     meta?.runtime?.let { Regex("[0-9]+").find(it)?.value?.toIntOrNull() })
                 val prepared = if (StreamSourceVerifier.enabled) StreamSourceVerifier.prepareContext(context) else context
-                revealVerify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, prepared) else stream }
+                revealVerify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, prepared, listingThresholds) else stream }
                 publishEligibleStreams(embeddedStreams,
-                    verify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, prepared) else stream },
+                    verify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, prepared, listingThresholds) else stream },
                     publish = { stream ->
                         _uiState.update { current ->
                             if (current.requestToken != requestToken) current else current.copy(groups = listOf(group.copy(
-                                streams = (current.groups.flatMap { it.streams } + stream).sortedForSourceListing(), isLoading = true,
+                                streams = (current.groups.flatMap { it.streams } + stream).sortedForSourceListing(ranking), isLoading = true,
                             )))
                         }
                     },
                     onFiltered = { recordFiltered(requestToken, it) },
+                    thresholds = listingThresholds,
                 )
                 _uiState.update { current ->
                     if (current.requestToken != requestToken) current else {
@@ -197,8 +206,7 @@ object StreamsRepository {
         )
 
         if (installedAddons.isEmpty() && pluginProviderGroups.isEmpty()) {
-            _uiState.value = StreamsUiState(
-                requestToken = requestToken,
+            _uiState.value = requestState.copy(
                 isAnyLoading = false,
                 emptyStateReason = StreamsEmptyStateReason.NoAddonsInstalled,
                 autoPlayDecided = true,
@@ -221,8 +229,7 @@ object StreamsRepository {
         log.d { "Found ${streamAddons.size} addons for stream type=$type id=$videoId" }
 
         if (streamAddons.isEmpty() && pluginProviderGroups.isEmpty()) {
-            _uiState.value = StreamsUiState(
-                requestToken = requestToken,
+            _uiState.value = requestState.copy(
                 isAnyLoading = false,
                 emptyStateReason = StreamsEmptyStateReason.NoCompatibleAddons,
                 autoPlayDecided = true,
@@ -248,8 +255,7 @@ object StreamsRepository {
             )
         }, installedAddonOrder)
         val isInitiallyLoading = initialGroups.any { it.isLoading }
-        _uiState.value = StreamsUiState(
-            requestToken = requestToken,
+        _uiState.value = requestState.copy(
             groups = initialGroups,
             activeAddonIds = initialGroups.map { it.addonId }.toSet(),
             isAnyLoading = isInitiallyLoading,
@@ -268,7 +274,7 @@ object StreamsRepository {
                 year = meta?.releaseInfo?.take(4)?.toIntOrNull(), season = season, episode = episode,
                 runtimeMinutes = meta?.runtime?.let { Regex("[0-9]+").find(it)?.value?.toIntOrNull() },
             )) }
-            revealVerify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, verificationContext.await()) else stream }
+            revealVerify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, verificationContext.await(), listingThresholds) else stream }
             // Per-source completions can arrive in a burst (especially on mobile).
             // The final completion must never be dropped or the addon would remain loading forever.
             val completions = Channel<StreamLoadCompletion>(capacity = Channel.UNLIMITED)
@@ -284,7 +290,10 @@ object StreamsRepository {
             val debridAvailabilityJobs = mutableListOf<Job>()
             var autoSelectTriggered = false
             var timeoutElapsed = false
-            fun evaluateAutoPlay(bingeGroupOnly: Boolean = false): StreamAutoPlayEvaluation =
+            fun evaluateAutoPlay(
+                bingeGroupOnly: Boolean = false,
+                ignoreSizeCapWhenAllLarger: Boolean = true,
+            ): StreamAutoPlayEvaluation =
                 StreamAutoPlaySelector.evaluateAutoPlayStream(
                     streams = _uiState.value.autoPlayStreams(),
                     mode = autoPlayMode,
@@ -298,6 +307,9 @@ object StreamsRepository {
                     bingeGroupOnly = bingeGroupOnly,
                     debridEnabled = debridSettings.canResolvePlayableLinks,
                     activeResolverProviderId = debridSettings.activeResolverProviderId,
+                    ranking = ranking,
+                    maxFileBytes = playerSettings.streamAutoPlayMaxBytes(),
+                    ignoreSizeCapWhenAllLarger = ignoreSizeCapWhenAllLarger,
                 )
 
             fun settleAutoPlay(evaluation: StreamAutoPlayEvaluation) {
@@ -324,7 +336,8 @@ object StreamsRepository {
                 if (!isDirectAutoPlayFlow || autoSelectTriggered) return
 
                 val earlyEvaluation = when {
-                    timeoutElapsed -> evaluateAutoPlay()
+                    // More sources are still arriving: a file above the size cap must not win just by being first.
+                    timeoutElapsed -> evaluateAutoPlay(ignoreSizeCapWhenAllLarger = false)
                     persistedBingeGroup != null -> evaluateAutoPlay(bingeGroupOnly = true)
                     else -> null
                 }
@@ -476,12 +489,13 @@ object StreamsRepository {
                         )
                         publishEligibleStreams(
                             streams = streams,
-                            verify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, verificationContext.await()) else stream },
+                            verify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, verificationContext.await(), listingThresholds) else stream },
                             publish = { verified -> publishCompletion(StreamLoadCompletion.Addon(AddonStreamGroup(
                                 addonName = displayName, addonId = addon.addonId,
                                 streams = listOf(verified), isLoading = true,
                             ), isFinal = false)) },
                             onFiltered = { recordFiltered(requestToken, it) },
+                            thresholds = listingThresholds,
                         )
                         emptyList<StreamItem>()
                     }.fold(
@@ -529,11 +543,12 @@ object StreamsRepository {
                                         ) }.sortedBySizeAndQuality()
                                         publishEligibleStreams(
                                             streams = streams,
-                                            verify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, verificationContext.await()) else stream },
+                                            verify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, verificationContext.await(), listingThresholds) else stream },
                                             publish = { verified -> publishCompletion(StreamLoadCompletion.PluginScraper(
                                                 addonId = providerGroup.addonId, streams = listOf(verified), error = null, isFinal = false,
                                             )) },
                                             onFiltered = { recordFiltered(requestToken, it) },
+                                            thresholds = listingThresholds,
                                         )
                                     }
                                 }
@@ -567,7 +582,7 @@ object StreamsRepository {
                         if (completion.isFinal) completedTasks++
                         val previous = _uiState.value.groups.firstOrNull { it.addonId == completion.group.addonId }
                         val result = completion.group.copy(
-                            streams = (previous?.streams.orEmpty() + completion.group.streams).sortedForSourceListing(),
+                            streams = (previous?.streams.orEmpty() + completion.group.streams).sortedForSourceListing(ranking),
                             error = completion.group.error?.takeIf { previous?.streams.isNullOrEmpty() },
                         )
                         if (completion.isFinal) publishAddonGroupAfterCacheCheck(result)
@@ -752,7 +767,7 @@ object StreamsRepository {
                 ).flatMap { it.streams }
                 _uiState.update { current ->
                     if (current.requestToken != requestToken) current
-                    else current.copy(revealedStreams = (current.revealedStreams + presented).sortedForSourceListing())
+                    else current.copy(revealedStreams = (current.revealedStreams + presented).sortedForSourceListing(current.ranking))
                 }
             }
             _uiState.update { current ->

@@ -118,6 +118,16 @@ internal expect object PlayerSettingsStorage {
     fun saveStreamAutoPlayPreferBingeGroup(enabled: Boolean)
     fun loadStreamAutoPlayReuseBingeGroup(): Boolean?
     fun saveStreamAutoPlayReuseBingeGroup(enabled: Boolean)
+    fun loadStreamAutoPlayMaxSizeGb(): Int?
+    fun saveStreamAutoPlayMaxSizeGb(gigabytes: Int)
+    fun loadStreamListingMinWidth(): Int?
+    fun saveStreamListingMinWidth(width: Int)
+    fun loadStreamListingMinSizeMb(): Int?
+    fun saveStreamListingMinSizeMb(megabytes: Int)
+    fun loadStreamListingMinSeeders(): Int?
+    fun saveStreamListingMinSeeders(seeders: Int)
+    fun loadStreamShowNonTorrentSources(): Boolean?
+    fun saveStreamShowNonTorrentSources(enabled: Boolean)
     fun loadNextEpisodeThresholdMode(): String?
     fun saveNextEpisodeThresholdMode(mode: String)
     fun loadNextEpisodeThresholdPercent(): Float?

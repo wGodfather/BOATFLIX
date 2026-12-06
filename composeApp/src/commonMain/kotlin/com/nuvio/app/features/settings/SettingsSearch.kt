@@ -589,6 +589,22 @@ internal fun settingsSearchEntries(
         section = stringResource(Res.string.settings_stream_badges_section),
         icon = Icons.Rounded.Style,
     )
+    listOf(
+        "stream-min-resolution" to Res.string.settings_streams_min_resolution_title,
+        "stream-min-size" to Res.string.settings_streams_min_size_title,
+        "stream-min-seeders" to Res.string.settings_streams_min_seeders_title,
+        "stream-show-non-torrent" to Res.string.settings_streams_show_non_torrent_title,
+        "stream-autoplay-max-size" to Res.string.settings_streams_autoplay_max_size_title,
+    ).forEach { (key, title) ->
+        addRow(
+            page = SettingsPage.Streams,
+            key = key,
+            title = stringResource(title),
+            pageLabel = streamsPage,
+            section = stringResource(Res.string.settings_streams_sources_section),
+            icon = Icons.Rounded.Style,
+        )
+    }
     addPlaybackRows(
         addRow = ::addRow,
         pageLabel = playbackPage,

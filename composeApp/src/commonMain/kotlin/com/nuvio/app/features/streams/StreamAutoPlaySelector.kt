@@ -45,6 +45,9 @@ object StreamAutoPlaySelector {
         bingeGroupOnly: Boolean = false,
         debridEnabled: Boolean = true,
         activeResolverProviderId: String? = null,
+        ranking: StreamRanking = StreamRanking(),
+        maxFileBytes: Long? = null,
+        ignoreSizeCapWhenAllLarger: Boolean = true,
     ): StreamItem? =
         evaluateAutoPlayStream(
             streams = streams,
@@ -59,8 +62,16 @@ object StreamAutoPlaySelector {
             bingeGroupOnly = bingeGroupOnly,
             debridEnabled = debridEnabled,
             activeResolverProviderId = activeResolverProviderId,
+            ranking = ranking,
+            maxFileBytes = maxFileBytes,
+            ignoreSizeCapWhenAllLarger = ignoreSizeCapWhenAllLarger,
         ).stream
 
+    /**
+     * The ready sources are tried best first, in the listing order ([streamRankOrder]) rather than as the providers
+     * returned them. [maxFileBytes] keeps larger files out of auto-play unless nothing else is ready; a caller that
+     * evaluates while sources are still loading turns [ignoreSizeCapWhenAllLarger] off so it waits for a smaller one.
+     */
     fun evaluateAutoPlayStream(
         streams: List<StreamItem>,
         mode: StreamAutoPlayMode,
@@ -74,6 +85,9 @@ object StreamAutoPlaySelector {
         bingeGroupOnly: Boolean = false,
         debridEnabled: Boolean = true,
         activeResolverProviderId: String? = null,
+        ranking: StreamRanking = StreamRanking(),
+        maxFileBytes: Long? = null,
+        ignoreSizeCapWhenAllLarger: Boolean = true,
     ): StreamAutoPlayEvaluation {
         if (streams.isEmpty()) return StreamAutoPlayEvaluation()
 
@@ -178,6 +192,8 @@ object StreamAutoPlaySelector {
             matchingStreams
                 .filter { it.isAutoPlayable(debridEnabled, activeResolverProviderId) }
                 .filterNot { it == preferredStream }
+                .withinAutoPlaySizeCap(maxFileBytes, ignoreSizeCapWhenAllLarger)
+                .sortedForSourceListing(ranking)
                 .forEach(::add)
         }
         val selected = readyStreams.firstOrNull()

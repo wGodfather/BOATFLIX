@@ -52,6 +52,11 @@ import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.tvInitialFocus
 import com.nuvio.app.core.ui.tvTextField
+import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.STREAM_AUTO_PLAY_MAX_SIZE_GB_VALUES
+import com.nuvio.app.features.player.STREAM_LISTING_MIN_SEEDERS_VALUES
+import com.nuvio.app.features.player.STREAM_LISTING_MIN_SIZE_MB_VALUES
+import com.nuvio.app.features.player.STREAM_LISTING_MIN_WIDTH_VALUES
 import com.nuvio.app.features.streams.STREAM_BADGE_IMPORT_LIMIT
 import com.nuvio.app.features.streams.StreamBadgeChip
 import com.nuvio.app.features.streams.StreamBadgeChipSize
@@ -62,6 +67,8 @@ import com.nuvio.app.features.streams.StreamBadgePlacement
 import com.nuvio.app.features.streams.StreamBadgeRules
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamBackgroundMode
+import com.nuvio.app.features.streams.streamResolutionLabel
+import com.nuvio.app.features.streams.streamSizeLabel
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
@@ -99,6 +106,17 @@ import nuvio.composeapp.generated.resources.settings_stream_background_title
 import nuvio.composeapp.generated.resources.settings_stream_background_description
 import nuvio.composeapp.generated.resources.settings_meta_background_mode_cinematic
 import nuvio.composeapp.generated.resources.settings_meta_background_mode_normal
+import nuvio.composeapp.generated.resources.settings_playback_timeout_unlimited
+import nuvio.composeapp.generated.resources.settings_streams_autoplay_max_size_description
+import nuvio.composeapp.generated.resources.settings_streams_autoplay_max_size_title
+import nuvio.composeapp.generated.resources.settings_streams_min_resolution_title
+import nuvio.composeapp.generated.resources.settings_streams_min_seeders_title
+import nuvio.composeapp.generated.resources.settings_streams_min_size_title
+import nuvio.composeapp.generated.resources.settings_streams_show_non_torrent_description
+import nuvio.composeapp.generated.resources.settings_streams_show_non_torrent_title
+import nuvio.composeapp.generated.resources.settings_streams_sources_section
+import nuvio.composeapp.generated.resources.settings_streams_threshold_description
+import nuvio.composeapp.generated.resources.settings_streams_threshold_off
 import org.jetbrains.compose.resources.stringResource
 
 internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
@@ -112,6 +130,17 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
         var showBadgePositionDialog by rememberSaveable { mutableStateOf(false) }
         var showBackgroundDialog by rememberSaveable { mutableStateOf(false) }
         val badgePlacementLabel = streamBadgePlacementLabel(currentSettings.badgePlacement)
+        val playerSettings by remember {
+            PlayerSettingsRepository.ensureLoaded()
+            PlayerSettingsRepository.uiState
+        }.collectAsStateWithLifecycle()
+        var sourceOptionDialog by rememberSaveable { mutableStateOf<StreamSourceOption?>(null) }
+        val thresholdOffLabel = stringResource(Res.string.settings_streams_threshold_off)
+        val unlimitedLabel = stringResource(Res.string.settings_playback_timeout_unlimited)
+        fun resolutionLabel(width: Int) = if (width == 0) thresholdOffLabel else streamResolutionLabel(width)
+        fun sizeLabel(megabytes: Int) = if (megabytes == 0) thresholdOffLabel else streamSizeLabel(megabytes)
+        fun seedersLabel(seeders: Int) = if (seeders == 0) thresholdOffLabel else seeders.toString()
+        fun maxSizeLabel(gigabytes: Int) = if (gigabytes == 0) unlimitedLabel else "$gigabytes GB"
 
         SettingsSection(
             title = stringResource(Res.string.settings_stream_badges_section),
@@ -169,6 +198,87 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
             }
         }
 
+        Spacer(
+            modifier = Modifier.height(
+                if (isTablet) NuvioTokens.Space.s18 else MaterialTheme.nuvio.spacing.listGap,
+            ),
+        )
+
+        SettingsSection(
+            title = stringResource(Res.string.settings_streams_sources_section),
+            isTablet = isTablet,
+        ) {
+            SettingsGroup(isTablet = isTablet) {
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_streams_min_resolution_title),
+                    description = resolutionLabel(playerSettings.streamListingMinWidth),
+                    isTablet = isTablet,
+                    onClick = { sourceOptionDialog = StreamSourceOption.MinResolution },
+                )
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_streams_min_size_title),
+                    description = sizeLabel(playerSettings.streamListingMinSizeMb),
+                    isTablet = isTablet,
+                    onClick = { sourceOptionDialog = StreamSourceOption.MinSize },
+                )
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_streams_min_seeders_title),
+                    description = seedersLabel(playerSettings.streamListingMinSeeders),
+                    isTablet = isTablet,
+                    onClick = { sourceOptionDialog = StreamSourceOption.MinSeeders },
+                )
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_streams_show_non_torrent_title),
+                    description = stringResource(Res.string.settings_streams_show_non_torrent_description),
+                    checked = playerSettings.streamShowNonTorrentSources,
+                    isTablet = isTablet,
+                    onCheckedChange = PlayerSettingsRepository::setStreamShowNonTorrentSources,
+                )
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_streams_autoplay_max_size_title),
+                    description = maxSizeLabel(playerSettings.streamAutoPlayMaxSizeGb),
+                    isTablet = isTablet,
+                    onClick = { sourceOptionDialog = StreamSourceOption.AutoPlayMaxSize },
+                )
+            }
+        }
+
+        when (sourceOptionDialog) {
+            StreamSourceOption.MinResolution -> StreamSourceOptionDialog(
+                title = stringResource(Res.string.settings_streams_min_resolution_title),
+                description = stringResource(Res.string.settings_streams_threshold_description),
+                options = STREAM_LISTING_MIN_WIDTH_VALUES.map { it to resolutionLabel(it) },
+                selectedValue = playerSettings.streamListingMinWidth,
+                onValueSelected = PlayerSettingsRepository::setStreamListingMinWidth,
+                onDismiss = { sourceOptionDialog = null },
+            )
+            StreamSourceOption.MinSize -> StreamSourceOptionDialog(
+                title = stringResource(Res.string.settings_streams_min_size_title),
+                description = stringResource(Res.string.settings_streams_threshold_description),
+                options = STREAM_LISTING_MIN_SIZE_MB_VALUES.map { it to sizeLabel(it) },
+                selectedValue = playerSettings.streamListingMinSizeMb,
+                onValueSelected = PlayerSettingsRepository::setStreamListingMinSizeMb,
+                onDismiss = { sourceOptionDialog = null },
+            )
+            StreamSourceOption.MinSeeders -> StreamSourceOptionDialog(
+                title = stringResource(Res.string.settings_streams_min_seeders_title),
+                description = stringResource(Res.string.settings_streams_threshold_description),
+                options = STREAM_LISTING_MIN_SEEDERS_VALUES.map { it to seedersLabel(it) },
+                selectedValue = playerSettings.streamListingMinSeeders,
+                onValueSelected = PlayerSettingsRepository::setStreamListingMinSeeders,
+                onDismiss = { sourceOptionDialog = null },
+            )
+            StreamSourceOption.AutoPlayMaxSize -> StreamSourceOptionDialog(
+                title = stringResource(Res.string.settings_streams_autoplay_max_size_title),
+                description = stringResource(Res.string.settings_streams_autoplay_max_size_description),
+                options = STREAM_AUTO_PLAY_MAX_SIZE_GB_VALUES.map { it to maxSizeLabel(it) },
+                selectedValue = playerSettings.streamAutoPlayMaxSizeGb,
+                onValueSelected = PlayerSettingsRepository::setStreamAutoPlayMaxSizeGb,
+                onDismiss = { sourceOptionDialog = null },
+            )
+            null -> Unit
+        }
+
         if (showBadgeImportDialog) {
             BadgeUrlManagerDialog(
                 currentRules = currentRules,
@@ -196,6 +306,57 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
                 },
                 onDismiss = { showBadgePositionDialog = false },
             )
+        }
+    }
+}
+
+private enum class StreamSourceOption { MinResolution, MinSize, MinSeeders, AutoPlayMaxSize }
+
+/** One choice out of a short list of values; picking one applies it and closes the dialog. */
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun StreamSourceOptionDialog(
+    title: String,
+    description: String,
+    options: List<Pair<Int, String>>,
+    selectedValue: Int,
+    onValueSelected: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        SettingsDialogSurface(title = title) {
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = tokens.colors.textSecondary,
+            )
+            options.forEach { (value, label) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().selectable(
+                        selected = value == selectedValue,
+                        role = Role.RadioButton,
+                        onClick = {
+                            onValueSelected(value)
+                            onDismiss()
+                        },
+                    ).padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap),
+                ) {
+                    RadioButton(selected = value == selectedValue, onClick = null)
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = tokens.colors.textPrimary,
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(Res.string.action_cancel), maxLines = 1)
+                }
+            }
         }
     }
 }

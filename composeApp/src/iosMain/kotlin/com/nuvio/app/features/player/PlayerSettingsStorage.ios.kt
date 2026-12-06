@@ -74,6 +74,11 @@ actual object PlayerSettingsStorage {
     private const val streamAutoPlayNextEpisodeFallbackEnabledKey = "stream_auto_play_next_episode_fallback_enabled"
     private const val streamAutoPlayPreferBingeGroupKey = "stream_auto_play_prefer_binge_group"
     private const val streamAutoPlayReuseBingeGroupKey = "stream_auto_play_reuse_binge_group"
+    private const val streamAutoPlayMaxSizeGbKey = "stream_auto_play_max_size_gb"
+    private const val streamListingMinWidthKey = "stream_listing_min_width"
+    private const val streamListingMinSizeMbKey = "stream_listing_min_size_mb"
+    private const val streamListingMinSeedersKey = "stream_listing_min_seeders"
+    private const val streamShowNonTorrentSourcesKey = "stream_show_non_torrent_sources"
     private const val nextEpisodeThresholdModeKey = "next_episode_threshold_mode"
     private const val nextEpisodeThresholdPercentKey = "next_episode_threshold_percent_v2"
     private const val nextEpisodeThresholdMinutesBeforeEndKey = "next_episode_threshold_minutes_before_end_v2"
@@ -149,6 +154,11 @@ actual object PlayerSettingsStorage {
         streamAutoPlayNextEpisodeFallbackEnabledKey,
         streamAutoPlayPreferBingeGroupKey,
         streamAutoPlayReuseBingeGroupKey,
+        streamAutoPlayMaxSizeGbKey,
+        streamListingMinWidthKey,
+        streamListingMinSizeMbKey,
+        streamListingMinSeedersKey,
+        streamShowNonTorrentSourcesKey,
         nextEpisodeThresholdModeKey,
         nextEpisodeThresholdPercentKey,
         nextEpisodeThresholdMinutesBeforeEndKey,
@@ -860,6 +870,36 @@ actual object PlayerSettingsStorage {
         NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = ProfileScopedKey.of(streamAutoPlayReuseBingeGroupKey))
     }
 
+    actual fun loadStreamAutoPlayMaxSizeGb(): Int? = loadInt(streamAutoPlayMaxSizeGbKey)
+
+    actual fun saveStreamAutoPlayMaxSizeGb(gigabytes: Int) {
+        saveInt(streamAutoPlayMaxSizeGbKey, gigabytes)
+    }
+
+    actual fun loadStreamListingMinWidth(): Int? = loadInt(streamListingMinWidthKey)
+
+    actual fun saveStreamListingMinWidth(width: Int) {
+        saveInt(streamListingMinWidthKey, width)
+    }
+
+    actual fun loadStreamListingMinSizeMb(): Int? = loadInt(streamListingMinSizeMbKey)
+
+    actual fun saveStreamListingMinSizeMb(megabytes: Int) {
+        saveInt(streamListingMinSizeMbKey, megabytes)
+    }
+
+    actual fun loadStreamListingMinSeeders(): Int? = loadInt(streamListingMinSeedersKey)
+
+    actual fun saveStreamListingMinSeeders(seeders: Int) {
+        saveInt(streamListingMinSeedersKey, seeders)
+    }
+
+    actual fun loadStreamShowNonTorrentSources(): Boolean? = loadBoolean(streamShowNonTorrentSourcesKey)
+
+    actual fun saveStreamShowNonTorrentSources(enabled: Boolean) {
+        saveBoolean(streamShowNonTorrentSourcesKey, enabled)
+    }
+
     actual fun loadNextEpisodeThresholdMode(): String? {
         val defaults = NSUserDefaults.standardUserDefaults
         val key = ProfileScopedKey.of(nextEpisodeThresholdModeKey)
@@ -1075,6 +1115,11 @@ actual object PlayerSettingsStorage {
         loadStreamAutoPlayNextEpisodeFallbackEnabled()?.let { put(streamAutoPlayNextEpisodeFallbackEnabledKey, encodeSyncBoolean(it)) }
         loadStreamAutoPlayPreferBingeGroup()?.let { put(streamAutoPlayPreferBingeGroupKey, encodeSyncBoolean(it)) }
         loadStreamAutoPlayReuseBingeGroup()?.let { put(streamAutoPlayReuseBingeGroupKey, encodeSyncBoolean(it)) }
+        loadStreamAutoPlayMaxSizeGb()?.let { put(streamAutoPlayMaxSizeGbKey, encodeSyncInt(it)) }
+        loadStreamListingMinWidth()?.let { put(streamListingMinWidthKey, encodeSyncInt(it)) }
+        loadStreamListingMinSizeMb()?.let { put(streamListingMinSizeMbKey, encodeSyncInt(it)) }
+        loadStreamListingMinSeeders()?.let { put(streamListingMinSeedersKey, encodeSyncInt(it)) }
+        loadStreamShowNonTorrentSources()?.let { put(streamShowNonTorrentSourcesKey, encodeSyncBoolean(it)) }
         loadNextEpisodeThresholdMode()?.let { put(nextEpisodeThresholdModeKey, encodeSyncString(it)) }
         loadNextEpisodeThresholdPercent()?.let { put(nextEpisodeThresholdPercentKey, encodeSyncFloat(it)) }
         loadNextEpisodeThresholdMinutesBeforeEnd()?.let { put(nextEpisodeThresholdMinutesBeforeEndKey, encodeSyncFloat(it)) }
@@ -1156,6 +1201,11 @@ actual object PlayerSettingsStorage {
         payload.decodeSyncBoolean(streamAutoPlayNextEpisodeFallbackEnabledKey)?.let(::saveStreamAutoPlayNextEpisodeFallbackEnabled)
         payload.decodeSyncBoolean(streamAutoPlayPreferBingeGroupKey)?.let(::saveStreamAutoPlayPreferBingeGroup)
         payload.decodeSyncBoolean(streamAutoPlayReuseBingeGroupKey)?.let(::saveStreamAutoPlayReuseBingeGroup)
+        payload.decodeSyncInt(streamAutoPlayMaxSizeGbKey)?.let(::saveStreamAutoPlayMaxSizeGb)
+        payload.decodeSyncInt(streamListingMinWidthKey)?.let(::saveStreamListingMinWidth)
+        payload.decodeSyncInt(streamListingMinSizeMbKey)?.let(::saveStreamListingMinSizeMb)
+        payload.decodeSyncInt(streamListingMinSeedersKey)?.let(::saveStreamListingMinSeeders)
+        payload.decodeSyncBoolean(streamShowNonTorrentSourcesKey)?.let(::saveStreamShowNonTorrentSources)
         payload.decodeSyncString(nextEpisodeThresholdModeKey)?.let(::saveNextEpisodeThresholdMode)
         payload.decodeSyncFloat(nextEpisodeThresholdPercentKey)?.let(::saveNextEpisodeThresholdPercent)
         payload.decodeSyncFloat(nextEpisodeThresholdMinutesBeforeEndKey)?.let(::saveNextEpisodeThresholdMinutesBeforeEnd)

@@ -16,6 +16,10 @@ import com.nuvio.app.features.streams.StreamAutoPlayMode
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
 import com.nuvio.app.features.streams.StreamAutoPlaySource
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.StreamListingPolicy
+import com.nuvio.app.features.streams.streamAutoPlayMaxBytes
+import com.nuvio.app.features.streams.streamListingThresholds
+import com.nuvio.app.features.streams.streamRanking
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -149,6 +153,8 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             .map { it.displayTitle }
             .toSet()
         val debridSettings = DebridSettingsRepository.snapshot()
+        val ranking = settings.streamRanking()
+        val maxFileBytes = settings.streamAutoPlayMaxBytes()
 
         val timeoutSeconds = settings.streamAutoPlayTimeoutSeconds
         var autoSelectTriggered = false
@@ -172,9 +178,14 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             settleAutoSelect()
         }
 
+        // The episode panel's sources are not filtered like the sources screen, and ranking puts resolution
+        // first: without the listing filter a dead 2160p torrent would beat a healthy 1080p one.
+        val listingThresholds = settings.streamListingThresholds()
         fun trySelectStream(streams: List<StreamItem>): StreamItem? =
             StreamAutoPlaySelector.selectAutoPlayStream(
-                streams = streams,
+                streams = streams
+                    .filter { StreamListingPolicy.rejectionBeforeVerification(it, listingThresholds) == null }
+                    .ifEmpty { streams },
                 mode = effectiveMode,
                 regexPattern = effectiveRegex,
                 source = effectiveSource,
@@ -186,6 +197,8 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                 bingeGroupOnly = bingeGroupOnlyManualMode,
                 debridEnabled = debridSettings.canResolvePlayableLinks,
                 activeResolverProviderId = debridSettings.activeResolverProviderId,
+                ranking = ranking,
+                maxFileBytes = maxFileBytes,
             )
 
         fun tryBingeGroupOnly(streams: List<StreamItem>): StreamItem? {

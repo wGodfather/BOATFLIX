@@ -34,19 +34,28 @@ internal expect object StreamSourceVerifier {
 }
 
 /** List complete provider candidates without downloading torrent pieces just to show a row. */
-internal fun StreamItem.hasCompleteTorrentListingMetadata(context: StreamVerificationContext): Boolean =
-    isTorrentStream && StreamListingPolicy.beforeVerification(this) && StreamListingPolicy.isVisible(this) &&
+internal fun StreamItem.hasCompleteTorrentListingMetadata(
+    context: StreamVerificationContext,
+    thresholds: StreamListingThresholds = StreamListingThresholds(),
+): Boolean =
+    isTorrentStream && StreamListingPolicy.rejectionBeforeVerification(this, thresholds) == null &&
+        StreamListingPolicy.rejectionAfterVerification(this, thresholds) == null &&
+        // With a threshold switched off an unknown size or width passes both checks; it is still not complete.
+        displaySizeBytes() > 0 && displayResolution() > 0 &&
         listOfNotNull(behaviorHints.filename, title, name).any { matchesVerifiedContent(it, context, exactYear = true) }
 
 internal suspend fun prepareStreamForListing(
     stream: StreamItem,
     context: StreamVerificationContext,
+    thresholds: StreamListingThresholds = StreamListingThresholds(),
     verify: suspend (StreamItem, StreamVerificationContext) -> StreamItem? = StreamSourceVerifier::verify,
 ): StreamItem? {
+    // A debrid source has no media URL until it is resolved for playback, so there is nothing to probe yet.
+    if (stream.isDirectDebridStream) return stream
     // Other-language titles arrive from TMDB in the background; until then the titles already known decide.
     val current = TmdbAlternativeTitles.cached(context.type, context.videoId).takeIf { it.isNotEmpty() }
         ?.let { context.copy(alternativeTitles = (context.alternativeTitles + it).distinct()) } ?: context
-    return if (stream.hasCompleteTorrentListingMetadata(current)) stream else verify(stream, current)
+    return if (stream.hasCompleteTorrentListingMetadata(current, thresholds)) stream else verify(stream, current)
 }
 
 internal fun parseStreamSizeBytes(text: String?): Long? {

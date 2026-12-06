@@ -2540,9 +2540,6 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
         <item quantity="one">%1$d kaynak bulundu, ancak filtrelendi</item>
         <item quantity="other">%1$d kaynak bulundu, ancak tümü filtrelendi</item>
     </plurals>
-    <string name="streams_filtered_reason_seeders">Az veya bilinmeyen seed sayısı: %1$d</string>
-    <string name="streams_filtered_reason_resolution">1080p altı veya çözünürlüğü bilinmiyor: %1$d</string>
-    <string name="streams_filtered_reason_size">1 GB altı veya boyutu bilinmiyor: %1$d</string>
     <string name="streams_filtered_reason_not_torrent">Torrent değil: %1$d</string>
     <string name="streams_filtered_reason_verification">Doğrulanamadı: %1$d</string>
     <string name="streams_filtered_show_anyway">Yine de göster</string>
@@ -2551,4 +2548,25 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
         <item quantity="other">%1$d kaynak kalite filtreleriyle gizlendi</item>
     </plurals>
     <string name="streams_quality_filtered_section">Kalite filtrelerinin altında</string>
+    <string name="settings_p2p_metered_section">MOBİL VERİDE P2P</string>
+    <string name="settings_p2p_metered_upload_title">Ölçümlü ağda gönderimi kapat</string>
+    <string name="settings_p2p_metered_upload_subtitle">Mobil veride veya ölçümlü Wi-Fi ağında, diğer eşlere gönderim açık olsa bile gönderim yapılmaz.</string>
+    <string name="settings_p2p_metered_warn_title">Ölçümlü ağda P2P oynatmadan önce uyar</string>
+    <string name="settings_p2p_metered_warn_subtitle">Mobil veride torrent başlamadan önce sorar; uygulama her açıldığında bir kez.</string>
+    <string name="p2p_metered_dialog_title">Ölçümlü ağ</string>
+    <string name="p2p_metered_dialog_body">Mobil veri veya ölçümlü bir ağ kullanıyorsun. P2P oynatma çok veri harcayabilir. Devam edilsin mi?</string>
+    <string name="player_error_p2p_metered_cancelled">Ölçümlü ağda oynatma başlatılmadı.</string>
+    <string name="settings_streams_sources_section">KAYNAK SEÇİMİ</string>
+    <string name="settings_streams_min_resolution_title">En düşük çözünürlük</string>
+    <string name="settings_streams_min_size_title">En küçük dosya boyutu</string>
+    <string name="settings_streams_min_seeders_title">En az seed sayısı</string>
+    <string name="settings_streams_threshold_description">Bunun altındaki kaynaklar listeye alınmaz. Kaynak ekranındaki Yine de göster ile yine listelenir.</string>
+    <string name="settings_streams_threshold_off">Alt sınır yok</string>
+    <string name="settings_streams_show_non_torrent_title">Torrent olmayan kaynakları göster</string>
+    <string name="settings_streams_show_non_torrent_description">Doğrudan ve debrid kaynakları da torrentlerin altında listeler. Otomatik oynatma, hazır bir torrent varsa yine onu seçer.</string>
+    <string name="settings_streams_autoplay_max_size_title">Otomatik oynatma için en büyük dosya</string>
+    <string name="settings_streams_autoplay_max_size_description">Otomatik oynatma daha büyük kaynakları atlar. Bu kaynaklar listede kalır; bütün kaynaklar daha büyükse sınır dikkate alınmaz.</string>
+    <string name="streams_filtered_reason_min_seeders">%1$d altında veya bilinmeyen seed sayısı: %2$d</string>
+    <string name="streams_filtered_reason_min_resolution">%1$s altı veya çözünürlüğü bilinmiyor: %2$d</string>
+    <string name="streams_filtered_reason_min_size">%1$s altı veya boyutu bilinmiyor: %2$d</string>
 </resources>

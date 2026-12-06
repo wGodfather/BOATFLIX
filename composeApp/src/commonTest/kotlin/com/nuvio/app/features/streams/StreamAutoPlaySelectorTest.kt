@@ -291,6 +291,98 @@ class StreamAutoPlaySelectorTest {
         assertEquals(stream, selected)
     }
 
+    @Test
+    fun `first stream mode prefers a well seeded torrent over a larger poorly seeded one`() {
+        val huge = torrent(name = "Huge", seeders = 6, gigabytes = 60)
+        val healthy = torrent(name = "Healthy", seeders = 120, gigabytes = 15)
+
+        val evaluation = firstStream(listOf(huge, healthy))
+
+        assertEquals(healthy, evaluation.stream)
+        assertEquals(listOf(healthy, huge), evaluation.readyStreams)
+    }
+
+    @Test
+    fun `resolution tier still decides before seeder health`() {
+        val fourK = torrent(name = "4K", seeders = 6, gigabytes = 20, width = 3840)
+        val fullHd = torrent(name = "Full HD", seeders = 500, gigabytes = 20)
+
+        assertEquals(fourK, firstStream(listOf(fullHd, fourK)).stream)
+    }
+
+    @Test
+    fun `size cap skips larger sources and is ignored when every source is larger`() {
+        val small = torrent(name = "Small", seeders = 60, gigabytes = 8)
+        val large = torrent(name = "Large", seeders = 60, gigabytes = 30)
+        val gigabyte = 1_073_741_824L
+
+        assertEquals(large, firstStream(listOf(small, large)).stream)
+
+        val capped = firstStream(listOf(small, large), maxFileBytes = 20 * gigabyte)
+        assertEquals(small, capped.stream)
+        assertEquals(listOf(small), capped.readyStreams)
+
+        val allAboveCap = firstStream(listOf(small, large), maxFileBytes = 5 * gigabyte)
+        assertEquals(large, allAboveCap.stream)
+        assertEquals(listOf(large, small), allAboveCap.readyStreams)
+    }
+
+    @Test
+    fun `torrents stay preferred over non-torrent sources`() {
+        val direct = stream(
+            addonName = "AddonA",
+            url = "https://example.com/direct.m3u8",
+            name = "Direct 2160p",
+        )
+        val weakTorrent = torrent(name = "Weak", seeders = 1, gigabytes = 2)
+
+        assertEquals(weakTorrent, firstStream(listOf(direct, weakTorrent)).stream)
+        assertEquals(direct, firstStream(listOf(direct)).stream)
+    }
+
+    @Test
+    fun `preferred audio language breaks a tie between equally healthy sources`() {
+        val plain = torrent(name = "Movie WEB-DL", seeders = 60, gigabytes = 12)
+        val dubbed = torrent(name = "Movie TR Dublaj", seeders = 60, gigabytes = 8)
+        val weakDub = torrent(name = "Movie TR Dublaj", seeders = 5, gigabytes = 8)
+
+        assertEquals(plain, firstStream(listOf(dubbed, plain)).stream)
+        assertEquals(dubbed, firstStream(listOf(plain, dubbed), ranking = StreamRanking(preferredLanguage = "tur")).stream)
+        assertEquals(plain, firstStream(listOf(weakDub, plain), ranking = StreamRanking(preferredLanguage = "tur")).stream)
+    }
+
+    private fun firstStream(
+        streams: List<StreamItem>,
+        ranking: StreamRanking = StreamRanking(),
+        maxFileBytes: Long? = null,
+    ): StreamAutoPlayEvaluation = StreamAutoPlaySelector.evaluateAutoPlayStream(
+        streams = streams,
+        mode = StreamAutoPlayMode.FIRST_STREAM,
+        regexPattern = "",
+        source = StreamAutoPlaySource.ALL_SOURCES,
+        installedAddonNames = setOf("AddonA"),
+        selectedAddons = emptySet(),
+        selectedPlugins = emptySet(),
+        ranking = ranking,
+        maxFileBytes = maxFileBytes,
+    )
+
+    // A torrent with a ready link, so it is auto-playable on every platform.
+    private fun torrent(
+        name: String,
+        seeders: Int,
+        gigabytes: Long,
+        width: Int = 1920,
+    ): StreamItem = StreamItem(
+        name = name,
+        url = "https://example.com/video.mkv",
+        infoHash = "hash-$name-$seeders",
+        addonName = "AddonA",
+        addonId = "addon:AddonA",
+        seeders = seeders,
+        verifiedMedia = VerifiedStreamMedia(width, 800, "h264", gigabytes * 1_073_741_824L),
+    )
+
     private fun stream(
         addonName: String,
         url: String? = null,
