@@ -13,6 +13,10 @@ const playbackErrorTitle = document.getElementById("playbackErrorTitle");
 const playbackErrorMessage = document.getElementById("playbackErrorMessage");
 const playbackErrorAction = document.getElementById("playbackErrorAction");
 const playbackErrorActionLabel = document.getElementById("playbackErrorActionLabel");
+const playbackErrorRetry = document.getElementById("playbackErrorRetry");
+const playbackErrorRetryLabel = document.getElementById("playbackErrorRetryLabel");
+const playbackErrorTryAnotherSource = document.getElementById("playbackErrorTryAnotherSource");
+const playbackErrorTryAnotherSourceLabel = document.getElementById("playbackErrorTryAnotherSourceLabel");
 const pauseMetadataOverlay = document.getElementById("pauseMetadataOverlay");
 const pauseWatchingLabel = document.getElementById("pauseWatchingLabel");
 const pauseLogo = document.getElementById("pauseLogo");
@@ -198,6 +202,9 @@ let state = {
   playbackErrorTitle: "Playback error",
   playbackErrorMessage: "",
   playbackErrorActionLabel: "Go back",
+  playbackErrorRetryLabel: "Retry",
+  playbackErrorTryAnotherSourceLabel: "Try another source",
+  playbackErrorRetryAvailable: false,
   sourcesPanelTitle: "Sources",
   episodesPanelTitle: "Episodes",
   streamsPanelTitle: "Streams",
@@ -1986,11 +1993,27 @@ const renderOpeningOverlay = suppress => {
   return showOpening;
 };
 
+let playbackErrorWasVisible = false;
+
+// Same order as the Compose error screen: the action that keeps the user watching comes first, "Go back" last.
+const visiblePlaybackErrorActions = () =>
+  [playbackErrorRetry, playbackErrorTryAnotherSource, playbackErrorAction]
+    .filter(button => !button.hidden && window.getComputedStyle(button).display !== "none");
+
+const focusPlaybackErrorPrimary = () => {
+  const primary = visiblePlaybackErrorActions()[0];
+  if (!primary) return false;
+  primary.focus({ preventScroll: true });
+  return true;
+};
+
 const renderPlaybackError = () => {
   const messageText = playbackErrorText();
   const showError = Boolean(messageText);
   const titleText = String(state.playbackErrorTitle || "Playback error").trim();
   const actionText = String(state.playbackErrorActionLabel || "Go back").trim();
+  const retryText = String(state.playbackErrorRetryLabel || "Retry").trim();
+  const tryAnotherSourceText = String(state.playbackErrorTryAnotherSourceLabel || "Try another source").trim();
 
   root.classList.toggle("error-active", showError);
   playbackError.classList.toggle("visible", showError);
@@ -2000,6 +2023,23 @@ const renderPlaybackError = () => {
   playbackErrorMessage.textContent = messageText;
   playbackErrorActionLabel.textContent = actionText || "Go back";
   playbackErrorAction.setAttribute("aria-label", actionText || "Go back");
+  playbackErrorRetryLabel.textContent = retryText || "Retry";
+  playbackErrorRetry.setAttribute("aria-label", retryText || "Retry");
+  playbackErrorRetry.hidden = !state.playbackErrorRetryAvailable;
+  playbackErrorTryAnotherSourceLabel.textContent = tryAnotherSourceText || "Try another source";
+  playbackErrorTryAnotherSource.setAttribute("aria-label", tryAnotherSourceText || "Try another source");
+  playbackErrorTryAnotherSource.hidden = !state.showSources;
+  const visibleActions = visiblePlaybackErrorActions();
+  [playbackErrorRetry, playbackErrorTryAnotherSource, playbackErrorAction].forEach(button => {
+    button.classList.toggle("secondary", visibleActions.indexOf(button) > 0);
+  });
+
+  if (showError && !playbackErrorWasVisible && !activeModal) {
+    focusPlaybackErrorPrimary();
+  } else if (!showError && playbackErrorWasVisible && playbackError.contains(document.activeElement)) {
+    focusShortcutRoot();
+  }
+  playbackErrorWasVisible = showError;
 
   return showError;
 };
@@ -2698,6 +2738,11 @@ document.querySelectorAll("[data-command]").forEach(button => {
   });
 });
 
+// The sources list opens above the error panel; move focus off the panel so the arrow keys reach the list.
+playbackErrorTryAnotherSource.addEventListener("click", () => {
+  focusShortcutRoot();
+});
+
 toggle.addEventListener("pointerdown", event => {
   if (!event.isPrimary || event.button !== 0) return;
   suppressNextPointerToggleClick = true;
@@ -3341,7 +3386,7 @@ document.addEventListener("keydown", event => {
     clearSpaceHoldTimerAndStopSpeedBoost();
     event.preventDefault();
     closePlayerModal(true);
-    focusShortcutRoot();
+    if (!(playbackErrorText() && focusPlaybackErrorPrimary())) focusShortcutRoot();
     return;
   }
   if (event.key === "Escape") {
@@ -3356,7 +3401,8 @@ document.addEventListener("keydown", event => {
     }
     return;
   }
-  if (playbackErrorText()) return;
+  // The sources list opened from the error panel still takes arrow keys; every other shortcut stays off.
+  if (playbackErrorText() && !(activeModal === "sources" && event.code.startsWith("Arrow"))) return;
   const isMacFullscreenShortcut = event.code === "KeyF" && event.metaKey && event.ctrlKey && !event.altKey;
   const isPlainKeyF = event.code === "KeyF" && !event.metaKey && !event.ctrlKey && !event.altKey;
   if (event.code === "F11" || isMacFullscreenShortcut || (isPlainKeyF && !isTextEntryTarget(event.target))) {

@@ -299,6 +299,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         playbackErrorTitle = stringResource(Res.string.compose_player_playback_error),
         playbackErrorMessage = errorMessage.orEmpty(),
         playbackErrorActionLabel = stringResource(Res.string.compose_player_go_back),
+        playbackErrorRetryLabel = stringResource(Res.string.action_retry),
+        playbackErrorTryAnotherSourceLabel = stringResource(Res.string.compose_player_error_try_another_source),
+        playbackErrorRetryAvailable = canRetryAfterPlaybackError,
         sourcesPanelTitle = stringResource(Res.string.compose_player_panel_sources),
         episodesPanelTitle = stringResource(Res.string.compose_player_panel_episodes),
         streamsPanelTitle = stringResource(Res.string.compose_player_panel_streams),
@@ -1047,6 +1050,9 @@ private fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: D
         }
         "reloadSources" -> {
             prepareSourcesForPlayerControls(forceRefresh = true)
+        }
+        "retryAfterPlaybackError" -> {
+            if (errorMessage != null && canRetryAfterPlaybackError) retryAfterPlaybackError()
         }
         "selectSource" -> {
             val streams = sourceStreamsState.groups.flatMap { it.streams }
