@@ -1,6 +1,7 @@
 package com.nuvio.app.core.auth
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.network.ServerConfigurationRepository
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.network.classifyAuthError
 import com.nuvio.app.core.network.messageResource
@@ -161,7 +162,15 @@ object AuthRepository {
         )
     }
 
-    suspend fun signUpWithEmail(email: String, password: String): Result<Unit> = runCatching {
+    /** Without an account server the request could only fail with a misleading "no connection" error. */
+    private suspend fun accountBackendMissing(): Result<Unit>? {
+        if (ServerConfigurationRepository.active.value.hasAccountBackend()) return null
+        log.w { "Account sign-in requested, but this build has no account server configured" }
+        _error.value = getString(Res.string.auth_account_backend_missing)
+        return Result.failure(IllegalStateException("No account server is configured"))
+    }
+
+    suspend fun signUpWithEmail(email: String, password: String): Result<Unit> = accountBackendMissing() ?: runCatching {
         _error.value = null
         SupabaseProvider.client.auth.signUpWith(Email) {
             this.email = email
@@ -173,7 +182,7 @@ object AuthRepository {
         _error.value = e.authErrorMessage(Res.string.auth_sign_up_failed)
     }
 
-    suspend fun signInWithEmail(email: String, password: String): Result<Unit> = runCatching {
+    suspend fun signInWithEmail(email: String, password: String): Result<Unit> = accountBackendMissing() ?: runCatching {
         _error.value = null
         SupabaseProvider.client.auth.signInWith(Email) {
             this.email = email

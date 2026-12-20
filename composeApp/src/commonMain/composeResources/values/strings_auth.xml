@@ -1,0 +1,4 @@
+<resources>
+    <string name="auth_account_backend_missing">Account sign-in is not available in this version. Use Continue without account; your data stays on this device.</string>
+    <string name="auth_email_password_required">Enter your email address and a password of at least 6 characters.</string>
+</resources>

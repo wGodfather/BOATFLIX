@@ -92,6 +92,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.DeviceLinkAuthRepository
 import com.nuvio.app.core.auth.DeviceLinkAuthState
+import com.nuvio.app.core.auth.hasAccountBackend
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.settings.AppBrandWordmark
 import kotlin.math.abs
@@ -100,6 +101,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.auth_email_password_required
 import nuvio.composeapp.generated.resources.compose_auth_already_have_account
 import nuvio.composeapp.generated.resources.compose_auth_continue_without_account
 import nuvio.composeapp.generated.resources.compose_auth_create_account
@@ -210,9 +212,19 @@ fun AuthScreen(
     var passwordFieldBounds by remember { mutableStateOf<Rect?>(null) }
     var showServerSheet by rememberSaveable { mutableStateOf(false) }
     var showOfficialServerDialog by rememberSaveable { mutableStateOf(false) }
+    var inputError by remember { mutableStateOf<String?>(null) }
+    val inputRequiredText = stringResource(Res.string.auth_email_password_required)
+    val deviceLinkEnabled = serverConnectionState.activeServer.capabilities.tvLogin &&
+        serverConnectionState.activeServer.hasAccountBackend()
 
     fun submitAuth() {
-        if (email.isBlank() || password.length < 6 || isLoading) return
+        if (isLoading) return
+        if (email.isBlank() || password.length < 6) {
+            // Previously a silent no-op, which looked like a broken sign-in button.
+            inputError = inputRequiredText
+            return
+        }
+        inputError = null
         DeviceLinkAuthRepository.cancel()
         isLoading = true
         focusManager.clearFocus(force = true)
@@ -226,6 +238,7 @@ fun AuthScreen(
     fun toggleAuthMode() {
         DeviceLinkAuthRepository.cancel()
         isSignUp = !isSignUp
+        inputError = null
         AuthRepository.clearError()
     }
 
@@ -293,9 +306,9 @@ fun AuthScreen(
                         password = password,
                         passwordVisible = passwordVisible,
                         isLoading = isLoading,
-                        authError = authError,
+                        authError = authError ?: inputError,
                         deviceLinkAuthState = deviceLinkAuthState,
-                        deviceLinkEnabled = serverConnectionState.activeServer.capabilities.tvLogin,
+                        deviceLinkEnabled = deviceLinkEnabled,
                         formPaneWidth = if (compactLargeScreen) 460.dp else formPaneWidth,
                         brandHorizontalPadding = brandHorizontalPadding,
                         formHorizontalPadding = formHorizontalPadding,
@@ -303,10 +316,12 @@ fun AuthScreen(
                         scale = largeScale,
                         onEmailChange = {
                             email = it
+                            inputError = null
                             AuthRepository.clearError()
                         },
                         onPasswordChange = {
                             password = it
+                            inputError = null
                             AuthRepository.clearError()
                         },
                         onPasswordVisibilityToggle = { passwordVisible = !passwordVisible },
@@ -329,16 +344,18 @@ fun AuthScreen(
                         password = password,
                         passwordVisible = passwordVisible,
                         isLoading = isLoading,
-                        authError = authError,
+                        authError = authError ?: inputError,
                         deviceLinkAuthState = deviceLinkAuthState,
-                        deviceLinkEnabled = serverConnectionState.activeServer.capabilities.tvLogin,
+                        deviceLinkEnabled = deviceLinkEnabled,
                         statusBarTop = statusBarTop,
                         onEmailChange = {
                             email = it
+                            inputError = null
                             AuthRepository.clearError()
                         },
                         onPasswordChange = {
                             password = it
+                            inputError = null
                             AuthRepository.clearError()
                         },
                         onPasswordVisibilityToggle = { passwordVisible = !passwordVisible },

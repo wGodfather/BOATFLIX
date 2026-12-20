@@ -1,0 +1,4 @@
+<resources>
+    <string name="auth_account_backend_missing">Bu sürümde hesapla giriş kullanılamıyor. Hesapsız devam et seçeneğini kullanın; verileriniz bu cihazda kalır.</string>
+    <string name="auth_email_password_required">E-posta adresinizi ve en az 6 karakterlik bir şifre girin.</string>
+</resources>
