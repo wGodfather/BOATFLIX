@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.update
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
 
@@ -218,8 +219,11 @@ object StreamsRepository {
             }
             activeJob = scope.launch {
                 AddonRepository.awaitPendingManifests(MANIFEST_WAIT_FOR_SOURCES_MS)
-                if (activeRequestKey == requestKey) {
-                    load(type, videoId, parentMetaId, season, episode, manualSelection, forceRefresh, manifestsAwaited = true)
+                // Back on the thread every other load call runs on, so a newer request cannot be overwritten.
+                withContext(Dispatchers.Main) {
+                    if (activeRequestKey == requestKey) {
+                        load(type, videoId, parentMetaId, season, episode, manualSelection, forceRefresh, manifestsAwaited = true)
+                    }
                 }
             }
             return

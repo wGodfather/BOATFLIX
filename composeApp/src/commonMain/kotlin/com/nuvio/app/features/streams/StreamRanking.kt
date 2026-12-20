@@ -53,7 +53,8 @@ internal fun StreamItem.rankKey(ranking: StreamRanking): StreamRankKey {
     return StreamRankKey(
         properRelease = quality != CAM_RELEASE_QUALITY_RANK,
         torrent = isTorrentStream,
-        healthy = seederHealth > 0,
+        // Only a swarm known to be poor sinks: a source that states no seed count is not judged.
+        healthy = seeders == null || seederHealth > 0,
         resolutionTier = resolutionTier(displayResolution()),
         seederHealth = seederHealth,
         languageMatch = languageMatch(ranking.preferredLanguage),

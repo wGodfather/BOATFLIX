@@ -36,4 +36,17 @@ class SubtitleTextDecodingTest {
         val bytes = text.toByteArray(Charset.forName("windows-1252"))
         assertEquals(text, decodeSubtitleBytes(bytes, turkish = false))
     }
+
+    @Test
+    fun declaredCharsetDecidesForOtherLanguages() {
+        val text = "Γειά σου"
+        val bytes = text.toByteArray(Charset.forName("windows-1253"))
+        assertEquals(text, decodeSubtitleBytes(bytes, turkish = false, declaredCharset = "windows-1253"))
+    }
+
+    @Test
+    fun defaultLatin1LabelIsNotBelievedForTurkish() {
+        val bytes = sample.toByteArray(Charset.forName("windows-1254"))
+        assertEquals(sample, decodeSubtitleBytes(bytes, turkish = true, declaredCharset = "ISO-8859-1"))
+    }
 }

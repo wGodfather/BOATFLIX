@@ -3,7 +3,6 @@ package com.nuvio.app.features.player
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.AddonResource
 import com.nuvio.app.features.addons.buildAddonResourceUrl
-import com.nuvio.app.features.addons.encodeAddonPathSegment
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.addons.fetchAddonResponseText
 import kotlinx.coroutines.CancellationException
@@ -31,22 +30,7 @@ data class SubtitleAddonRequest(
     val addonName: String,
 )
 
-/** Stremio subtitles extra args (`videoSize=..&filename=..`); null when neither is known. */
-internal fun subtitleExtraArgs(filename: String?, videoSize: Long?): String? {
-    val parts = buildList {
-        videoSize?.takeIf { it > 0L }?.let { add("videoSize=$it") }
-        filename?.trim()?.takeIf { it.isNotEmpty() }?.let { add("filename=${it.encodeAddonPathSegment()}") }
-    }
-    return parts.joinToString("&").ifEmpty { null }
-}
-
-internal fun addonSubtitleRequests(
-    type: String,
-    videoId: String,
-    filename: String? = null,
-    videoSize: Long? = null,
-): List<SubtitleAddonRequest> {
-    val extraArgs = subtitleExtraArgs(filename, videoSize)
+internal fun addonSubtitleRequests(type: String, videoId: String): List<SubtitleAddonRequest> {
     val requestType = canonicalSubtitleType(type)
     return AddonRepository.uiState.value.addons.enabledAddons().mapNotNull { addon ->
         val manifest = addon.manifest ?: return@mapNotNull null
@@ -55,13 +39,7 @@ internal fun addonSubtitleRequests(
                     resource.supportsSubtitleType(requestType, videoId)
             }) return@mapNotNull null
         SubtitleAddonRequest(
-            url = buildAddonResourceUrl(
-                manifest.transportUrl,
-                "subtitles",
-                requestType,
-                videoId,
-                extraPathSegment = extraArgs,
-            ),
+            url = buildAddonResourceUrl(manifest.transportUrl, "subtitles", requestType, videoId),
             addonId = manifest.id,
             addonName = addon.displayTitle,
         )

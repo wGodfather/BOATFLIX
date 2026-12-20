@@ -186,9 +186,22 @@ class TmdbCatalogTransportTest {
             else """{"page":1,"total_pages":1,"total_results":1,"results":[{"id":1,"name":"Dune","genre_ids":[]}]}"""
         }
         client.catalog("series", "tmdb_popular_series", mapOf("search" to "dune (2021)"))
-        val search = urls.single { it.encodedPath == "/3/search/tv" }
+        val search = urls.first { it.encodedPath == "/3/search/tv" }
         assertEquals("dune", search.parameters["query"])
         assertEquals("2021", search.parameters["first_air_date_year"])
+    }
+
+    @Test fun `a year that belongs to the title is found ahead of the year filtered hits`() = runBlocking {
+        val client = client { url ->
+            when {
+                url.encodedPath.endsWith("external_ids") -> """{"imdb_id":null}"""
+                url.parameters["first_air_date_year"] == "1999" ->
+                    """{"page":1,"total_pages":1,"total_results":2,"results":[{"id":2,"name":"Space Cases","genre_ids":[]},{"id":1,"name":"Space: 1999","genre_ids":[]}]}"""
+                else -> """{"page":1,"total_pages":1,"total_results":1,"results":[{"id":1,"name":"Space: 1999","genre_ids":[]}]}"""
+            }
+        }
+        val items = HomeCatalogParser.parseCatalog(client.catalog("series", "tmdb_popular_series", mapOf("search" to "space 1999")).toString())
+        assertEquals(listOf("Space: 1999", "Space Cases"), items.map { it.name })
     }
 
     @Test fun `IMDb ID search finds the title through TMDB find`() = runBlocking {

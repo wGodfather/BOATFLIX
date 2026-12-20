@@ -23,7 +23,10 @@ internal fun decodeSubtitleBytes(bytes: ByteArray, turkish: Boolean, declaredCha
     }
     if (isValidUtf8(bytes)) return String(bytes, Charsets.UTF_8)
     // A charset the server states (other than the UTF-8 the bytes just failed) is trusted before guessing.
-    declaredCharset?.trim()?.trim('"')?.takeIf { it.isNotEmpty() && !it.equals("utf-8", ignoreCase = true) }
+    // Servers send Latin-1 or ASCII as a default for text files, so for Turkish that label is not believed.
+    declaredCharset?.trim()?.trim('"')?.lowercase()
+        ?.takeIf { it.isNotEmpty() && it != "utf-8" }
+        ?.takeUnless { turkish && it in setOf("iso-8859-1", "latin1", "us-ascii", "windows-1252", "cp1252") }
         ?.let { name -> runCatching { Charset.forName(name) }.getOrNull() }
         ?.let { return String(bytes, it) }
     val legacy = runCatching { Charset.forName(if (turkish) "windows-1254" else "windows-1252") }

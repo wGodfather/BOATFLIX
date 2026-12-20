@@ -579,6 +579,10 @@ object PlayerSettingsRepository {
         if (preferredSubtitleLanguage == normalized) return
         preferredSubtitleLanguage = normalized
         publish()
+        // The forced-subtitle default depends on the language never having been chosen: keep what is shown now.
+        if (PlayerSettingsStorage.loadSubtitleUseForcedSubtitles() == null) {
+            PlayerSettingsStorage.saveSubtitleUseForcedSubtitles(subtitleStyle.useForcedSubtitles)
+        }
         PlayerSettingsStorage.savePreferredSubtitleLanguage(normalized)
     }
 

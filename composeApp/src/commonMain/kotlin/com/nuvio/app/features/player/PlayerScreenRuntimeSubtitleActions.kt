@@ -12,7 +12,7 @@ internal fun PlayerScreenRuntime.fetchAddonSubtitlesForActiveItem() {
     }
     val type = activeAddonSubtitleType.takeIf { it.isNotBlank() } ?: return
     val videoId = activeVideoId?.takeIf { it.isNotBlank() } ?: return
-    SubtitleRepository.fetchAddonSubtitles(type, videoId, filename = activeTorrentFilename)
+    SubtitleRepository.fetchAddonSubtitles(type, videoId)
 }
 
 internal fun PlayerScreenRuntime.setSubtitleDelay(delayMs: Int) {

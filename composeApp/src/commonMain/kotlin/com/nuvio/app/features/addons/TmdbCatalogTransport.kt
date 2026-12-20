@@ -193,10 +193,26 @@ internal class TmdbCatalogClient(
         var data = request(endpoint, params, refresh)
         // "blade runner 2049": the year-filtered title finds nothing, so the text is searched as typed.
         // Only a search without any hit falls back, so later pages of a year-filtered search stay filtered.
-        if (parsedSearch is TmdbSearchQuery.TitleWithYear && data.hasNoSearchHits()) {
-            data = request(endpoint, params - yearParam + ("query" to parsedSearch.original), refresh)
+        // "space 1999", "class of 1984": the number belongs to the title although other titles of that year
+        // match the rest, so the first page also carries the hits for the text as typed, ahead of the filtered ones.
+        var asTyped = emptyList<JsonObject>()
+        if (parsedSearch is TmdbSearchQuery.TitleWithYear) {
+            val typedParams = params - yearParam + ("query" to parsedSearch.original)
+            if (data.hasNoSearchHits()) {
+                data = request(endpoint, typedParams, refresh)
+            } else if (page == 1) {
+                asTyped = try {
+                    request(endpoint, typedParams, refresh).array("results").mapNotNull { it as? JsonObject }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
         }
-        val raw = data.array("results").mapNotNull { it as? JsonObject }.drop(skip % 20)
+        val typedIds = asTyped.mapNotNull { it.text("id") }.toSet()
+        val raw = (asTyped + data.array("results").mapNotNull { it as? JsonObject }.filter { it.text("id") !in typedIds })
+            .drop(skip % 20)
         val items = raw.filter { item ->
             val genres = item.array("genre_ids").mapNotNull { it.jsonPrimitive.intOrNull }
             (genre == null || genre in genres) &&

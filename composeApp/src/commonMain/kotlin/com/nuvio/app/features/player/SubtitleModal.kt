@@ -56,7 +56,6 @@ import nuvio.composeapp.generated.resources.compose_player_none
 import nuvio.composeapp.generated.resources.compose_player_style
 import nuvio.composeapp.generated.resources.compose_player_subtitles
 import nuvio.composeapp.generated.resources.settings_playback_option_forced
-import nuvio.composeapp.generated.resources.subtitle_load_from_file
 import nuvio.composeapp.generated.resources.subtitle_language_unknown
 import org.jetbrains.compose.resources.stringResource
 
@@ -88,9 +87,6 @@ fun SubtitleModal(
 ) {
     val effectiveSelectedAddonSubtitle = selectedAddonSubtitle
         ?: addonSubtitles.findSelectedAddon(selectedAddonSubtitleId)
-    val pickSubtitleFile = rememberSubtitleFilePicker { picked ->
-        onAddonSubtitleSelected(SubtitleRepository.addLocalSubtitle(picked.source, picked.displayName))
-    }
     val playbackLanguageKey = selectedSubtitleLanguageKey(
         subtitleTracks = subtitleTracks,
         selectedSubtitleIndex = selectedSubtitleIndex,
@@ -219,14 +215,6 @@ fun SubtitleModal(
                                         }
                                     },
                                 )
-                            }
-                            if (pickSubtitleFile != null) {
-                                item(key = "load_from_file") {
-                                    SubtitleRailEmptyState(
-                                        text = stringResource(Res.string.subtitle_load_from_file),
-                                        onClick = pickSubtitleFile,
-                                    )
-                                }
                             }
                         }
                     }

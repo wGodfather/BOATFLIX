@@ -30,12 +30,7 @@ object SubtitleRepository {
 
     private var activeFetchJob: Job? = null
 
-    fun fetchAddonSubtitles(
-        type: String,
-        videoId: String,
-        filename: String? = null,
-        videoSize: Long? = null,
-    ) {
+    fun fetchAddonSubtitles(type: String, videoId: String) {
         activeFetchJob?.cancel()
         _loadingProgress.value = null
         activeFetchJob = scope.launch {
@@ -43,7 +38,7 @@ object SubtitleRepository {
             _error.value = null
             _addonSubtitles.value = emptyList()
 
-            val requests = addonSubtitleRequests(type, videoId, filename, videoSize)
+            val requests = addonSubtitleRequests(type, videoId)
             if (requests.isEmpty()) {
                 _isLoading.value = false
                 return@launch
@@ -62,20 +57,6 @@ object SubtitleRepository {
             }
             _isLoading.value = false
         }
-    }
-
-    /** Adds a subtitle file the user picked locally, so it shows up and can be selected like an addon one. */
-    fun addLocalSubtitle(source: String, displayName: String): AddonSubtitle {
-        val subtitle = AddonSubtitle(
-            id = "local:$displayName",
-            url = source,
-            language = "unknown",
-            display = displayName,
-            addonName = null,
-        )
-        _addonSubtitles.update { current -> current.filterNot { it.url == source } + subtitle }
-        _error.value = null
-        return subtitle
     }
 
     fun clear() {

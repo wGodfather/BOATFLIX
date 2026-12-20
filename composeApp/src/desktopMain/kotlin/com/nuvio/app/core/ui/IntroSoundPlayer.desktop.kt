@@ -25,11 +25,15 @@ internal object DesktopIntroSoundPreload {
     private val started = AtomicBoolean(false)
     private val taken = AtomicBoolean(false)
     private val clip = CompletableFuture<Clip?>()
+    private const val UNCLAIMED_CLIP_TIMEOUT_MS = 15_000L
 
     fun start() {
         if (!started.compareAndSet(false, true)) return
         thread(isDaemon = true, name = "boatflix-intro-sound") {
             clip.complete(runCatching { openIntroClip(runBlocking { Res.readBytes(IntroSoundResource) }) }.getOrNull())
+            // A start without the intro (deep link, restored route) never takes the clip: do not hold the device.
+            runCatching { Thread.sleep(UNCLAIMED_CLIP_TIMEOUT_MS) }
+            release()
         }
     }
 

@@ -163,7 +163,10 @@ internal actual object StreamSourceVerifier {
             }
             val file = selectVerifiedTorrentFile(files, stream, context)
                 ?: return if (files.isEmpty()) rejected(stream, context, "Torrent file metadata was not available within 25 seconds", StreamVerificationFailure.TimeLimit)
-                else rejected(stream, context, "No video file matched the requested title and episode", StreamVerificationFailure.FileNameMismatch)
+                // A film file that did not match is usually another film (a remake, a sequel in a pack), and playing
+                // would pick the largest file; an episode that did not match is still refused when it is played.
+                else rejected(stream, context, "No video file matched the requested title and episode",
+                    if (context.type == "movie") StreamVerificationFailure.Other else StreamVerificationFailure.FileNameMismatch)
             // A torrent probe fails when the first pieces do not arrive in time; a stalled swarm says nothing about the file.
             val media = probe(P2pStreamingEngine.getTorrentStreamUrl(hash, file.id), emptyMap())
                 ?: return rejected(stream, context, "Torrent video probe failed", StreamVerificationFailure.TimeLimit)

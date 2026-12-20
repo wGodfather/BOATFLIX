@@ -34,6 +34,10 @@ class StreamContentMatchTest {
         assertTrue(matchesVerifiedContent("Example.Movie.2015.1080p.BluRay/emv-1080p.mkv", movie))
         assertTrue(matchesVerifiedContent("Pack/Example Movie 2016 Remastered/feature.2016.mkv", movie)) // +/-1 year.
         assertFalse(matchesVerifiedContent("Example Movie/video.mkv", movie)) // The folder must state the year.
+        // A folder of several films does not say which file is the requested one.
+        assertFalse(matchesVerifiedContent("Example Movie Trilogy (2015-2019)/Part II.mkv", movie))
+        assertFalse(matchesVerifiedContent("Example Movie 2015 2017 2019/Part II.mkv", movie))
+        assertFalse(matchesVerifiedContent("Example Movie Trilogy 2015/Part II.mkv", movie))
         assertFalse(matchesVerifiedContent("Example Movie (2010)/video.mkv", movie))
         assertFalse(matchesVerifiedContent("Example Movie (2015)/sample.mkv", movie))
         assertFalse(matchesVerifiedContent("Example Movie (2015)/Example Movie trailer.mkv", movie))

@@ -127,8 +127,11 @@ internal fun matchesVerifiedContent(filename: String, context: StreamVerificatio
         // may not state another year.
         if (exactYear || year == null) return false
         if (yearToken.findAll(name).any { it.value.toInt() !in year - 1..year + 1 }) return false
+        // A folder of several films ("Example Trilogy (1985-1990)/Part II.mkv") says nothing about one file.
         return folders.any { folder ->
-            !notTheRequestedMovie.containsMatchIn(folded(folder, dropApostrophes = false)) &&
+            val folderName = folded(folder, dropApostrophes = false)
+            !notTheRequestedMovie.containsMatchIn(folderName) && !severalMovies.containsMatchIn(folderName) &&
+                yearToken.findAll(folderName).map { it.value }.distinct().count() == 1 &&
                 titleHits(folder, context).any { it.yearAgrees(year, exactYear = false, requireStated = true) }
         }
     }
@@ -269,6 +272,7 @@ private fun seasonOf(segment: String): Int? =
 private val apostrophes = Regex("['’‘`´ʼ]")
 private val nonAlphanumeric = Regex("[^\\p{L}\\p{N}]+")
 private val yearToken = Regex("\\b(?:19|20)[0-9]{2}\\b")
+private val severalMovies = Regex("\\b(?:trilogy|duology|quadrilogy|tetralogy|pentalogy|saga|anthology|box ?set|pack|movies|films|[2-9] ?film)\\b")
 private val notTheRequestedMovie = Regex("\\b(?:s[0-9]{1,2}e[0-9]{1,3}|complete series|season|collection|sample|trailer)\\b")
 // Letters/digits delimit the token, not \b: "_" is a word character ("moci_S03E01_Marnûkh"). The third group is
 // the rest of a combined file: "E02", "-E02", " - E02", or "-02" (two digits, so "-5.1" is not an episode).
