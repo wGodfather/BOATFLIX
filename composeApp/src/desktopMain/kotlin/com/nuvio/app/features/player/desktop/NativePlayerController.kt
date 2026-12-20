@@ -108,6 +108,9 @@ internal class NativePlayerController(
     @Volatile
     private var requestedSpeed: Float = 1f
     private var pendingSubtitleDelayMs: Int? = null
+    /** Last position seen by [snapshot]; a retry resumes here instead of at the session start. */
+    @Volatile
+    private var lastKnownPositionMs: Long = 0L
     private var pendingSubtitleStyle: SubtitleStyleState? = null
     private var pendingUseLibass: Boolean = false
     private var lastSentControlsStructureKey: NativeControlsStructureKey? = null
@@ -146,6 +149,7 @@ internal class NativePlayerController(
         nvidiaRtxSuperResolutionEnabled: Boolean,
         onError: (String?) -> Unit,
     ) {
+        lastKnownPositionMs = 0L
         val pending = PendingSource(
             sourceUrl = sourceUrl,
             headerLines = sourceHeaders.toHeaderLines(),
@@ -696,6 +700,7 @@ internal class NativePlayerController(
             val isEnded = NativePlayerBridge.isEnded(current)
             val durationMs = NativePlayerBridge.durationMs(current)
             val positionMs = NativePlayerBridge.positionMs(current)
+            if (positionMs > 0L) lastKnownPositionMs = positionMs
             val bufferedPositionMs = NativePlayerBridge.bufferedPositionMs(current)
             // A hold is presented exactly like an mpv stall: loading, not playing, never "paused".
             val isHolding = applyBufferingHold(current, isStalled, isEnded, positionMs, bufferedPositionMs, durationMs)
@@ -1061,11 +1066,12 @@ internal class NativePlayerController(
 
     override fun retry() {
         val pending = pendingSource ?: return
+        val resumePositionMs = retryStartPositionMs(lastKnownPositionMs, pending.initialPositionMs)
         attach(
             sourceUrl = pending.sourceUrl,
             sourceHeaders = pending.headerLines.toHeaderMap(),
             playWhenReady = pending.playWhenReady,
-            initialPositionMs = pending.initialPositionMs,
+            initialPositionMs = resumePositionMs,
             decoderPriority = pending.decoderPriority,
             nvidiaRtxSuperResolutionEnabled = pending.nvidiaRtxSuperResolutionEnabled,
             onError = pending.onError,
@@ -2012,3 +2018,7 @@ private fun String.toJsonString(): String =
         }
         append('"')
     }
+
+/** Position a retry restarts from: the last played position when known, else the session start. */
+internal fun retryStartPositionMs(lastKnownPositionMs: Long, initialPositionMs: Long): Long =
+    if (lastKnownPositionMs > 0L) lastKnownPositionMs else initialPositionMs

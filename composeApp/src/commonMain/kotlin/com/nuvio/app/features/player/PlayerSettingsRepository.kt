@@ -304,9 +304,10 @@ object PlayerSettingsRepository {
                 ?: AudioLanguageOption.DEVICE
         secondaryPreferredAudioLanguage =
             normalizeLanguageCode(PlayerSettingsStorage.loadSecondaryPreferredAudioLanguage())
-        preferredSubtitleLanguage =
-            normalizeLanguageCode(PlayerSettingsStorage.loadPreferredSubtitleLanguage())
-                ?: SubtitleLanguageOption.NONE
+        // Null means this profile never chose a subtitle language; an explicit NONE is stored as "none".
+        val storedSubtitleLanguage = normalizeLanguageCode(PlayerSettingsStorage.loadPreferredSubtitleLanguage())
+        val subtitleLanguageNeverSet = storedSubtitleLanguage == null
+        preferredSubtitleLanguage = storedSubtitleLanguage ?: SubtitleLanguageOption.DEVICE
         secondaryPreferredSubtitleLanguage =
             normalizeLanguageCode(PlayerSettingsStorage.loadSecondaryPreferredSubtitleLanguage())
         subtitleStyle = SubtitleStyleState(
@@ -328,8 +329,9 @@ object PlayerSettingsRepository {
                 ?: SubtitleStyleState.DEFAULT.bottomOffset,
             stripSdh = PlayerSettingsStorage.loadSubtitleStripSdh()
                 ?: SubtitleStyleState.DEFAULT.stripSdh,
+            // Never-set profiles: show subtitles in the device language only when the audio is not in it.
             useForcedSubtitles = PlayerSettingsStorage.loadSubtitleUseForcedSubtitles()
-                ?: SubtitleStyleState.DEFAULT.useForcedSubtitles,
+                ?: (subtitleLanguageNeverSet || SubtitleStyleState.DEFAULT.useForcedSubtitles),
             showOnlyPreferredLanguages = PlayerSettingsStorage.loadSubtitleShowOnlyPreferredLanguages()
                 ?: SubtitleStyleState.DEFAULT.showOnlyPreferredLanguages,
         )

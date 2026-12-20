@@ -16,7 +16,7 @@ import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.ui.SubtitleView
 import com.nuvio.app.R
-import com.nuvio.app.features.addons.httpGetTextWithHeaders
+import com.nuvio.app.features.addons.httpRequestRaw
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,6 +30,7 @@ private const val SIDECAR_TAG = "NuvioSidecar"
 private val sidecarParserFactory = DefaultSubtitleParserFactory()
 private val mainHandler = Handler(Looper.getMainLooper())
 private const val SIDECAR_RENDER_INTERVAL_MS = 100L
+private const val SIDECAR_MAX_SUBTITLE_BYTES = 8 * 1024 * 1024
 private const val EMPTY_CUE_SIGNATURE = 0x4E5556494FL // "NUVIO"
 
 internal class SidecarSubtitleController(
@@ -102,7 +103,23 @@ internal class SidecarSubtitleController(
         sidecarSubtitleJob = scope.launch {
             try {
                 val rawBody = withContext(Dispatchers.IO) {
-                    httpGetTextWithHeaders(url = url, headers = headers)
+                    val response = httpRequestRaw(
+                        method = "GET",
+                        url = url,
+                        headers = headers,
+                        body = "",
+                        maxResponseBodyBytes = SIDECAR_MAX_SUBTITLE_BYTES,
+                    )
+                    if (response.status !in 200..299) {
+                        throw java.io.IOException("Subtitle HTTP ${response.status}")
+                    }
+                    decodeSubtitleBytes(
+                        response.bodyBytes,
+                        turkish = prefersTurkishSubtitles(),
+                        declaredCharset = response.headers.entries
+                            .firstOrNull { it.key.equals("content-type", ignoreCase = true) }?.value
+                            ?.substringAfter("charset=", "")?.substringBefore(';'),
+                    )
                 }
                 if (activeSidecarSubtitleKey != subtitleKey) return@launch
 
@@ -184,6 +201,10 @@ internal class SidecarSubtitleController(
         }
     }
 }
+
+private fun prefersTurkishSubtitles(): Boolean =
+    preferredSubtitleTargetsForSettings(PlayerSettingsRepository.uiState.value)
+        .any { target -> target.lowercase().substringBefore('-') == "tr" }
 
 internal data class SidecarParseResult(
     val cues: List<CuesWithTiming>,
