@@ -1,0 +1,3 @@
+<resources>
+    <string name="player_auto_play_trying_next_source">Kaynak başlamadı. Deneniyor: %1$s</string>
+</resources>

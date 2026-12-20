@@ -15,21 +15,30 @@ data class StreamRanking(
 
 /** Everything the source order compares, computed once per source. Higher is better in every field. */
 internal data class StreamRankKey(
+    /** False for a cam-type release (CAM, TS, TC, SCR), see [labelQualityRank]. */
+    val properRelease: Boolean,
     val torrent: Boolean,
+    /** False in the lowest seeder health bucket. */
+    val healthy: Boolean,
     val resolutionTier: Int,
     val seederHealth: Int,
     val languageMatch: Int,
+    /** See [bitrateRank]: not the bitrate itself above [COMFORTABLE_BITRATE_BYTES_PER_SECOND]. */
     val bitrate: Double,
     val seeders: Int,
     val quality: Int,
 )
 
 /**
- * Best first: torrent, resolution tier, seeder health bucket, preferred language, estimated bitrate, seeders,
- * release quality. A well-seeded source beats a larger poorly-seeded one of the same resolution tier.
+ * Best first: not a cam release, torrent, not poorly seeded, resolution tier, seeder health bucket, preferred
+ * language, estimated bitrate up to the comfortable ceiling, seeders, release quality. A poorly seeded source (the
+ * lowest health bucket) is below every healthy one, also one of a lower resolution tier; between healthy sources the
+ * resolution tier decides first, and a well-seeded source beats a larger less-seeded one of the same tier.
  */
 internal val streamRankOrder: Comparator<StreamRankKey> =
-    compareByDescending<StreamRankKey> { it.torrent }
+    compareByDescending<StreamRankKey> { it.properRelease }
+        .thenByDescending { it.torrent }
+        .thenByDescending { it.healthy }
         .thenByDescending { it.resolutionTier }
         .thenByDescending { it.seederHealth }
         .thenByDescending { it.languageMatch }
@@ -39,16 +48,43 @@ internal val streamRankOrder: Comparator<StreamRankKey> =
 
 internal fun StreamItem.rankKey(ranking: StreamRanking): StreamRankKey {
     val seeders = StreamListingPolicy.seedCount(this)
+    val seederHealth = seederHealthBucket(seeders)
+    val quality = displayQualityRank()
     return StreamRankKey(
+        properRelease = quality != CAM_RELEASE_QUALITY_RANK,
         torrent = isTorrentStream,
+        healthy = seederHealth > 0,
         resolutionTier = resolutionTier(displayResolution()),
-        seederHealth = seederHealthBucket(seeders),
+        seederHealth = seederHealth,
         languageMatch = languageMatch(ranking.preferredLanguage),
-        bitrate = estimatedBitrate(ranking.runtimeMinutes),
+        bitrate = bitrateRank(
+            bitrate = estimatedBitrate(ranking.runtimeMinutes),
+            isBytesPerSecond = (ranking.runtimeMinutes ?: 0) >= MIN_RUNTIME_MINUTES_FOR_BITRATE_CEILING,
+        ),
         seeders = seeders ?: 0,
-        quality = displayQualityRank(),
+        quality = quality,
     )
 }
+
+/**
+ * 60 Mbit/s as bytes per second of playback. Measured swarms deliver roughly 4.5 to 10 MB/s, so a file above this
+ * (a 2160p remux needs about 9 MB/s) can stall where a lighter one of the same resolution plays through.
+ */
+internal const val COMFORTABLE_BITRATE_BYTES_PER_SECOND = 7_500_000.0
+
+/**
+ * A shorter runtime is not trusted for the ceiling: a catalogue runtime such as "2h 32min" read as 2 minutes would
+ * put every source above it. The bitrate itself is still compared, on one scale for all sources.
+ */
+internal const val MIN_RUNTIME_MINUTES_FOR_BITRATE_CEILING = 5
+
+/**
+ * The bitrate as the source order compares it, higher first. Up to the comfortable ceiling the larger bitrate is the
+ * better picture. Above it a source ranks below every one that fits, the lighter one first. Without a runtime the
+ * value is a file size ([isBytesPerSecond] is false), there is no rate to hold against the ceiling and larger wins.
+ */
+internal fun bitrateRank(bitrate: Double, isBytesPerSecond: Boolean): Double =
+    if (isBytesPerSecond && bitrate > COMFORTABLE_BITRATE_BYTES_PER_SECOND) -bitrate else bitrate
 
 /** 0: below 720p or unknown, then 720p, 1080p, 1440p, 2160p and 4320p, on the width [displayResolution] reports. */
 internal fun resolutionTier(width: Int): Int = when {

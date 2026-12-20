@@ -46,6 +46,26 @@ class StreamListingPolicyTest {
         assertNull(StreamListingPolicy.rejectionAfterVerification(source(seeders = 25, bytes = 6_000_000_000, width = 3840), strict))
     }
 
+    @Test fun `an episode request uses a quarter of the size threshold`() {
+        val settings = StreamListingThresholds()
+        assertEquals(settings, settings.forRequest())
+        assertEquals(settings, settings.forRequest(isEpisode = false))
+        val episode = settings.forRequest(isEpisode = true)
+        assertEquals(268_435_456L, episode.minimumBytes)
+        assertEquals(settings.copy(minimumBytes = 268_435_456L), episode) // Nothing else changes.
+        // A normal 1080p episode: too small for a film, listed for an episode.
+        val normalEpisode = source(bytes = 400_000_000)
+        assertEquals(StreamFilterReason.TooSmall, StreamListingPolicy.rejectionBeforeVerification(normalEpisode, settings))
+        assertEquals(StreamFilterReason.TooSmall, StreamListingPolicy.rejectionAfterVerification(normalEpisode, settings))
+        assertNull(StreamListingPolicy.rejectionBeforeVerification(normalEpisode, episode))
+        assertNull(StreamListingPolicy.rejectionAfterVerification(normalEpisode, episode))
+        assertNull(StreamListingPolicy.rejectionAfterVerification(source(bytes = 268_435_456), episode))
+        assertEquals(StreamFilterReason.TooSmall, StreamListingPolicy.rejectionAfterVerification(source(bytes = 268_435_455), episode))
+        // A chosen threshold is quartered too; one that is switched off stays off.
+        assertEquals(524_288_000L, StreamListingThresholds(minimumBytes = 2_097_152_000).forRequest(isEpisode = true).minimumBytes)
+        assertEquals(0L, StreamListingThresholds(minimumBytes = 0).forRequest(isEpisode = true).minimumBytes)
+    }
+
     @Test fun `a threshold that is switched off lets unknown values through`() {
         val unknown = source(seeders = null, bytes = null, width = 0)
         val off = StreamListingThresholds(minimumWidth = 0, minimumBytes = 0, minimumSeeders = 0)

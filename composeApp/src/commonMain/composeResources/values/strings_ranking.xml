@@ -1,0 +1,3 @@
+<resources>
+    <string name="player_auto_play_trying_next_source">That source did not start. Trying: %1$s</string>
+</resources>

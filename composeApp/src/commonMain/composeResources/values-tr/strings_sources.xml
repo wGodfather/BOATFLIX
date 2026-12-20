@@ -1,0 +1,4 @@
+<resources>
+    <string name="streams_addons_failed_notice">Yanıt vermedi: %1$s</string>
+    <string name="streams_addons_failed_retry">Tekrar dene</string>
+</resources>

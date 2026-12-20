@@ -111,6 +111,7 @@ import nuvio.composeapp.generated.resources.settings_streams_autoplay_max_size_d
 import nuvio.composeapp.generated.resources.settings_streams_autoplay_max_size_title
 import nuvio.composeapp.generated.resources.settings_streams_min_resolution_title
 import nuvio.composeapp.generated.resources.settings_streams_min_seeders_title
+import nuvio.composeapp.generated.resources.settings_streams_min_size_episode_note
 import nuvio.composeapp.generated.resources.settings_streams_min_size_title
 import nuvio.composeapp.generated.resources.settings_streams_show_non_torrent_description
 import nuvio.composeapp.generated.resources.settings_streams_show_non_torrent_title
@@ -254,7 +255,8 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
             )
             StreamSourceOption.MinSize -> StreamSourceOptionDialog(
                 title = stringResource(Res.string.settings_streams_min_size_title),
-                description = stringResource(Res.string.settings_streams_threshold_description),
+                description = stringResource(Res.string.settings_streams_threshold_description) + " " +
+                    stringResource(Res.string.settings_streams_min_size_episode_note),
                 options = STREAM_LISTING_MIN_SIZE_MB_VALUES.map { it to sizeLabel(it) },
                 selectedValue = playerSettings.streamListingMinSizeMb,
                 onValueSelected = PlayerSettingsRepository::setStreamListingMinSizeMb,

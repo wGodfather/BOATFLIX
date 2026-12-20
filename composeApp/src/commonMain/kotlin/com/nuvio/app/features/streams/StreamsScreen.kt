@@ -190,6 +190,8 @@ fun StreamsScreen(
     var streamActionsTarget by remember(videoId) { mutableStateOf<StreamActionsTarget?>(null) }
     val downloadScope = rememberCoroutineScope()
     var preferredFilterApplied by remember(videoId) { mutableStateOf(false) }
+    // The provider chip chosen from saved progress, not by the user; dropped again if it ends up empty.
+    var autoSelectedFilter by remember(videoId) { mutableStateOf<String?>(null) }
     val episodeProgress = watchProgressUiState.progressForVideo(
         videoId = videoId,
         parentMetaId = parentMetaId,
@@ -226,7 +228,23 @@ fun StreamsScreen(
         val preferredAddonId = storedProgress?.providerAddonId ?: return@LaunchedEffect
         if (uiState.groups.any { it.addonId == preferredAddonId }) {
             StreamsRepository.selectFilter(preferredAddonId)
+            autoSelectedFilter = preferredAddonId
             preferredFilterApplied = true
+        }
+    }
+
+    LaunchedEffect(uiState.groups, uiState.selectedFilter, uiState.isAnyLoading, autoSelectedFilter) {
+        if (
+            shouldFallBackToAllProviders(
+                groups = uiState.groups,
+                selectedFilter = uiState.selectedFilter,
+                preselectedFilter = autoSelectedFilter,
+                isAnyLoading = uiState.isAnyLoading,
+                thresholds = uiState.listingThresholds,
+            )
+        ) {
+            StreamsRepository.selectFilter(null)
+            autoSelectedFilter = null
         }
     }
 
@@ -582,6 +600,7 @@ private fun MobileStreamsLayout(
                         onStreamSecondaryClick = onStreamSecondaryClick,
                         resumePositionMs = resumePositionMs,
                         resumeProgressFraction = resumeProgressFraction,
+                        onRetry = onRefresh,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -828,6 +847,7 @@ private const val STREAM_CONTENT_TYPE_STREAM = "streams_stream"
 private const val STREAM_CONTENT_TYPE_FOOTER_LOADING = "streams_footer_loading"
 private const val STREAM_CONTENT_TYPE_BOTTOM_SPACER = "streams_bottom_spacer"
 private const val STREAM_CONTENT_TYPE_QUALITY_FILTERED = "streams_quality_filtered"
+private const val STREAM_CONTENT_TYPE_FAILED_ADDONS = "streams_failed_addons"
 private const val QUALITY_FILTERED_SECTION_ID = "quality-filtered-sources"
 
 private data class StreamSectionRenderModel(
@@ -859,8 +879,10 @@ internal fun StreamList(
     resumePositionMs: Long?,
     resumeProgressFraction: Float?,
     modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null,
 ) {
     val filteredGroups = uiState.filteredGroups
+    val failedAddonNames = remember(uiState.groups) { uiState.groups.failedAddonNames() }
     val revealedStreams = uiState.selectedRevealedStreams
     val hasGroups = filteredGroups.isNotEmpty()
     val hasAnyStreams = filteredGroups.any { it.streams.isNotEmpty() } || revealedStreams.isNotEmpty()
@@ -923,6 +945,14 @@ internal fun StreamList(
             ),
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
+            if (failedAddonNames.isNotEmpty() && !uiState.isAnyLoading) {
+                item(
+                    key = "streams_failed_addons",
+                    contentType = STREAM_CONTENT_TYPE_FAILED_ADDONS,
+                ) {
+                    FailedAddonsNotice(names = failedAddonNames, onRetry = onRetry)
+                }
+            }
             when {
                 hasGroups && anyLoading && !hasAnyStreams -> {
                     item(
@@ -1741,6 +1771,40 @@ private fun StreamFilterReason.label(count: Int, thresholds: StreamListingThresh
         stringResource(Res.string.streams_filtered_reason_min_size, streamSizeLabel((thresholds.minimumBytes / 1_048_576L).toInt()), count)
     StreamFilterReason.NotTorrent -> stringResource(Res.string.streams_filtered_reason_not_torrent, count)
     StreamFilterReason.FailedVerification -> stringResource(Res.string.streams_filtered_reason_verification, count)
+}
+
+/** Addons that errored or timed out; the rest of the list is still valid, so this is one compact line with a retry. */
+@Composable
+private fun FailedAddonsNotice(
+    names: List<String>,
+    onRetry: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.streams_addons_failed_notice, names.joinToString(", ")),
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        if (onRetry != null) {
+            Text(
+                text = stringResource(Res.string.streams_addons_failed_retry),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onRetry)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+        }
+    }
 }
 
 /** One unobtrusive line after a non-empty list: sources the quality thresholds hid, with a "Show" action. */

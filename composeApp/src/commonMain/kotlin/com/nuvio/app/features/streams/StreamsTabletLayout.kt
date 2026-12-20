@@ -285,6 +285,7 @@ internal fun TabletStreamsLayout(
                         onStreamSecondaryClick = onStreamSecondaryClick,
                         resumePositionMs = resumePositionMs,
                         resumeProgressFraction = resumeProgressFraction,
+                        onRetry = onRefresh,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -459,6 +460,7 @@ private fun LegacyTabletStreamsLayout(
                             onStreamSecondaryClick = onStreamSecondaryClick,
                             resumePositionMs = resumePositionMs,
                             resumeProgressFraction = resumeProgressFraction,
+                            onRetry = onRefresh,
                             modifier = Modifier.weight(1f),
                         )
                     }

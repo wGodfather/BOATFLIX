@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -169,6 +170,16 @@ object AddonRepository {
         }
     }
 
+    /**
+     * Waits (at most [timeoutMs]) until no enabled addon is still loading its manifest, so a screen that opens
+     * while manifests load does not skip those addons. Returns when the time is up; callers use what is loaded.
+     */
+    suspend fun awaitPendingManifests(timeoutMs: Long) {
+        withTimeoutOrNull(timeoutMs) {
+            uiState.first { state -> !state.addons.hasManifestsStillLoading() }
+        }
+    }
+
     suspend fun addAddon(rawUrl: String): AddAddonResult {
         if (isUsingPrimaryAddonsFromSecondaryProfile()) {
             return AddAddonResult.Error(getString(Res.string.profile_primary_addons_required))
@@ -299,15 +310,18 @@ object AddonRepository {
         refreshJob = scope.launch {
             try {
                 val result = runCatching {
-                    val payload = fetchAddonResponseText(
-                        url = manifestUrl,
-                        forceRefresh = forceRefresh,
-                    )
-                    AddonManifestParser.parse(
-                        manifestUrl = manifestUrl,
-                        payload = payload,
-                    )
+                    retryManifestFetch {
+                        val payload = fetchAddonResponseText(
+                            url = manifestUrl,
+                            forceRefresh = forceRefresh,
+                        )
+                        AddonManifestParser.parse(
+                            manifestUrl = manifestUrl,
+                            payload = payload,
+                        )
+                    }
                 }
+                result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
                 val failureMessage = result.exceptionOrNull()?.let { error ->
                     log.w(error) { "refreshAddon() — manifest load failed" }
                     error.toUserMessage(Res.string.addon_load_manifest_failed)

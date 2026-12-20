@@ -40,8 +40,15 @@ internal actual object StreamSourceVerifier {
     private val contexts = java.util.concurrent.ConcurrentHashMap<String, StreamVerificationContext>()
     private data class CacheEntry(val stream: StreamItem, val checkedAt: Long)
     private val cache = java.util.concurrent.ConcurrentHashMap<String, CacheEntry>()
+    /** Per show: how many episodes each season lists, for the running episode number anime releases use. */
+    private val seasonEpisodeCounts = java.util.concurrent.ConcurrentHashMap<String, Map<Int, Int>>()
 
-    private fun rejected(stream: StreamItem, context: StreamVerificationContext, reason: String): StreamItem? {
+    private suspend fun rejected(
+        stream: StreamItem, context: StreamVerificationContext, reason: String,
+        failure: StreamVerificationFailure = StreamVerificationFailure.Other,
+    ): StreamItem? {
+        // The first reason stands: the deadline message that follows an inner rejection must not replace it.
+        currentCoroutineContext()[StreamVerificationFailureNote]?.let { note -> if (note.failure == null) note.failure = failure }
         // Keep authentication headers and signed media URLs out of diagnostics.
         fun clean(value: String) = value.replace('\r', ' ').replace('\n', ' ').take(200)
         DesktopDiagnosticsLog.append(
@@ -85,17 +92,22 @@ internal actual object StreamSourceVerifier {
         val key = "${context.type}:$imdb"
         val existing = contexts[key]
         if (existing != null) return context.copy(titles = (context.titles + existing.titles).distinct(), year = context.year ?: existing.year,
-            runtimeMinutes = context.runtimeMinutes ?: existing.runtimeMinutes)
+            runtimeMinutes = context.runtimeMinutes ?: existing.runtimeMinutes,
+            absoluteEpisode = context.absoluteEpisode ?: absoluteEpisode(seasonEpisodeCounts[key], context.season, context.episode))
         val enriched = try {
             val type = if (context.type == "movie") "movie" else "series"
             val request = HttpRequest.newBuilder(URI.create("https://v3-cinemeta.strem.io/meta/$type/$imdb.json"))
                 .timeout(Duration.ofSeconds(10)).GET().build()
             val response = runInterruptible(Dispatchers.IO) { client.send(request, HttpResponse.BodyHandlers.ofString()) }
             val meta = if (response.statusCode() == 200) (Json.parseToJsonElement(response.body()).jsonObject["meta"] as? JsonObject) else null
+            val counts = (meta?.get("videos") as? JsonArray)
+                ?.mapNotNull { (it as? JsonObject)?.text("season")?.toIntOrNull() }?.groupingBy { it }?.eachCount()
+            if (!counts.isNullOrEmpty()) seasonEpisodeCounts[key] = counts
             context.copy(
                 titles = (context.titles + listOfNotNull(meta?.text("name"), meta?.text("originalName"), meta?.text("originalTitle"))).distinct(),
                 year = context.year ?: meta?.text("year")?.take(4)?.toIntOrNull(),
                 runtimeMinutes = context.runtimeMinutes ?: Regex("[0-9]+").find(meta?.text("runtime").orEmpty())?.value?.toIntOrNull(),
+                absoluteEpisode = context.absoluteEpisode ?: absoluteEpisode(counts, context.season, context.episode),
             )
         } catch (error: CancellationException) { throw error } catch (_: Exception) { context }
         contexts[key] = enriched
@@ -124,7 +136,7 @@ internal actual object StreamSourceVerifier {
                 if (cache.size > 500) cache.clear()
                 cache[key] = CacheEntry(verified, System.currentTimeMillis())
             } else {
-                rejected(stream, context, "Verification did not produce usable media before its deadline")
+                rejected(stream, context, "Verification did not produce usable media before its deadline", StreamVerificationFailure.TimeLimit)
             }
             verified
         } catch (error: CancellationException) { throw error } catch (error: Exception) {
@@ -150,11 +162,14 @@ internal actual object StreamSourceVerifier {
                 files = P2pStreamingEngine.torrentFiles(hash)
             }
             val file = selectVerifiedTorrentFile(files, stream, context)
-                ?: return rejected(stream, context,
-                if (files.isEmpty()) "Torrent file metadata was not available within 25 seconds" else "No video file matched the requested title and episode")
+                ?: return if (files.isEmpty()) rejected(stream, context, "Torrent file metadata was not available within 25 seconds", StreamVerificationFailure.TimeLimit)
+                else rejected(stream, context, "No video file matched the requested title and episode", StreamVerificationFailure.FileNameMismatch)
+            // A torrent probe fails when the first pieces do not arrive in time; a stalled swarm says nothing about the file.
             val media = probe(P2pStreamingEngine.getTorrentStreamUrl(hash, file.id), emptyMap())
-                ?: return rejected(stream, context, "Torrent video probe failed")
-            if (!durationMatches(media, context)) return rejected(stream, context, "Torrent video duration did not match the requested content")
+                ?: return rejected(stream, context, "Torrent video probe failed", StreamVerificationFailure.TimeLimit)
+            if (!verifiedDurationMatches(media.durationSeconds, context.runtimeMinutes, isTorrentFile = true,
+                    isEpisode = context.type != "movie" && context.episode != null, episodesCovered = combinedEpisodeCount(file.path)))
+                return rejected(stream, context, "Torrent video duration did not match the requested content")
             val detailFiles = files.map { com.nuvio.app.features.p2p.TorrentSelectionFile(it.id - 1, it.path, it.length) }
             val probedLanguages = media.audioLanguages.isNotEmpty() || media.subtitleLanguages.isNotEmpty()
             val selection = torrentSourceDetails(detailFiles,
@@ -179,18 +194,13 @@ internal actual object StreamSourceVerifier {
         if (requiresCredentialHeaders(requestHeaders)) return stream
         val media = probe(url, probeSafeHeaders(requestHeaders))
             ?: return rejected(stream, context, "Direct video probe failed")
-        if (!durationMatches(media, context)) return rejected(stream, context, "Direct video duration did not match the requested content")
+        if (!verifiedDurationMatches(media.durationSeconds, context.runtimeMinutes, isTorrentFile = false))
+            return rejected(stream, context, "Direct video duration did not match the requested content")
         if (!media.contentTitle.isNullOrBlank() && !matchesVerifiedContent(media.contentTitle, context.copy(year = null)))
             return rejected(stream, context, "Direct video title did not match the requested content")
         // A direct source was requested with the content ID; when the container carries
         // a title, also require it to agree. Never treat a generic provider name as a title.
         return verifiedPresentation(stream, media)
-    }
-
-    private fun durationMatches(media: VerifiedStreamMedia, context: StreamVerificationContext): Boolean {
-        val minutes = context.runtimeMinutes ?: return true
-        val seconds = media.durationSeconds ?: return false
-        return seconds >= minutes * 60.0 * 0.8 && seconds <= minutes * 60.0 * 1.2
     }
 
     private fun verifiedPresentation(stream: StreamItem, media: VerifiedStreamMedia): StreamItem {
@@ -264,6 +274,15 @@ internal fun probeSafeHeaders(headers: Map<String, String>): Map<String, String>
         key.isNotBlank() && key.trim().lowercase() !in credentialHeaderNames &&
             '\r' !in key && '\n' !in key && '\r' !in value && '\n' !in value
     }
+
+/**
+ * The running episode number of [season]/[episode] from the episode count of every earlier regular season
+ * (specials, season 0, are not counted). Null when a count is missing: a guessed number would match the wrong file.
+ */
+internal fun absoluteEpisode(seasonEpisodeCounts: Map<Int, Int>?, season: Int?, episode: Int?): Int? {
+    if (seasonEpisodeCounts == null || season == null || episode == null || season < 1 || episode < 1) return null
+    return (1 until season).sumOf { seasonEpisodeCounts[it] ?: return null } + episode
+}
 
 /** Keep source verification, playback and download on the same episode selection policy. */
 internal fun selectVerifiedTorrentFile(

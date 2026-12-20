@@ -11,6 +11,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nuvio.app.core.network.toUserMessage
+import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.p2p.P2pMeteredNetworkDialog
@@ -128,6 +129,10 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     // The answer to the metered-network question that is open, if any.
     var meteredNetworkAnswer by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
 
+    // The sources auto-play may still try when the one it started fails before it plays. A source the user
+    // picked has no plan, and the plan ends once playback has started.
+    var autoPlayFallback by remember { mutableStateOf(PlayerAutoPlayFallbackStore.take(activeSourceUrl)) }
+
     LaunchedEffect(
         activeTorrentInfoHash,
         activeTorrentFileIdx,
@@ -175,6 +180,8 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
                 if (meteredNetworkAnswer === answer) meteredNetworkAnswer = null
             }
             if (!proceed) {
+                // The user's own decision: no other source is tried for them.
+                autoPlayFallback = null
                 errorMessage = getString(Res.string.player_error_p2p_metered_cancelled)
                 controlsVisible = !playerControlsLocked
                 initialLoadCompleted = true
@@ -233,6 +240,38 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
             errorMessage = getString(Res.string.player_error_torrent, state.message)
             controlsVisible = !playerControlsLocked
         }
+    }
+
+    LaunchedEffect(playbackSnapshot.isPlaying, playbackSnapshot.isLoading, playbackSnapshotKey) {
+        if (playbackSnapshot.isPlaying && !playbackSnapshot.isLoading && playbackSnapshotKey == activePlaybackKey) {
+            autoPlayFallback = null
+        }
+    }
+
+    LaunchedEffect(errorMessage, activeSourceUrl) {
+        if (errorMessage == null || autoPlayFallback == null) return@LaunchedEffect
+        delay(AUTO_PLAY_FALLBACK_SETTLE_MS)
+        val failedSourceUrl = activeSourceUrl
+        val step = autoPlayFallback?.nextStep(failedSourceUrl) { stream -> autoPlayFallbackSourceUrl(stream) }
+        if (step == null) {
+            autoPlayFallback = null
+            return@LaunchedEffect
+        }
+        val notice = getString(
+            Res.string.player_auto_play_trying_next_source,
+            step.stream.streamLabel.replace('\n', ' '),
+        )
+        autoPlayFallback = step.plan
+        if (isDesktop) {
+            // The desktop player draws its own controls; this is their notification.
+            playerNotificationMessage = notice
+            playerNotificationToken += 1L
+        } else {
+            NuvioToastController.show(notice)
+        }
+        // The same switch as picking the source in the panel: it keeps the position playback was to start from.
+        switchToSource(step.stream)
+        if (activeSourceUrl != failedSourceUrl) errorMessage = null
     }
 
     LaunchedEffect(playbackSession.videoId) {

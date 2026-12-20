@@ -13,6 +13,12 @@ private val episodeMarker = Regex("(?i)(?<![a-z0-9])(?:s(\\d{1,2})[ ._\\-]*e(\\d
 private val seasonFolder = Regex("(?i)(?:^|[ ._\\-])(?:s|season[ ._\\-]*|sezon[ ._\\-]*)(\\d{1,2})(?=$|[ ._\\-])")
 private val shortEpisode = Regex("(?i)^(?:e|episode[ ._\\-]*|bölüm[ ._\\-]*)?(\\d{1,3})(?=$|[ ._\\-])")
 
+/**
+ * The most episodes one file may combine ("S01E01E02", "S01E01-E04") and still be offered for one of them. A wider
+ * range names a pack or a whole season in one file: playing it would start at its first episode every time.
+ */
+internal const val maxCombinedEpisodes = 4
+
 private fun String.normalizedPath(): String = trim().replace('\\', '/').lowercase()
 internal fun TorrentSelectionFile.isVideo(): Boolean {
     if (path.substringAfterLast('.', "").lowercase() !in videoExtensions) return false
@@ -44,7 +50,8 @@ private fun TorrentSelectionFile.episodes(): Set<Pair<Int, Int>> {
         result += season to first
         // Combined files: S02E08E09, S02E08-E09 and 2x08-09.
         var tail = labelledName.substring(match.range.last + 1)
-        val nextEpisode = Regex("^(e|[ ._]*-[ ._]*(?:e)?)(\\d{1,3})(?!\\d)")
+        // A release label is not an episode: "S01E03 - 720p", "S01E03-480p".
+        val nextEpisode = Regex("^(e|[ ._]*-[ ._]*(?:e)?)(\\d{1,3})(?=e\\d|[^a-z0-9]|$)")
         while (true) {
             val next = nextEpisode.find(tail) ?: break
             val last = next.groupValues[2].toInt()
@@ -75,9 +82,12 @@ internal fun selectTorrentFile(
     val videos = files.filter { it.isVideo() }
     check(videos.isNotEmpty()) { localizedP2pNoPlayableVideo() }
     val target = if (season != null && episode != null) season to episode else null
-    // Combined episode files need chapter/time metadata to start the requested episode.
-    // Selecting the same file from its beginning for every episode repeats the original bug.
-    val candidates = if (target == null) videos else videos.filter { it.episodes() == setOf(target) }
+    // A file of its own for the episode always wins. A combined file ("S02E07E08") starts at its first episode
+    // (there is no chapter/time metadata to seek by), so it is offered only when no single-episode file exists
+    // and it combines at most [maxCombinedEpisodes].
+    val candidates = if (target == null) videos else videos.filter { it.episodes() == setOf(target) }.ifEmpty {
+        videos.filter { file -> file.episodes().let { target in it && it.size in 2..maxCombinedEpisodes } }
+    }
     val hint = filename?.normalizedPath()?.takeIf { it.isNotBlank() }
 
     fun hinted(items: List<TorrentSelectionFile>): TorrentSelectionFile? {

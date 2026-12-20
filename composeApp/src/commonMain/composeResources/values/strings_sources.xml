@@ -1,0 +1,4 @@
+<resources>
+    <string name="streams_addons_failed_notice">Did not respond: %1$s</string>
+    <string name="streams_addons_failed_retry">Retry</string>
+</resources>

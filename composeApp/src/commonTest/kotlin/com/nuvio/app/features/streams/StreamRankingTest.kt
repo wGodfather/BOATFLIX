@@ -35,10 +35,50 @@ class StreamRankingTest {
         assertEquals(listOf(healthy, huge), listOf(huge, healthy).sortedForSourceListing())
     }
 
-    @Test fun `resolution tier outranks seeder health`() {
-        val fourK = torrent("4K", seeders = 6, bytes = 20 * gigabyte, width = 3840)
+    @Test fun `between healthy sources the resolution tier outranks seeder health`() {
+        val fourK = torrent("4K", seeders = 12, bytes = 20 * gigabyte, width = 3840)
         val fullHd = torrent("Full HD", seeders = 500, bytes = 20 * gigabyte)
         assertEquals(listOf(fourK, fullHd), listOf(fullHd, fourK).sortedForSourceListing())
+    }
+
+    @Test fun `a poorly seeded source is below a healthy one of a lower resolution tier`() {
+        val weakFourK = torrent("Weak 4K", seeders = 9, bytes = 20 * gigabyte, width = 3840)
+        val fullHd = torrent("Full HD", seeders = 10, bytes = 8 * gigabyte)
+        val hd = torrent("HD", seeders = 60, bytes = 4 * gigabyte, width = 1280)
+        assertEquals(listOf(fullHd, hd, weakFourK), listOf(weakFourK, hd, fullHd).sortedForSourceListing())
+        // Among poorly seeded sources the resolution tier decides as before.
+        val weakFullHd = torrent("Weak Full HD", seeders = 9, bytes = 30 * gigabyte)
+        assertEquals(listOf(weakFourK, weakFullHd), listOf(weakFullHd, weakFourK).sortedForSourceListing())
+    }
+
+    @Test fun `a cam release is last among playable sources`() {
+        val cam = torrent("Movie 2024 HDCAM", seeders = 900, bytes = 20 * gigabyte, width = 3840)
+        val weak = torrent("Movie 2024 WEB-DL", seeders = 3, bytes = 2 * gigabyte, width = 1280)
+        val direct = StreamItem(name = "Direct", addonName = "Example", addonId = "addon:example", url = "https://example.invalid/video.m3u8")
+        assertEquals(listOf(weak, direct, cam), listOf(cam, direct, weak).sortedForSourceListing())
+    }
+
+    @Test fun `a bitrate above the comfortable ceiling ranks below one that fits`() {
+        // 120 minutes: the ceiling of 60 Mbit/s is a file of about 50 GiB.
+        val twoHours = StreamRanking(runtimeMinutes = 120)
+        val remux = torrent("Remux", seeders = 80, bytes = 60 * gigabyte, width = 3840)
+        val heavierRemux = torrent("Heavier remux", seeders = 80, bytes = 80 * gigabyte, width = 3840)
+        val encode = torrent("Encode", seeders = 80, bytes = 40 * gigabyte, width = 3840)
+        val webDl = torrent("WEB-DL", seeders = 80, bytes = 20 * gigabyte, width = 3840)
+        val sources = listOf(heavierRemux, webDl, remux, encode)
+        // Under the ceiling the larger one first, above it the lighter one first.
+        assertEquals(listOf(encode, webDl, remux, heavierRemux), sources.sortedForSourceListing(twoHours))
+        // Without a runtime a size is not a rate: the larger file wins as before. A runtime that cannot be one neither.
+        assertEquals(listOf(heavierRemux, remux, encode, webDl), sources.sortedForSourceListing())
+        assertEquals(listOf(heavierRemux, remux, encode, webDl), sources.sortedForSourceListing(StreamRanking(runtimeMinutes = 2)))
+        // The ceiling decides inside a resolution tier and a health bucket only.
+        val fullHd = torrent("Full HD", seeders = 80, bytes = 10 * gigabyte)
+        val lessSeeded = torrent("Less seeded", seeders = 20, bytes = 20 * gigabyte, width = 3840)
+        assertEquals(listOf(remux, lessSeeded, fullHd), listOf(fullHd, lessSeeded, remux).sortedForSourceListing(twoHours))
+
+        assertEquals(COMFORTABLE_BITRATE_BYTES_PER_SECOND, bitrateRank(COMFORTABLE_BITRATE_BYTES_PER_SECOND, isBytesPerSecond = true))
+        assertEquals(-9_000_000.0, bitrateRank(9_000_000.0, isBytesPerSecond = true))
+        assertEquals(9_000_000.0, bitrateRank(9_000_000.0, isBytesPerSecond = false))
     }
 
     @Test fun `inside a health bucket the larger bitrate wins and seeders break the tie`() {
@@ -93,8 +133,8 @@ class StreamRankingTest {
         val healthyPlain = torrent("Movie 1080p WEB-DL", seeders = 80, bytes = 8 * gigabyte)
         assertEquals(listOf(healthyPlain, weakDub), listOf(weakDub, healthyPlain).sortedForSourceListing(turkish))
         val healthyDub = weakDub.copy(seeders = 80)
-        val weakFourK = torrent("Movie 2160p WEB-DL", seeders = 5, bytes = 8 * gigabyte, width = 3840)
-        assertEquals(listOf(weakFourK, healthyDub), listOf(healthyDub, weakFourK).sortedForSourceListing(turkish))
+        val fourK = torrent("Movie 2160p WEB-DL", seeders = 12, bytes = 8 * gigabyte, width = 3840)
+        assertEquals(listOf(fourK, healthyDub), listOf(healthyDub, fourK).sortedForSourceListing(turkish))
     }
 
     @Test fun `a source in another or an unknown language is not penalised`() {

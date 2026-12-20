@@ -2,6 +2,8 @@ package com.nuvio.app.features.streams
 
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 
 /**
  * The listing thresholds, chosen in settings. The defaults are the values that were fixed before they became
@@ -14,6 +16,15 @@ data class StreamListingThresholds(
     /** Also list direct/debrid sources. They carry no seed or size metadata, so those thresholds skip them. */
     val showNonTorrent: Boolean = false,
 )
+
+/**
+ * The thresholds for one request. The size threshold is set with films in mind; an episode is a fraction of a film
+ * (a normal 1080p episode is a few hundred megabytes), so an episode request uses a quarter of it.
+ */
+internal fun StreamListingThresholds.forRequest(isEpisode: Boolean = false): StreamListingThresholds =
+    if (isEpisode) copy(minimumBytes = minimumBytes / EPISODE_SIZE_THRESHOLD_DIVISOR) else this
+
+internal const val EPISODE_SIZE_THRESHOLD_DIVISOR = 4
 
 /** "1080p" for a minimum width as the settings store it. */
 internal fun streamResolutionLabel(width: Int): String = when (width) {
@@ -88,36 +99,77 @@ enum class StreamFilterReason {
     NotTorrent,
     FailedVerification;
 
-    /** Only these may be overridden by "Show anyway". Non-torrent and wrong-file sources stay hidden. */
+    /** The quality thresholds; "Show anyway" may override them, see [FilteredStream.isRevealable]. */
     val isQualityThreshold: Boolean
         get() = this == TooFewSeeders || this == BelowFullHd || this == TooSmall
 }
 
-/** A source the listing policy removed. [needsVerification]: it was skipped before verification ran. */
+/** Why verification refused a source, as far as "Show anyway" needs to tell the refusals apart. */
+enum class StreamVerificationFailure {
+    /** The torrent's file list or its video data did not arrive in time: nothing was found wrong with it. */
+    TimeLimit,
+    /** No file name in the torrent could be matched to the requested title and episode. */
+    FileNameMismatch,
+    /** Anything measured as wrong (duration, container title) or not classified. */
+    Other;
+
+    /** The verifier could not confirm the source, which is not the same as having found it wrong. */
+    val isUnconfirmed: Boolean
+        get() = this == TimeLimit || this == FileNameMismatch
+}
+
+/**
+ * Carries the reason of a refusal from the verifier back to the listing, without widening every verify signature:
+ * the listing puts one note into the coroutine that verifies a source, the verifier writes the first failure into it.
+ */
+internal class StreamVerificationFailureNote : AbstractCoroutineContextElement(StreamVerificationFailureNote) {
+    companion object Key : CoroutineContext.Key<StreamVerificationFailureNote>
+
+    var failure: StreamVerificationFailure? = null
+}
+
+/**
+ * A source the listing policy removed. [needsVerification]: it was skipped before verification ran.
+ * [verificationFailure]: why verification refused it, when the verifier said so.
+ */
 data class FilteredStream(
     val stream: StreamItem,
     val reason: StreamFilterReason,
     val needsVerification: Boolean,
-)
+    val verificationFailure: StreamVerificationFailure? = null,
+) {
+    /**
+     * "Show anyway" may list it: a quality threshold removed it, or it is a torrent the verifier could not confirm
+     * (time limit, file names it could not read). A non-torrent source and one measured as wrong stay hidden.
+     */
+    val isRevealable: Boolean
+        get() = reason.isQualityThreshold || (reason == StreamFilterReason.FailedVerification &&
+            stream.isTorrentStream && verificationFailure?.isUnconfirmed == true)
+}
 
 internal fun List<FilteredStream>.countsByReason(): Map<StreamFilterReason, Int> =
     groupingBy { it.reason }.eachCount()
 
+/** How many sources "Show anyway" can list, see [FilteredStream.isRevealable]. */
 internal fun List<FilteredStream>.qualityThresholdCount(): Int =
-    count { it.reason.isQualityThreshold }
+    count { it.isRevealable }
 
 /**
- * "Show anyway" for the current request: only sources removed by a quality threshold. A source that was
- * skipped before verification is verified now, like a normal one; a failed verification stays hidden.
+ * "Show anyway" for the current request: the [FilteredStream.isRevealable] sources. A source that was skipped
+ * before verification is verified now, like a normal one. A torrent the verifier could not confirm (then or now) is
+ * listed as the provider described it; one it measured as wrong stays hidden.
  */
 internal suspend fun revealQualityFilteredStreams(
     filtered: List<FilteredStream>,
     verify: suspend (StreamItem) -> StreamItem?,
     reveal: (StreamItem) -> Unit,
 ) = coroutineScope {
-    filtered.filter { it.reason.isQualityThreshold }.forEach { hidden ->
-        launch {
-            (if (hidden.needsVerification) verify(hidden.stream) else hidden.stream)?.let(reveal)
+    filtered.filter { it.isRevealable }.forEach { hidden ->
+        val note = StreamVerificationFailureNote()
+        launch(note) {
+            val shown = if (!hidden.needsVerification) hidden.stream else verify(hidden.stream)
+                ?: hidden.stream.takeIf { it.isTorrentStream && note.failure?.isUnconfirmed == true }
+            shown?.let(reveal)
         }
     }
 }
@@ -141,10 +193,12 @@ internal suspend fun publishEligibleStreams(
         if (reason != null) onFiltered(FilteredStream(stream, reason, needsVerification = true))
         reason == null
     }.sortedByDescending { StreamListingPolicy.seedCount(it) ?: 0 }.forEach { stream ->
-        launch {
+        val note = StreamVerificationFailureNote()
+        launch(note) {
             val verified = verify(stream)
             if (verified == null) {
-                onFiltered(FilteredStream(stream, StreamFilterReason.FailedVerification, needsVerification = false))
+                onFiltered(FilteredStream(stream, StreamFilterReason.FailedVerification, needsVerification = false,
+                    verificationFailure = note.failure))
             } else {
                 val reason = StreamListingPolicy.rejectionAfterVerification(verified, thresholds)
                 if (reason == null) publish(verified) else onFiltered(FilteredStream(verified, reason, needsVerification = false))

@@ -1,5 +1,6 @@
 package com.nuvio.app.features.streams
 
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
@@ -83,6 +84,58 @@ class StreamFilterRevealTest {
         }) { revealed += it }
         assertEquals(setOf("Low seeds", "Low seeds wrong"), verified.toSet())
         assertEquals(setOf("Low seeds", "Small", "720p"), revealed.map { it.name }.toSet())
+    }
+
+    @Test fun `a refusal carries the reason of the verifier and only an unconfirmed torrent can be revealed`() = runBlocking {
+        val slow = source(name = "Slow swarm")
+        val unread = source(name = "Unreadable file names")
+        val wrong = source(name = "Wrong duration")
+        val silent = source(name = "No reason given")
+        val filtered = mutableListOf<FilteredStream>()
+        publishEligibleStreams(listOf(slow, unread, wrong, silent), verify = { stream ->
+            // The verifier leaves its reason in the note the listing put into this coroutine.
+            currentCoroutineContext()[StreamVerificationFailureNote]?.failure = when (stream) {
+                slow -> StreamVerificationFailure.TimeLimit
+                unread -> StreamVerificationFailure.FileNameMismatch
+                wrong -> StreamVerificationFailure.Other
+                else -> null
+            }
+            null
+        }, publish = { fail("Nothing was verified") }, onFiltered = { filtered += it })
+        assertEquals(4, filtered.size)
+        assertTrue(filtered.all { it.reason == StreamFilterReason.FailedVerification && !it.needsVerification })
+        assertEquals(StreamVerificationFailure.TimeLimit, filtered.single { it.stream == slow }.verificationFailure)
+        assertEquals(StreamVerificationFailure.FileNameMismatch, filtered.single { it.stream == unread }.verificationFailure)
+        assertEquals(StreamVerificationFailure.Other, filtered.single { it.stream == wrong }.verificationFailure)
+        assertNull(filtered.single { it.stream == silent }.verificationFailure)
+        assertEquals(setOf(slow, unread), filtered.filter { it.isRevealable }.map { it.stream }.toSet())
+        assertEquals(2, filtered.qualityThresholdCount())
+        // They are listed as the provider described them: verifying again would only fail again.
+        val revealed = mutableListOf<StreamItem>()
+        revealQualityFilteredStreams(filtered, verify = { fail("A refused source is not verified again") }) { revealed += it }
+        assertEquals(setOf(slow, unread), revealed.toSet())
+
+        // A direct source stays hidden whatever the reason; so does a torrent that was measured as wrong.
+        fun refused(stream: StreamItem, failure: StreamVerificationFailure?) =
+            FilteredStream(stream, StreamFilterReason.FailedVerification, needsVerification = false, verificationFailure = failure)
+        assertFalse(refused(source(torrent = false), StreamVerificationFailure.TimeLimit).isRevealable)
+        assertFalse(refused(source(torrent = false), StreamVerificationFailure.FileNameMismatch).isRevealable)
+        assertFalse(refused(source(), StreamVerificationFailure.Other).isRevealable)
+        assertFalse(refused(source(), null).isRevealable)
+        assertTrue(refused(source(), StreamVerificationFailure.TimeLimit).isRevealable)
+    }
+
+    @Test fun `show anyway lists a low-seed torrent whose verification ran out of time`() = runBlocking {
+        val slow = FilteredStream(source(name = "Slow", seeders = 1), StreamFilterReason.TooFewSeeders, needsVerification = true)
+        val wrong = FilteredStream(source(name = "Wrong", seeders = 2), StreamFilterReason.TooFewSeeders, needsVerification = true)
+        val slowDirect = FilteredStream(source(name = "Slow direct", torrent = false, width = 1280), StreamFilterReason.BelowFullHd, needsVerification = true)
+        val revealed = mutableListOf<StreamItem>()
+        revealQualityFilteredStreams(listOf(slow, wrong, slowDirect), verify = { stream ->
+            currentCoroutineContext()[StreamVerificationFailureNote]?.failure =
+                if (stream.name == "Wrong") StreamVerificationFailure.Other else StreamVerificationFailure.TimeLimit
+            null
+        }) { revealed += it }
+        assertEquals(listOf(slow.stream), revealed)
     }
 
     @Test fun `revealed sources are never auto-played`() {

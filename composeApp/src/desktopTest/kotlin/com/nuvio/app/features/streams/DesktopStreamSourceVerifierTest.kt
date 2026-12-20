@@ -23,6 +23,48 @@ class DesktopStreamSourceVerifierTest {
         assertNull(selectVerifiedTorrentFile(files, stream, context.copy(episode = 10)))
     }
 
+    @Test fun `season pack files named without the title are selected by folder title and episode`() {
+        val files = listOf(
+            VerifiedTorrentFile(1, "Example Show S01 1080p/S01E01.mkv", 500),
+            VerifiedTorrentFile(2, "Example Show S01 1080p/S01E02.mkv", 600),
+            VerifiedTorrentFile(3, "Example Show S01 1080p/S01E03E04.mkv", 1_200),
+            VerifiedTorrentFile(4, "Example Show S01 1080p/Extras/Interview.mkv", 2_000),
+        )
+        val stream = StreamItem(addonName = "Test", addonId = "test")
+        val context = StreamVerificationContext("series", "tt1234567:1:2", listOf("Example Show"), season = 1, episode = 2)
+        assertEquals(2, selectVerifiedTorrentFile(files, stream, context)?.id)
+        // A combined file serves each of its episodes when none has a file of its own.
+        assertEquals(3, selectVerifiedTorrentFile(files, stream, context.copy(episode = 3))?.id)
+        assertEquals(3, selectVerifiedTorrentFile(files, stream, context.copy(episode = 4))?.id)
+        assertNull(selectVerifiedTorrentFile(files, stream, context.copy(episode = 5)))
+        assertNull(selectVerifiedTorrentFile(files, stream, context.copy(season = 2)))
+    }
+
+    @Test fun `anime files numbered without a season are selected by episode or running number`() {
+        val files = listOf(
+            VerifiedTorrentFile(1, "[Group] Example Show - 06 [1080p].mkv", 500),
+            VerifiedTorrentFile(2, "[Group] Example Show - 07 [1080p].mkv", 500),
+            VerifiedTorrentFile(3, "[Group] Example Show Z - 07 [1080p].mkv", 500),
+        )
+        val stream = StreamItem(addonName = "Test", addonId = "test")
+        val context = StreamVerificationContext("series", "tt1234567:1:7", listOf("Example Show"), season = 1, episode = 7)
+        assertEquals(2, selectVerifiedTorrentFile(files, stream, context)?.id)
+        assertNull(selectVerifiedTorrentFile(files, stream, context.copy(season = 2, episode = 7)))
+        assertEquals(2, selectVerifiedTorrentFile(files, stream, context.copy(season = 2, episode = 3, absoluteEpisode = 7))?.id)
+    }
+
+    @Test fun `running episode number adds up the earlier regular seasons`() {
+        val counts = mapOf(0 to 3, 1 to 25, 2 to 12)
+        assertEquals(5, absoluteEpisode(counts, 1, 5))
+        assertEquals(30, absoluteEpisode(counts, 2, 5))
+        assertEquals(38, absoluteEpisode(counts, 3, 1))
+        assertNull(absoluteEpisode(counts, 4, 1)) // Season 3 is not listed: no guess.
+        assertNull(absoluteEpisode(counts, 0, 1)) // Specials have no running number.
+        assertNull(absoluteEpisode(null, 2, 5))
+        assertNull(absoluteEpisode(counts, null, 5))
+        assertNull(absoluteEpisode(counts, 2, null))
+    }
+
     @Test fun `probe output yields the video stream plus audio and subtitle languages`() {
         val json = """
             {"streams":[

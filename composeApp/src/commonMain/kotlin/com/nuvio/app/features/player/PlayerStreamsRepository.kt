@@ -12,6 +12,7 @@ import com.nuvio.app.features.debrid.DebridStreamPresentation
 import com.nuvio.app.features.debrid.DirectDebridStreamPreparer
 import com.nuvio.app.features.debrid.LocalDebridAvailabilityService
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.parseRuntimeMinutes
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.PluginsUiState
 import com.nuvio.app.features.plugins.pluginContentId
@@ -25,8 +26,9 @@ import com.nuvio.app.features.streams.StreamLoadCompletion
 import com.nuvio.app.features.streams.StreamParser
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.streams.runCatchingUnlessCancelled
-import com.nuvio.app.features.streams.sortedForGroupedDisplay
+import com.nuvio.app.features.streams.sortedForSourceListing
 import com.nuvio.app.features.streams.streamAddonInstanceId
+import com.nuvio.app.features.streams.streamRanking
 import com.nuvio.app.features.streams.toEmptyStateReason
 import com.nuvio.app.features.streams.toPluginProviderGroups
 import com.nuvio.app.features.streams.toStreamItem
@@ -233,6 +235,13 @@ object PlayerStreamsRepository {
         val installedAddons = AddonRepository.uiState.value.addons.enabledAddons()
         PlayerSettingsRepository.ensureLoaded()
         val playerSettings = PlayerSettingsRepository.uiState.value
+        // The panels order each provider's sources like the sources list does (sortedForSourceListing).
+        val rankingMeta = MetaDetailsRepository.uiState.value.meta
+            ?.takeIf { meta -> meta.id == videoId || meta.imdbId == videoId || meta.videos.any { it.id == videoId } }
+        val ranking = playerSettings.streamRanking(
+            runtimeMinutes = rankingMeta?.videos?.firstOrNull { it.id == videoId }?.runtime?.takeIf { it > 0 }
+                ?: parseRuntimeMinutes(rankingMeta?.runtime),
+        )
         val debridSettings = DebridSettingsRepository.snapshot()
         val pluginScrapers = if (AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.getEnabledScrapersForType(type)
@@ -482,7 +491,10 @@ object PlayerStreamsRepository {
             repeat(totalTasks) {
                 when (val completion = completions.receive()) {
                     is StreamLoadCompletion.Addon -> {
-                        publishStreamGroupAfterCacheCheck(completion.group)
+                        // Ranked before the debrid presentation, as in the sources list.
+                        publishStreamGroupAfterCacheCheck(
+                            completion.group.copy(streams = completion.group.streams.sortedForSourceListing(ranking)),
+                        )
                     }
 
                     is StreamLoadCompletion.PluginScraper -> {
@@ -501,7 +513,7 @@ object PlayerStreamsRepository {
                                         val mergedStreams = if (completion.streams.isEmpty()) {
                                             group.streams
                                         } else {
-                                            (group.streams + completion.streams).sortedForGroupedDisplay()
+                                            (group.streams + completion.streams).sortedForSourceListing(ranking)
                                         }
                                         val stillLoading = remaining > 0
                                         val finalError = if (mergedStreams.isEmpty() && !stillLoading) {

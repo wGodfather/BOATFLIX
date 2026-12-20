@@ -1,0 +1,3 @@
+<resources>
+    <string name="settings_streams_min_size_episode_note">Episodes are held to a quarter of this size.</string>
+</resources>

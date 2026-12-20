@@ -4,6 +4,8 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.addons.MANIFEST_WAIT_FOR_SOURCES_MS
+import com.nuvio.app.features.addons.hasManifestsStillLoading
 import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.addons.fetchAddonResponseText
@@ -12,6 +14,7 @@ import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DebridStreamPresentation
 import com.nuvio.app.features.debrid.LocalDebridAvailabilityService
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.parseRuntimeMinutes
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.pluginContentId
@@ -79,7 +82,7 @@ object StreamsRepository {
         )
     }
 
-    private fun load(type: String, videoId: String, parentMetaId: String?, season: Int?, episode: Int?, manualSelection: Boolean, forceRefresh: Boolean) {
+    private fun load(type: String, videoId: String, parentMetaId: String?, season: Int?, episode: Int?, manualSelection: Boolean, forceRefresh: Boolean, manifestsAwaited: Boolean = false) {
         val pluginUiState = if (AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.initialize()
             PluginRepository.uiState.value
@@ -95,12 +98,14 @@ object StreamsRepository {
         )
         PlayerSettingsRepository.ensureLoaded()
         val playerSettings = PlayerSettingsRepository.uiState.value
-        val listingThresholds = playerSettings.streamListingThresholds()
+        // An episode is a fraction of a film: it is held to a quarter of the size threshold.
+        val listingThresholds = playerSettings.streamListingThresholds().forRequest(isEpisode = season != null && episode != null)
         // Changed listing thresholds are a different request: the sources are filtered again.
         val requestKey = "$requestToken::pluginsGrouped=${pluginUiState.groupStreamsByRepository}::listing=$listingThresholds"
         val currentState = _uiState.value
         if (
             !forceRefresh &&
+            !manifestsAwaited &&
             activeRequestKey == requestKey &&
             (currentState.groups.isNotEmpty() || currentState.emptyStateReason != null || currentState.isAnyLoading)
         ) {
@@ -115,7 +120,7 @@ object StreamsRepository {
         val ranking = playerSettings.streamRanking(
             runtimeMinutes = MetaDetailsRepository.uiState.value.meta
                 ?.takeIf { it.id == videoId || it.id == parentMetaId || it.imdbId == videoId.substringBefore(':') }
-                ?.runtime?.let { Regex("[0-9]+").find(it)?.value?.toIntOrNull() },
+                ?.runtime?.let(::parseRuntimeMinutes),
         )
         // Every state of this request carries the thresholds and the source order it is loaded with.
         val requestState = StreamsUiState(requestToken = requestToken, listingThresholds = listingThresholds, ranking = ranking)
@@ -168,7 +173,7 @@ object StreamsRepository {
                 val meta = MetaDetailsRepository.uiState.value.meta
                 val context = StreamVerificationContext(type, videoId, listOfNotNull(meta?.name),
                     meta?.releaseInfo?.take(4)?.toIntOrNull(), season, episode,
-                    meta?.runtime?.let { Regex("[0-9]+").find(it)?.value?.toIntOrNull() })
+                    meta?.runtime?.let(::parseRuntimeMinutes))
                 val prepared = if (StreamSourceVerifier.enabled) StreamSourceVerifier.prepareContext(context) else context
                 revealVerify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, prepared, listingThresholds) else stream }
                 publishEligibleStreams(embeddedStreams,
@@ -189,6 +194,32 @@ object StreamsRepository {
                         current.copy(groups = finished, isAnyLoading = false,
                             emptyStateReason = finished.toEmptyStateReason(false, current.filteredStreams.size))
                     }
+                }
+            }
+            return
+        }
+
+        if (!manifestsAwaited && AddonRepository.uiState.value.addons.hasManifestsStillLoading()) {
+            // An addon whose manifest is still loading is waited for (bounded) instead of being skipped.
+            val pendingAddons = AddonRepository.uiState.value.addons.filter { it.enabled && it.manifest == null && it.isRefreshing }
+            _uiState.update { current ->
+                current.copy(
+                    groups = pendingAddons.map { addon ->
+                        AddonStreamGroup(
+                            addonName = addon.displayTitle,
+                            addonId = "pending-manifest:${addon.manifestUrl}",
+                            streams = emptyList(),
+                            isLoading = true,
+                        )
+                    },
+                    isAnyLoading = true,
+                    autoPlayDecided = true,
+                )
+            }
+            activeJob = scope.launch {
+                AddonRepository.awaitPendingManifests(MANIFEST_WAIT_FOR_SOURCES_MS)
+                if (activeRequestKey == requestKey) {
+                    load(type, videoId, parentMetaId, season, episode, manualSelection, forceRefresh, manifestsAwaited = true)
                 }
             }
             return
@@ -272,7 +303,7 @@ object StreamsRepository {
             val verificationContext = async { StreamSourceVerifier.prepareContext(StreamVerificationContext(
                 type = type, videoId = videoId, titles = listOfNotNull(meta?.name),
                 year = meta?.releaseInfo?.take(4)?.toIntOrNull(), season = season, episode = episode,
-                runtimeMinutes = meta?.runtime?.let { Regex("[0-9]+").find(it)?.value?.toIntOrNull() },
+                runtimeMinutes = meta?.runtime?.let(::parseRuntimeMinutes),
             )) }
             revealVerify = { stream -> if (StreamSourceVerifier.enabled) prepareStreamForListing(stream, verificationContext.await(), listingThresholds) else stream }
             // Per-source completions can arrive in a burst (especially on mobile).

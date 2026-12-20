@@ -25,6 +25,7 @@ import com.nuvio.app.features.debrid.toastMessage
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.p2p.P2pConsentDialog
 import com.nuvio.app.features.p2p.P2pSettingsRepository
+import com.nuvio.app.features.player.PlayerAutoPlayFallbackStore
 import com.nuvio.app.features.player.PlayerLaunch
 import com.nuvio.app.features.player.PlayerLaunchStore
 import com.nuvio.app.features.player.PlayerSettingsRepository
@@ -81,6 +82,8 @@ internal fun StreamDestination(
     var autoPlayNavigationStarted by remember(route.launchId) { mutableStateOf(false) }
     var resolvingDebridStream by rememberSaveable(route.launchId) { mutableStateOf(false) }
     var pendingP2pStreamOpen by remember { mutableStateOf<PendingP2pStreamOpen?>(null) }
+    // The ranked sources after the one auto-play chose; the player tries them if that one fails before it plays.
+    var autoPlayFallbackCandidates by remember(route.launchId) { mutableStateOf<List<StreamItem>>(emptyList()) }
     val shouldResolveEpisodeVideoId =
         launch.parentMetaId != null &&
             launch.seasonNumber != null &&
@@ -228,6 +231,11 @@ internal fun StreamDestination(
         )
 
         autoPlayNavigationStarted = replaceStreamRoute
+        // Only auto-play hands the player further sources: a source the user picked never switches on its own.
+        PlayerAutoPlayFallbackStore.arm(
+            sourceUrl = sentinelUrl,
+            candidates = if (replaceStreamRoute) autoPlayFallbackCandidates else emptyList(),
+        )
         val launchId = PlayerLaunchStore.put(playerLaunch)
         StreamsRepository.cancelLoading()
         navController.navigate(PlayerRoute(launchId = launchId, title = playerLaunch.title)) {
@@ -395,6 +403,9 @@ internal fun StreamDestination(
         if (autoPlayHandled) return@LaunchedEffect
         if (streamsUiState.requestToken != expectedStreamsRequestToken) return@LaunchedEffect
         val selectedStream = streamsUiState.autoPlayStream ?: return@LaunchedEffect
+        val fallbackCandidates = streamsUiState.autoPlayCandidates.let { candidates ->
+            candidates.drop(candidates.indexOf(selectedStream) + 1)
+        }
         val stream = if (DirectDebridPlaybackResolver.shouldResolveToPlayableStream(selectedStream)) {
             StreamsRepository.setOverlayVisible(true, getString(Res.string.debrid_resolving_stream))
             when (
@@ -430,6 +441,7 @@ internal fun StreamDestination(
         val resume = launchResumeState()
         if (sourceUrl == null && stream.needsLocalDebridResolve && stream.p2pInfoHash != null) {
             autoPlayHandled = true
+            autoPlayFallbackCandidates = fallbackCandidates
             requestOrOpenP2pStream(
                 stream = stream,
                 resolvedResumePositionMs = resume.positionMs,
@@ -507,6 +519,7 @@ internal fun StreamDestination(
         StreamsRepository.consumeAutoPlay()
         StreamsRepository.cancelLoading()
         autoPlayNavigationStarted = true
+        PlayerAutoPlayFallbackStore.arm(sourceUrl = sourceUrl, candidates = fallbackCandidates)
         val launchId = PlayerLaunchStore.put(playerLaunch)
         navController.navigate(PlayerRoute(launchId = launchId, title = playerLaunch.title)) {
             popUpTo<StreamRoute> { inclusive = true }

@@ -303,11 +303,44 @@ class StreamAutoPlaySelectorTest {
     }
 
     @Test
-    fun `resolution tier still decides before seeder health`() {
-        val fourK = torrent(name = "4K", seeders = 6, gigabytes = 20, width = 3840)
+    fun `resolution tier still decides before seeder health between healthy torrents`() {
+        val fourK = torrent(name = "4K", seeders = 12, gigabytes = 20, width = 3840)
         val fullHd = torrent(name = "Full HD", seeders = 500, gigabytes = 20)
 
         assertEquals(fourK, firstStream(listOf(fullHd, fourK)).stream)
+    }
+
+    @Test
+    fun `a poorly seeded torrent does not outrank a healthy one of a lower resolution tier`() {
+        val weakFourK = torrent(name = "4K", seeders = 6, gigabytes = 20, width = 3840)
+        val fullHd = torrent(name = "Full HD", seeders = 500, gigabytes = 20)
+
+        val evaluation = firstStream(listOf(weakFourK, fullHd))
+
+        assertEquals(fullHd, evaluation.stream)
+        assertEquals(listOf(fullHd, weakFourK), evaluation.readyStreams)
+    }
+
+    @Test
+    fun `a cam release is tried last`() {
+        val cam = torrent(name = "Movie HDCAM", seeders = 900, gigabytes = 20, width = 3840)
+        val webDl = torrent(name = "Movie WEB-DL", seeders = 20, gigabytes = 5)
+
+        val evaluation = firstStream(listOf(cam, webDl))
+
+        assertEquals(webDl, evaluation.stream)
+        assertEquals(listOf(webDl, cam), evaluation.readyStreams)
+        assertEquals(cam, firstStream(listOf(cam)).stream)
+    }
+
+    @Test
+    fun `a file above the comfortable bitrate is tried after one that fits`() {
+        val remux = torrent(name = "Remux", seeders = 60, gigabytes = 60)
+        val encode = torrent(name = "Encode", seeders = 60, gigabytes = 20)
+
+        assertEquals(remux, firstStream(listOf(encode, remux)).stream)
+        val evaluation = firstStream(listOf(remux, encode), ranking = StreamRanking(runtimeMinutes = 120))
+        assertEquals(listOf(encode, remux), evaluation.readyStreams)
     }
 
     @Test

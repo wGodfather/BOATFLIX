@@ -18,6 +18,7 @@ import com.nuvio.app.features.streams.StreamAutoPlaySource
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamListingPolicy
 import com.nuvio.app.features.streams.streamAutoPlayMaxBytes
+import com.nuvio.app.features.streams.forRequest
 import com.nuvio.app.features.streams.streamListingThresholds
 import com.nuvio.app.features.streams.streamRanking
 import kotlinx.coroutines.CompletableDeferred
@@ -153,7 +154,9 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             .map { it.displayTitle }
             .toSet()
         val debridSettings = DebridSettingsRepository.snapshot()
-        val ranking = settings.streamRanking()
+        // The episode's runtime turns sizes into bitrates, as in the sources list: without it the order
+        // could not hold a file against the comfortable bitrate ceiling.
+        val ranking = settings.streamRanking(runtimeMinutes = nextVideo.runtime?.takeIf { it > 0 })
         val maxFileBytes = settings.streamAutoPlayMaxBytes()
 
         val timeoutSeconds = settings.streamAutoPlayTimeoutSeconds
@@ -178,9 +181,9 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             settleAutoSelect()
         }
 
-        // The episode panel's sources are not filtered like the sources screen, and ranking puts resolution
-        // first: without the listing filter a dead 2160p torrent would beat a healthy 1080p one.
-        val listingThresholds = settings.streamListingThresholds()
+        // The episode panel's sources are not filtered like the sources screen: without the listing filter a
+        // source the sources screen hides (too few seeders, too small, below the minimum resolution) could win.
+        val listingThresholds = settings.streamListingThresholds().forRequest(isEpisode = true)
         fun trySelectStream(streams: List<StreamItem>): StreamItem? =
             StreamAutoPlaySelector.selectAutoPlayStream(
                 streams = streams

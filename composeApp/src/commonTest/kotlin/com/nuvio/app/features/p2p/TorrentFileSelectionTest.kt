@@ -47,17 +47,42 @@ class TorrentFileSelectionTest {
         }
     }
 
-    @Test fun alternateEpisodeNamesUseNumericBoundariesAndCombinedFilesAreNotGuessed() {
+    @Test fun alternateEpisodeNamesUseNumericBoundaries() {
         for (name in listOf("Show.2x08.mkv", "Show.S2E8.mkv", "Show.S02E08/video.mkv")) {
             assertEquals(4, selectTorrentFile(listOf(TorrentSelectionFile(4, name, 100)), season = 2, episode = 8).index)
         }
         assertFailsWith<IllegalStateException> {
             selectTorrentFile(listOf(TorrentSelectionFile(4, "Show.2x080.mkv", 100)), season = 2, episode = 8)
         }
-        for (name in listOf("Show.S02E07E08.mkv", "Show.S02E07-E09.mkv", "Show.S02E07-S02E09.mkv")) {
-            assertFailsWith<IllegalStateException> {
-                selectTorrentFile(listOf(TorrentSelectionFile(4, name, 100)), season = 2, episode = 8)
-            }
+    }
+
+    @Test fun combinedFileIsSelectedOnlyWithoutAFileOfItsOwn() {
+        val single = TorrentSelectionFile(9, "Show.S02E08.mkv", 50)
+        for (name in listOf("Show.S02E07E08.mkv", "Show.S02E07-E08.mkv", "Show.S02E07-08.mkv", "Show.S02E07-E09.mkv", "Show.2x07-08.mkv")) {
+            val combined = TorrentSelectionFile(4, name, 100)
+            assertEquals(4, selectTorrentFile(listOf(combined), season = 2, episode = 7).index, name)
+            assertEquals(4, selectTorrentFile(listOf(combined), season = 2, episode = 8).index, name)
+            assertFailsWith<IllegalStateException>(name) { selectTorrentFile(listOf(combined), season = 2, episode = 10) }
+            assertFailsWith<IllegalStateException>(name) { selectTorrentFile(listOf(combined), season = 1, episode = 8) }
+            // The episode's own file wins, also over a hint and an index that name the combined one.
+            assertEquals(9, selectTorrentFile(listOf(combined, single), season = 2, episode = 8).index, name)
+            assertEquals(9, selectTorrentFile(listOf(combined, single), 4, name, 2, 8).index, name)
+            assertEquals(4, selectTorrentFile(listOf(combined, single), season = 2, episode = 7).index, name)
+        }
+        // More than four episodes in one file is a whole season: it would always start at its first episode.
+        assertFailsWith<IllegalStateException> {
+            selectTorrentFile(listOf(TorrentSelectionFile(4, "Show.S02E01-E10.mkv", 100)), season = 2, episode = 8)
+        }
+        // Two separate labels are not a range.
+        assertFailsWith<IllegalStateException> {
+            selectTorrentFile(listOf(TorrentSelectionFile(4, "Show.S02E07-S02E09.mkv", 100)), season = 2, episode = 8)
+        }
+    }
+
+    @Test fun releaseLabelAfterTheEpisodeIsNotASecondEpisode() {
+        val next = TorrentSelectionFile(5, "Show.S02E09.mkv", 100)
+        for (name in listOf("[Group] Show - S02E08 - 720p.mkv", "Show.S02E08-480p.mkv", "Show S02E08 - 1080p.mkv", "Show.S02E08-GROUP.mkv")) {
+            assertEquals(4, selectTorrentFile(listOf(TorrentSelectionFile(4, name, 100), next), season = 2, episode = 8).index, name)
         }
     }
 
