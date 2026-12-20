@@ -135,7 +135,8 @@ internal class TmdbCatalogClient(
             throw cancelled
         } catch (_: Exception) {
             // A real TMDB ID is usable by plugins. Never fabricate an IMDb ID from a TMDB number.
-            "tmdb:$tmdbId"
+            // A failed lookup is not cached: the next request asks again instead of keeping the downgrade.
+            return "tmdb:$tmdbId"
         }
         mappingMutex.withLock {
             imdbIds[key] = id
@@ -154,9 +155,21 @@ internal class TmdbCatalogClient(
         val genre = extra["genre"]?.takeIf { it.isNotBlank() }?.let {
             tmdbGenres(type)[it] ?: error("Bilinmeyen tür: $it")
         }
+        val parsedSearch = search?.let(::parseTmdbSearchQuery)
+        // An IMDb ID or a TMDB link names one title: it is looked up directly and has no further pages.
+        if (parsedSearch is TmdbSearchQuery.ImdbId || parsedSearch is TmdbSearchQuery.TmdbLink) {
+            val found = if (page == 1) directLookup(type, media, requireNotNull(parsedSearch), refresh) else null
+            return@coroutineScope catalogEnvelope(listOfNotNull(found), null)
+        }
+        val yearParam = if (media == "movie") "year" else "first_air_date_year"
         val params = linkedMapOf("page" to page.toString(), "include_adult" to "false")
         val endpoint = if (search != null) {
-            params["query"] = search
+            if (parsedSearch is TmdbSearchQuery.TitleWithYear) {
+                params["query"] = parsedSearch.title
+                params[yearParam] = parsedSearch.year.toString()
+            } else {
+                params["query"] = search
+            }
             "search/$media"
         } else if (id == "tmdb_now_playing" && genre == null) {
             "movie/now_playing"
@@ -177,7 +190,12 @@ internal class TmdbCatalogClient(
             }
             "discover/$media"
         }
-        val data = request(endpoint, params, refresh)
+        var data = request(endpoint, params, refresh)
+        // "blade runner 2049": the year-filtered title finds nothing, so the text is searched as typed.
+        // Only a search without any hit falls back, so later pages of a year-filtered search stay filtered.
+        if (parsedSearch is TmdbSearchQuery.TitleWithYear && data.hasNoSearchHits()) {
+            data = request(endpoint, params - yearParam + ("query" to parsedSearch.original), refresh)
+        }
         val raw = data.array("results").mapNotNull { it as? JsonObject }.drop(skip % 20)
         val items = raw.filter { item ->
             val genres = item.array("genre_ids").mapNotNull { it.jsonPrimitive.intOrNull }
@@ -190,6 +208,43 @@ internal class TmdbCatalogClient(
         val totalPages = data["total_pages"]?.jsonPrimitive?.intOrNull ?: page
         catalogEnvelope(items, (page * 20).takeIf { page < totalPages.coerceAtMost(500) })
     }
+
+    private suspend fun loadSeasonEpisodes(tmdbId: String, number: Int, refresh: Boolean): JsonArray? {
+        repeat(2) {
+            try {
+                return request("tv/$tmdbId/season/$number", refresh = refresh).array("episodes")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Retried once; a second failure leaves this season out.
+            }
+        }
+        return null
+    }
+
+    private sealed interface SeasonEpisodes {
+        data class Loaded(val season: JsonObject, val number: Int, val episodes: JsonArray) : SeasonEpisodes
+        data object Failed : SeasonEpisodes
+        data object Skipped : SeasonEpisodes
+    }
+
+    private suspend fun directLookup(type: String, media: String, query: TmdbSearchQuery, refresh: Boolean): JsonObject? =
+        when (query) {
+            is TmdbSearchQuery.ImdbId -> {
+                val found = request("find/${query.id}", mapOf("external_source" to "imdb_id"), refresh)
+                (found.array(if (media == "movie") "movie_results" else "tv_results").firstOrNull() as? JsonObject)
+                    ?.let { preview(it, type, query.id) }
+            }
+            is TmdbSearchQuery.TmdbLink -> if (query.media != media) null else {
+                val details = request("$media/${query.id}", refresh = refresh)
+                // Details carry genre objects where search results carry genre_ids.
+                val item = JsonObject(details + ("genre_ids" to JsonArray(details.array("genres").mapNotNull {
+                    (it as? JsonObject)?.get("id") as? JsonPrimitive
+                })))
+                preview(item, type, mediaId(media, query.id, refresh))
+            }
+            else -> null
+        }
 
     suspend fun meta(type: String, id: String, refresh: Boolean = false): JsonObject = coroutineScope {
         val media = if (type == "movie") "movie" else "tv"
@@ -210,25 +265,47 @@ internal class TmdbCatalogClient(
             val role = jobs.firstOrNull { it in listOf("Director", "Writer", "Screenplay") } ?: return@mapNotNull null
             tmdbPersonMeta(person, if (role == "Screenplay") "Writer" else role)
         } + details.array("created_by").mapNotNull { it as? JsonObject }.map { tmdbPersonMeta(it, "Creator") }
-        val videos = if (type == "series") {
-            seasons.map { season -> async {
-                val number = season["season_number"]?.jsonPrimitive?.intOrNull ?: return@async emptyList<JsonObject>()
-                request("tv/$tmdbId/season/$number", refresh = refresh).array("episodes").mapNotNull { episode ->
-                    val ep = episode as? JsonObject ?: return@mapNotNull null
-                    val n = ep["episode_number"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
-                    buildJsonObject {
-                        put("id", "$actualId:$number:$n"); put("title", ep.text("name") ?: localizedEpisodeFallbackTitle(n))
-                        put("season", number); put("episode", n)
-                        ep.text("air_date")?.let { put("released", "${it}T00:00:00.000Z") }
-                        ep.text("overview")?.let { put("overview", it) }
-                        image(ep.text("still_path"), "w500")?.let { put("thumbnail", it) }
-                        image(season.text("poster_path"), "w500")?.let { put("seasonPoster", it) }
-                    }
-                }
-            } }.awaitAll().flatten()
+        // No Turkish overview: one English request fills it, and its failure leaves the overview empty.
+        val englishOverview = if (details.text("overview") == null && !language.startsWith("en")) {
+            try {
+                request("$media/$tmdbId", mapOf("language" to "en-US"), refresh).text("overview")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        } else null
+        // A season that fails twice is left out instead of failing the whole series.
+        // Every season failing still fails the meta, so the screen offers a retry instead of no episodes.
+        val seasonResults = if (type == "series") {
+            seasons.map { season -> async<SeasonEpisodes> {
+                val number = season["season_number"]?.jsonPrimitive?.intOrNull ?: return@async SeasonEpisodes.Skipped
+                loadSeasonEpisodes(tmdbId, number, refresh)?.let { SeasonEpisodes.Loaded(season, number, it) }
+                    ?: SeasonEpisodes.Failed
+            } }.awaitAll()
         } else emptyList()
+        if (seasonResults.none { it is SeasonEpisodes.Loaded } && seasonResults.any { it is SeasonEpisodes.Failed }) {
+            error("TMDB sezon bilgisi alınamadı")
+        }
+        val videos = seasonResults.filterIsInstance<SeasonEpisodes.Loaded>().flatMap { loaded ->
+            val season = loaded.season
+            val number = loaded.number
+            loaded.episodes.mapNotNull { episode ->
+                val ep = episode as? JsonObject ?: return@mapNotNull null
+                val n = ep["episode_number"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                buildJsonObject {
+                    put("id", "$actualId:$number:$n"); put("title", ep.text("name") ?: localizedEpisodeFallbackTitle(n))
+                    put("season", number); put("episode", n)
+                    ep.text("air_date")?.let { put("released", "${it}T00:00:00.000Z") }
+                    ep.text("overview")?.let { put("overview", it) }
+                    image(ep.text("still_path"), "w500")?.let { put("thumbnail", it) }
+                    image(season.text("poster_path"), "w500")?.let { put("seasonPoster", it) }
+                }
+            }
+        }
         val meta = buildJsonObject {
             preview(details, type, actualId).forEach { (key, value) -> put(key, value) }
+            englishOverview?.let { put("description", it) }
             put("tmdbId", tmdbId); put("originalName", details.text(if (type == "movie") "original_title" else "original_name") ?: "")
             if (actualId.startsWith("tt")) put("imdb_id", actualId)
             put("genres", JsonArray(genres.map(::JsonPrimitive)))
@@ -251,7 +328,9 @@ internal class TmdbCatalogClient(
     }
 
     private fun preview(item: JsonObject, type: String, id: String): JsonObject = buildJsonObject {
-        put("id", id); put("type", type); put("name", item.text(if (type == "movie") "title" else "name") ?: "")
+        // A title without a Turkish translation falls back to its original title instead of a blank card.
+        put("id", id); put("type", type)
+        put("name", item.text(if (type == "movie") "title" else "name") ?: item.text(if (type == "movie") "original_title" else "original_name") ?: "")
         image(item.text("poster_path"), "w500")?.let { put("poster", it) }
         image(item.text("backdrop_path"), "w1280")?.let { put("background", it) }
         item.text("overview")?.let { put("description", it) }
@@ -275,3 +354,5 @@ internal class TmdbCatalogClient(
 
 private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 private fun JsonObject.array(key: String): JsonArray = this[key] as? JsonArray ?: JsonArray(emptyList())
+private fun JsonObject.hasNoSearchHits(): Boolean =
+    array("results").isEmpty() && ((this["total_results"] as? JsonPrimitive)?.intOrNull ?: 0) == 0

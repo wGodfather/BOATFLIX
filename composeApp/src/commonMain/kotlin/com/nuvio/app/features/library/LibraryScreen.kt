@@ -160,6 +160,10 @@ fun LibraryScreen(
     var selectedCloudItemKey by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedLibrarySectionKey by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedLibraryType by rememberSaveable { mutableStateOf<String?>(null) }
+    var libraryFilterQuery by rememberSaveable { mutableStateOf("") }
+    val filteredLibrarySections = remember(uiState.sections, libraryFilterQuery) {
+        filterLibrarySectionsByTitle(uiState.sections, libraryFilterQuery)
+    }
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     ScreenActivityEffect(listState) { screenActive ->
@@ -177,10 +181,15 @@ fun LibraryScreen(
     }
     val providerOrders = rememberLibraryProviderOrders(uiState.sourceMode, orderListKeys, effectiveSortOption)
     val visibleSortOption = if (providerOrders.failed) LibrarySortOption.DEFAULT else effectiveSortOption
-    val sortedSections = remember(uiState.sections, displaySettings, uiState.sourceMode, sourceMode, providerOrders) {
+    val sortedSections = remember(filteredLibrarySections, displaySettings, uiState.sourceMode, sourceMode, providerOrders) {
         if (sourceMode == LibraryViewMode.Saved && displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) {
             sortLibrarySections(
-                sections = uiState.sections,
+                // While filtering, a row without a matching title is hidden.
+                sections = if (libraryFilterQuery.isBlank()) {
+                    filteredLibrarySections
+                } else {
+                    filteredLibrarySections.filter { it.items.isNotEmpty() }
+                },
                 selected = visibleSortOption,
                 sourceMode = uiState.sourceMode,
                 providerOrders = providerOrders.ranks,
@@ -190,7 +199,7 @@ fun LibraryScreen(
         }
     }
     val verticalProjection = remember(
-        uiState.sections,
+        filteredLibrarySections,
         uiState.sourceMode,
         selectedLibrarySectionKey,
         selectedLibraryType,
@@ -200,7 +209,7 @@ fun LibraryScreen(
     ) {
         if (sourceMode == LibraryViewMode.Saved && displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
             buildLibraryVerticalProjection(
-                sections = uiState.sections,
+                sections = filteredLibrarySections,
                 sourceMode = uiState.sourceMode,
                 selectedSectionKey = selectedLibrarySectionKey,
                 selectedType = selectedLibraryType,
@@ -481,6 +490,14 @@ fun LibraryScreen(
                     }
 
                     else -> {
+                        item(key = "library-title-filter") {
+                            CloudLibrarySearchField(
+                                query = libraryFilterQuery,
+                                onQueryChange = { libraryFilterQuery = it },
+                                placeholder = stringResource(Res.string.library_filter_placeholder),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            )
+                        }
                         item(
                             key = "library-saved-controls:${uiState.sourceMode}:" +
                                 "${displaySettings.layoutMode}:$effectiveSortOption",
@@ -499,6 +516,19 @@ fun LibraryScreen(
                                 modifier = libraryContentTransitionModifier()
                                     .padding(horizontal = 16.dp),
                             )
+                        }
+                        val filterHasNoMatches = libraryFilterQuery.isNotBlank() && when (displaySettings.layoutMode) {
+                            LibraryLayoutMode.HORIZONTAL -> sortedSections.isEmpty()
+                            LibraryLayoutMode.VERTICAL -> verticalProjection.entries.isEmpty()
+                        }
+                        if (filterHasNoMatches) {
+                            item(key = "library-title-filter-empty") {
+                                HomeEmptyStateCard(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    title = stringResource(Res.string.library_filter_no_matches_title),
+                                    message = stringResource(Res.string.library_filter_no_matches_message),
+                                )
+                            }
                         }
                         when (displaySettings.layoutMode) {
                             LibraryLayoutMode.HORIZONTAL -> librarySections(
@@ -688,6 +718,7 @@ private fun CloudLibrarySearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    placeholder: String = stringResource(Res.string.cloud_library_search_label),
 ) {
     OutlinedTextField(
         value = query,
@@ -695,7 +726,7 @@ private fun CloudLibrarySearchField(
         modifier = modifier.fillMaxWidth().tvTextField(),
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
-        placeholder = { Text(stringResource(Res.string.cloud_library_search_label)) },
+        placeholder = { Text(placeholder) },
         leadingIcon = {
             Icon(
                 imageVector = Icons.Rounded.Search,

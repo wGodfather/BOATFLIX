@@ -1,0 +1,5 @@
+<resources>
+    <string name="library_filter_placeholder">Kitaplıkta ara</string>
+    <string name="library_filter_no_matches_title">Eşleşen başlık yok</string>
+    <string name="library_filter_no_matches_message">Bu listede aramanızla eşleşen bir şey yok. Yazımı kontrol edin veya aramayı temizleyin.</string>
+</resources>

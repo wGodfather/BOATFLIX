@@ -2478,6 +2478,7 @@ private fun ConfiguredMetaSections(
                     isMdbListActive = isMdbListActive,
                     horizontalScrollPadding = horizontalScrollPadding,
                 )
+                com.nuvio.app.features.details.components.DetailWatchProvidersSection(meta = meta)
             }
             MetaScreenSectionKey.PRODUCTION -> {
                 if (hasProductionSection) {

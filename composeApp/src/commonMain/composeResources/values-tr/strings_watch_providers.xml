@@ -1,0 +1,6 @@
+<resources>
+    <string name="watch_providers_title">Nerede izlenir</string>
+    <string name="watch_providers_subscription">Abonelik</string>
+    <string name="watch_providers_rent_buy">Kirala / satın al</string>
+    <string name="watch_providers_source">Kaynak: JustWatch</string>
+</resources>

@@ -150,6 +150,26 @@ class SearchRequestStateTest {
         }
     }
 
+    @Test
+    fun `nothing found with a failed backend offers retry instead of no results`() {
+        assertEquals(
+            SearchEmptyStateReason.RequestFailed,
+            searchEmptyStateReason(hasSections = false, hasPendingAddonManifests = false, anyRequestFailed = true),
+        )
+        assertEquals(
+            SearchEmptyStateReason.NoResults,
+            searchEmptyStateReason(hasSections = false, hasPendingAddonManifests = false, anyRequestFailed = false),
+        )
+        assertEquals(
+            null,
+            searchEmptyStateReason(hasSections = true, hasPendingAddonManifests = false, anyRequestFailed = true),
+        )
+        assertEquals(
+            null,
+            searchEmptyStateReason(hasSections = false, hasPendingAddonManifests = true, anyRequestFailed = true),
+        )
+    }
+
     private fun discoverCatalog(key: String, type: String): DiscoverCatalogOption =
         DiscoverCatalogOption(
             key = key,

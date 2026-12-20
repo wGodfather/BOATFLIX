@@ -161,5 +161,135 @@ class TmdbCatalogTransportTest {
         assertEquals(2, meta.cast.map { it.photo }.distinct().size)
     }
 
+    @Test fun `trailing year filters the search and an empty filtered search retries the text as typed`() = runBlocking {
+        val urls = mutableListOf<Url>()
+        val client = client { url ->
+            urls += url
+            when {
+                url.encodedPath.endsWith("external_ids") -> """{"imdb_id":"tt1856101"}"""
+                url.parameters["year"] == "2049" -> """{"page":1,"total_pages":0,"total_results":0,"results":[]}"""
+                else -> """{"page":1,"total_pages":1,"total_results":1,"results":[{"id":335984,"title":"Blade Runner 2049","genre_ids":[]}]}"""
+            }
+        }
+        val items = HomeCatalogParser.parseCatalog(client.catalog("movie", "tmdb_trending_movies", mapOf("search" to "blade runner 2049")).toString())
+        assertEquals(listOf("Blade Runner 2049"), items.map { it.name })
+        val searches = urls.filter { it.encodedPath == "/3/search/movie" }
+        assertEquals(listOf("blade runner", "blade runner 2049"), searches.map { it.parameters["query"] })
+        assertEquals(listOf("2049", null), searches.map { it.parameters["year"] })
+    }
+
+    @Test fun `series search uses first air date year and keeps the filter when it finds something`() = runBlocking {
+        val urls = mutableListOf<Url>()
+        val client = client { url ->
+            urls += url
+            if (url.encodedPath.endsWith("external_ids")) """{"imdb_id":null}"""
+            else """{"page":1,"total_pages":1,"total_results":1,"results":[{"id":1,"name":"Dune","genre_ids":[]}]}"""
+        }
+        client.catalog("series", "tmdb_popular_series", mapOf("search" to "dune (2021)"))
+        val search = urls.single { it.encodedPath == "/3/search/tv" }
+        assertEquals("dune", search.parameters["query"])
+        assertEquals("2021", search.parameters["first_air_date_year"])
+    }
+
+    @Test fun `IMDb ID search finds the title through TMDB find`() = runBlocking {
+        val client = client { url ->
+            assertEquals("/3/find/tt1160419", url.encodedPath)
+            assertEquals("imdb_id", url.parameters["external_source"])
+            """{"movie_results":[{"id":438631,"title":"Dune: Çöl Gezegeni","genre_ids":[878]}],"tv_results":[]}"""
+        }
+        val data = client.catalog("movie", "tmdb_trending_movies", mapOf("search" to "https://www.imdb.com/title/tt1160419/"))
+        val item = HomeCatalogParser.parseCatalog(data.toString()).single()
+        assertEquals("tt1160419", item.id)
+        assertNull(catalogNextSkip(data.toString(), 0, 1))
+        val series = client { """{"movie_results":[{"id":438631,"title":"Dune"}],"tv_results":[]}""" }
+            .catalog("series", "tmdb_popular_series", mapOf("search" to "tt1160419"))
+        assertTrue(HomeCatalogParser.parseCatalog(series.toString()).isEmpty())
+    }
+
+    @Test fun `TMDB link opens that title only in the matching media row`() = runBlocking {
+        val requested = mutableListOf<String>()
+        val client = client { url ->
+            requested += url.encodedPath
+            when (url.encodedPath) {
+                "/3/tv/1396/external_ids" -> """{"imdb_id":"tt0903747"}"""
+                "/3/tv/1396" -> """{"id":1396,"name":"Breaking Bad","genres":[{"id":18,"name":"Dram"}]}"""
+                else -> error("unexpected ${url.encodedPath}")
+            }
+        }
+        val link = "https://www.themoviedb.org/tv/1396-breaking-bad"
+        val item = HomeCatalogParser.parseCatalog(client.catalog("series", "tmdb_popular_series", mapOf("search" to link)).toString()).single()
+        assertEquals("tt0903747", item.id)
+        assertEquals(listOf("Dram"), item.genres)
+        assertTrue(HomeCatalogParser.parseCatalog(client.catalog("movie", "tmdb_trending_movies", mapOf("search" to link)).toString()).isEmpty())
+        assertTrue(requested.none { it.startsWith("/3/movie") })
+    }
+
+    @Test fun `untranslated title falls back to the original title`() = runBlocking {
+        val client = client { url ->
+            when {
+                url.encodedPath.endsWith("external_ids") -> """{"imdb_id":null}"""
+                url.encodedPath == "/3/discover/movie" -> """{"total_pages":1,"results":[{"id":5,"title":"","original_title":"Original","genre_ids":[]}]}"""
+                else -> """{"total_pages":1,"results":[{"id":6,"name":null,"original_name":"Show","genre_ids":[]}]}"""
+            }
+        }
+        assertEquals("Original", HomeCatalogParser.parseCatalog(client.catalog("movie", "tmdb_trending_movies", emptyMap()).toString()).single().name)
+        assertEquals("Show", HomeCatalogParser.parseCatalog(client.catalog("series", "tmdb_popular_series", emptyMap()).toString()).single().name)
+    }
+
+    @Test fun `empty Turkish overview is filled from one English request`() = runBlocking {
+        val languages = mutableListOf<String?>()
+        val client = client { url ->
+            languages += url.parameters["language"]
+            if (url.parameters["language"] == "en-US") """{"id":7,"title":"Seven","overview":"English overview"}"""
+            else """{"id":7,"title":"Yedi","overview":"","external_ids":{"imdb_id":"tt0114369"}}"""
+        }
+        val meta = MetaDetailsParser.parse(client.meta("movie", "tmdb:7").toString())
+        assertEquals("English overview", meta.description)
+        assertEquals(listOf<String?>("tr-TR", "en-US"), languages)
+    }
+
+    @Test fun `a failed season is retried once and otherwise left out`() = runBlocking {
+        var seasonTwoAttempts = 0
+        val details = """{"id":1413,"name":"Suits","overview":"x","external_ids":{"imdb_id":"tt1632701"},"seasons":[{"season_number":1},{"season_number":2},{"season_number":3}]}"""
+        val client = client { url ->
+            when (url.encodedPath) {
+                "/3/tv/1413" -> details
+                "/3/tv/1413/season/2" -> if (++seasonTwoAttempts == 1) error("timeout") else """{"episodes":[{"episode_number":1}]}"""
+                "/3/tv/1413/season/3" -> error("HTTP 500")
+                else -> """{"episodes":[{"episode_number":1},{"episode_number":2}]}"""
+            }
+        }
+        val meta = MetaDetailsParser.parse(client.meta("series", "tmdb:1413").toString())
+        assertEquals(2, seasonTwoAttempts)
+        assertEquals(listOf(1 to 1, 1 to 2, 2 to 1), meta.videos.map { it.season to it.episode })
+
+        val allFailing = client { url -> if (url.encodedPath == "/3/tv/1413") details else error("HTTP 500") }
+        assertFailsWith<IllegalStateException> { allFailing.meta("series", "tmdb:1413") }
+        Unit
+    }
+
+    @Test fun `failed IMDb lookup is not cached but a real missing IMDb ID is`() = runBlocking {
+        var externalIdCalls = 0
+        var failLookup = true
+        val client = client { url ->
+            if (url.encodedPath.endsWith("external_ids")) {
+                externalIdCalls++
+                if (failLookup) error("network") else """{"imdb_id":"tt0000999"}"""
+            } else """{"total_pages":1,"results":[{"id":999,"title":"Test","genre_ids":[]}]}"""
+        }
+        assertEquals("tmdb:999", HomeCatalogParser.parseCatalog(client.catalog("movie", "tmdb_trending_movies", emptyMap()).toString()).single().id)
+        failLookup = false
+        assertEquals("tt0000999", HomeCatalogParser.parseCatalog(client.catalog("movie", "tmdb_trending_movies", emptyMap()).toString()).single().id)
+        assertEquals(2, externalIdCalls)
+
+        var missingCalls = 0
+        val missing = client { url ->
+            if (url.encodedPath.endsWith("external_ids")) { missingCalls++; """{"imdb_id":null}""" }
+            else """{"total_pages":1,"results":[{"id":5,"title":"Test","genre_ids":[]}]}"""
+        }
+        repeat(2) { missing.catalog("movie", "tmdb_trending_movies", emptyMap()) }
+        assertEquals(1, missingCalls)
+    }
+
     private fun client(fetch: (Url) -> String) = TmdbCatalogClient("tr-TR", { "test-key" }) { url, _ -> fetch(Url(url)) }
 }

@@ -1,0 +1,5 @@
+<resources>
+    <string name="library_filter_placeholder">Search your library</string>
+    <string name="library_filter_no_matches_title">No matching titles</string>
+    <string name="library_filter_no_matches_message">Nothing in this list matches your search. Check the spelling or clear the search.</string>
+</resources>

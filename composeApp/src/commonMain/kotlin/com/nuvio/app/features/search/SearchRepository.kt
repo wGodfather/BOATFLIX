@@ -52,6 +52,21 @@ internal fun resolveDiscoverCatalog(
         ?: sources.firstOrNull { it.key == currentCatalogKey }
         ?: sources.firstOrNull()
 
+/**
+ * Nothing found while a backend failed is not "no results": the missing title may be on the failed one,
+ * so the failed state with retry is shown instead.
+ */
+internal fun searchEmptyStateReason(
+    hasSections: Boolean,
+    hasPendingAddonManifests: Boolean,
+    anyRequestFailed: Boolean,
+): SearchEmptyStateReason? = when {
+    hasSections -> null
+    hasPendingAddonManifests -> null
+    anyRequestFailed -> SearchEmptyStateReason.RequestFailed
+    else -> SearchEmptyStateReason.NoResults
+}
+
 private data class DiscoverRequestKey(
     val sources: List<DiscoverCatalogOption>,
     val hideUnreleasedContent: Boolean,
@@ -188,18 +203,17 @@ object SearchRepository {
             val firstFailure = completedResults.firstNotNullOfOrNull {
                 it.error?.toUserMessage(Res.string.compose_search_empty_failed_message)
             }
-            val allFailed = completedResults.isNotEmpty() && completedResults.all { it.error != null }
+            val emptyStateReason = searchEmptyStateReason(
+                hasSections = sections.isNotEmpty(),
+                hasPendingAddonManifests = hasPendingAddonManifests,
+                anyRequestFailed = completedResults.any { it.error != null },
+            )
 
             _uiState.value = SearchUiState(
                 isLoading = sections.isEmpty() && hasPendingAddonManifests,
                 sections = sections,
-                emptyStateReason = when {
-                    sections.isNotEmpty() -> null
-                    hasPendingAddonManifests -> null
-                    allFailed -> SearchEmptyStateReason.RequestFailed
-                    else -> SearchEmptyStateReason.NoResults
-                },
-                errorMessage = if (allFailed) firstFailure else null,
+                emptyStateReason = emptyStateReason,
+                errorMessage = if (emptyStateReason == SearchEmptyStateReason.RequestFailed) firstFailure else null,
             )
         }
     }

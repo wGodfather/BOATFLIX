@@ -66,7 +66,9 @@ import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.firstEnabledManifestError
 import com.nuvio.app.features.addons.hasPendingEnabledManifests
+import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
+import com.nuvio.app.features.home.canOpenCatalog
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.buildAddonCatalogRefreshSignature
 import com.nuvio.app.features.home.components.HomeCatalogRowSection
@@ -109,6 +111,7 @@ fun SearchScreen(
     onPosterClick: ((MetaPreview) -> Unit)? = null,
     onPersonClick: (PersonSearchPreview) -> Unit = {},
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
+    onCatalogClick: ((HomeCatalogSection) -> Unit)? = null,
     searchFocusRequestCount: Int = 0,
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
 ) {
@@ -454,6 +457,17 @@ fun SearchScreen(
                             HomeCatalogRowSection(
                                 section = section,
                                 modifier = Modifier.padding(bottom = 12.dp),
+                                // A search row shows one page; "view all" opens the paged catalog with the query.
+                                onViewAllClick = if (section.canOpenCatalog(section.items.size)) {
+                                    onCatalogClick?.let { open ->
+                                        {
+                                            SearchHistoryRepository.recordSearch(query)
+                                            open(section)
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
                                 watchedKeys = watchedUiState.watchedKeys,
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                 onPosterClick = onSearchResultClick,
