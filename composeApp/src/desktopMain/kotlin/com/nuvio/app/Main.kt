@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.deeplink.handleAppUrl
 import com.nuvio.app.core.diagnostics.DesktopDiagnostics
 import com.nuvio.app.core.diagnostics.SentryInitializer
+import com.nuvio.app.core.ui.DesktopIntroSoundPreload
 import com.nuvio.app.core.ui.LocalNuvioSystemFontScale
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.discordrpc.DiscordPresenceManager
@@ -73,6 +74,12 @@ fun main(args: Array<String>) {
     installDesktopOpenUriHandler()
     handleDesktopLaunchArgs(args)
     preloadNativePlayerBridgeAsync()
+    // The intro sound device opens while the window is created, not while the intro plays.
+    if (System.getProperty("nuvio.desktop.smokePlayerUrl").isNullOrBlank() &&
+        System.getenv("NUVIO_DESKTOP_SMOKE_PLAYER_URL").isNullOrBlank()
+    ) {
+        DesktopIntroSoundPreload.start()
+    }
     WindowsTextScale.loadAsync()
     // Load cached profile data synchronously so the profile color is available
     // on the very first Compose frame (matching Android's SharedPreferences behavior).

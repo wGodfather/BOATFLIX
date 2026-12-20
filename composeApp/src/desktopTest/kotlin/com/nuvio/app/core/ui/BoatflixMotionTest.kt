@@ -48,9 +48,11 @@ class BoatflixMotionTest {
             }
         }
         assertEquals("Intro progress must invalidate draw only", before, compositions.get())
-        // The reveal starts when the sound is ready or after the intro's own 1.5 s wait for it. The real
-        // sound device is not on this clock, so the budget covers the wait: a slow device must not fail this.
-        compose.mainClock.advanceTimeBy(1500L + BoatflixIntroDurationMillis + 350L)
+        // The animation never waits for the sound device, so it ends on the frame clock alone:
+        // still visible shortly before its end, gone right after it.
+        compose.mainClock.advanceTimeBy(BoatflixIntroTiming.TotalMillis - 650L - 100L)
+        compose.onNodeWithTag("boatflix_intro").assertExists()
+        compose.mainClock.advanceTimeBy(200L)
         compose.onNodeWithTag("boatflix_intro").assertDoesNotExist()
         compose.runOnIdle { done.value = false }
         compose.mainClock.advanceTimeByFrame()

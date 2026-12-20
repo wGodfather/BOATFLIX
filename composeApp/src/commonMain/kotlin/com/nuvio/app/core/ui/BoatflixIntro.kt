@@ -1,8 +1,5 @@
 package com.nuvio.app.core.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -37,30 +34,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import org.jetbrains.compose.resources.imageResource
+import org.jetbrains.compose.resources.decodeToImageBitmap
+import org.jetbrains.compose.resources.getDrawableResourceBytes
+import org.jetbrains.compose.resources.rememberResourceEnvironment
 import org.jetbrains.compose.resources.stringResource
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.app_icon_original_transparent
 import nuvio.composeapp.generated.resources.boatflix_intro_skip
 import kotlin.math.roundToInt
 
-// 2.55 s reveal + 80 ms hold + 180 ms fade matches the supplied 2.81 s sound.
-internal const val BoatflixIntroDurationMillis = 2550
-
 /** The shipped BOATFLIX emblem; a small image layer reveals light from left to right. */
 @Composable
 fun BoatflixIntro(onFinished: () -> Unit, modifier: Modifier = Modifier) {
-    val logo = imageResource(Res.drawable.app_icon_original_transparent)
-    val progress = remember { Animatable(0f) }
-    val opacity = remember { Animatable(1f) }
+    // The 1024 px emblem is decoded off the UI thread so it cannot delay the first frame; until it
+    // is ready (well before the reveal edge reaches it) only the dark background shows.
+    val logo = remember { mutableStateOf<ImageBitmap?>(null) }
+    val resources = rememberResourceEnvironment()
+    // Read only while drawing, so the running intro invalidates draw, never composition.
+    val elapsedNanos = remember { mutableLongStateOf(0L) }
     val finish = rememberUpdatedState(onFinished)
     val focus = remember { FocusRequester() }
     val sound = LocalIntroSoundPlayer.current ?: rememberPlatformIntroSoundPlayer()
-    val audioReady = remember(sound) { CompletableDeferred<Unit>() }
     val lifecycleOwner = LocalLifecycleOwner.current
     var finished by remember { mutableStateOf(false) }
     fun finishOnce() { if (!finished) { finished = true; sound.close(); finish.value() } }
@@ -71,38 +67,64 @@ fun BoatflixIntro(onFinished: () -> Unit, modifier: Modifier = Modifier) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer); sound.close() }
     }
+    LaunchedEffect(resources) {
+        logo.value = withContext(Dispatchers.Default) {
+            try {
+                getDrawableResourceBytes(resources, Res.drawable.app_icon_original_transparent).decodeToImageBitmap()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Logger.withTag("BoatflixIntro").w { "Intro emblem unavailable: ${error::class.simpleName}" }
+                null
+            }
+        }
+    }
     LaunchedEffect(sound) {
+        if ((coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) == 0f) {
+            sound.close()
+            return@LaunchedEffect
+        }
         try {
-            val wav = withContext(Dispatchers.Default) { Res.readBytes("files/boatflix_intro.wav") }
-            sound.play(wav)
+            val wav = withContext(Dispatchers.Default) { Res.readBytes(IntroSoundResource) }
+            sound.prepare(wav)
+            // The animation never waits for the device. A sound that is ready soon joins in step
+            // with the animation; one that is ready late is skipped rather than cut off at the end.
+            val atMillis = elapsedNanos.longValue / 1_000_000L
+            if (!finished && BoatflixIntroTiming.soundMayStart(atMillis)) {
+                sound.start(atMillis)
+            } else {
+                Logger.withTag("BoatflixIntroAudio").i { "Intro sound skipped: device ready after $atMillis ms" }
+                sound.close()
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             // An unavailable sound device must never block the launch animation.
             Logger.withTag("BoatflixIntroAudio").w { "Intro sound unavailable: ${error::class.simpleName}" }
-        } finally {
-            audioReady.complete(Unit)
+            sound.close()
         }
     }
     PlatformBackHandler(enabled = true) { finishOnce() }
     LaunchedEffect(Unit) {
         focus.requestFocus()
         if ((coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) == 0f) {
-            progress.snapTo(1f)
-            delay(180)
+            elapsedNanos.longValue = BoatflixIntroTiming.RevealMillis * 1_000_000L
+            delay(BoatflixIntroTiming.ReducedMotionMillis)
         } else {
-            // play() returns after playback starts. Count the reveal from that point so
-            // resource loading or audio-device preparation cannot truncate the sound.
-            // A stalled device must still allow the application to open.
-            if (withTimeoutOrNull(1500) { audioReady.await() } == null) sound.close()
-            progress.animateTo(1f, tween(BoatflixIntroDurationMillis, easing = LinearEasing))
-            opacity.animateTo(0f, tween(180, delayMillis = 80))
+            // Driven by rendered frames from the first one, so a late first frame starts the
+            // reveal late instead of skipping into it, and a stalled frame pauses it briefly.
+            var lastFrame = withFrameNanos { it }
+            while (!BoatflixIntroTiming.isFinished(elapsedNanos.longValue)) {
+                val frame = withFrameNanos { it }
+                elapsedNanos.longValue = BoatflixIntroTiming.advance(elapsedNanos.longValue, frame - lastFrame)
+                lastFrame = frame
+            }
         }
         finishOnce()
     }
     BoxWithConstraints(
         modifier.fillMaxSize().testTag("boatflix_intro")
-            .graphicsLayer { alpha = opacity.value }
+            .graphicsLayer { alpha = BoatflixIntroTiming.opacity(elapsedNanos.longValue) }
             .background(Color(0xFF060607))
             .focusRequester(focus)
             .onPreviewKeyEvent {
@@ -122,14 +144,18 @@ fun BoatflixIntro(onFinished: () -> Unit, modifier: Modifier = Modifier) {
             val layerPaint = Paint()
             val feather = size.width * .14f
             onDrawBehind {
-                drawImage(logo, dstOffset = IntOffset.Zero, dstSize = target, alpha = .16f)
-                // Layering confines the alpha mask to the emblem, not the screen background.
-                drawIntoCanvas { it.saveLayer(bounds, layerPaint) }
-                drawImage(logo, dstOffset = IntOffset.Zero, dstSize = target)
-                val edge = progress.value * (size.width + feather * 2) - feather
-                drawRect(Brush.horizontalGradient(listOf(Color.White, Color.Transparent), edge - feather, edge),
-                    blendMode = BlendMode.DstIn)
-                drawIntoCanvas { it.restore() }
+                val image = logo.value
+                if (image != null) {
+                    drawImage(image, dstOffset = IntOffset.Zero, dstSize = target, alpha = .16f)
+                    // Layering confines the alpha mask to the emblem, not the screen background.
+                    drawIntoCanvas { it.saveLayer(bounds, layerPaint) }
+                    drawImage(image, dstOffset = IntOffset.Zero, dstSize = target)
+                    val progress = BoatflixIntroTiming.revealProgress(elapsedNanos.longValue)
+                    val edge = progress * (size.width + feather * 2) - feather
+                    drawRect(Brush.horizontalGradient(listOf(Color.White, Color.Transparent), edge - feather, edge),
+                        blendMode = BlendMode.DstIn)
+                    drawIntoCanvas { it.restore() }
+                }
             }
         })
         Text(stringResource(Res.string.boatflix_intro_skip), color = Color.White.copy(alpha = .5f),
