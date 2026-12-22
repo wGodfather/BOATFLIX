@@ -177,6 +177,10 @@ class SettingsBackupDataTest {
             "https://images.metahub.space/poster/small/tt0137523/img",
             "https://media.kitsu.app/anime/poster_images/7442/small.jpg?1597604210",
             "https://m.media-amazon.com/images/M/MV5BMTAw@._V1_SX300.jpg",
+            "https://wsrv.nl/?url=https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911r6m7haRef0WH.jpg",
+            "https://wsrv.nl/?url=https://simkl.in/posters/12/1234567890abcdef_m.webp&q=90",
+            "https://simkl.com/tv/11121/breaking-bad",
+            "https://addon.example/images/poster/tt0137523.jpg",
         ).forEach { assertTrue(isShareableLink(it), it) }
         listOf(
             "https://api.ratingposterdb.com/t0-free/imdb/poster-default/tt0137523.jpg",
@@ -184,6 +188,12 @@ class SettingsBackupDataTest {
             "https://posters.example/tt0137523.jpg?token=abc",
             "https://posters.example/550e8400-e29b-41d4-a716-446655440000/tt0137523.jpg",
             "file:///storage/poster.jpg",
+            // Short keys that look like a word are only recognised by their place.
+            "https://posters.example/secretkey/tt0137523.jpg",
+            "https://posters.example/poster/secretkey",
+            "https://posters.example/tt0137523.jpg?u=secretkey",
+            "https://wsrv.nl/?url=https://posters.example/secretkey/tt0137523.jpg",
+            "https://image.tmdb.org.example/secretkey/tt0137523.jpg",
         ).forEach { assertFalse(isShareableLink(it), it) }
         assertFalse(isShareableLink("https://mine.example/a.jpg", privateHosts = setOf("mine.example")))
     }

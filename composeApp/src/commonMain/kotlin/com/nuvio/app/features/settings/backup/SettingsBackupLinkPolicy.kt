@@ -20,6 +20,24 @@ private const val PUBLIC_PAGES_SUFFIX = ".github.io"
 /** Same services as in CustomPosterUrlResolver: their poster addresses hold a personal key. */
 private val ratingPosterHosts = listOf("ratingposterdb.com", "aioratings.com", "top-posters.com", "btttr.cc")
 
+/** Services whose images and pages are public, also on their subdomains: a random name there is not a key. */
+private val publicLinkHosts = listOf(
+    "tmdb.org", "themoviedb.org", "metahub.space", "kitsu.app", "kitsu.io", "media-amazon.com", "imdb.com",
+    "thetvdb.com", "fanart.tv", "trakt.tv", "simkl.com", "simkl.in", "mdblist.com", "tvmaze.com", "anilist.co",
+    "myanimelist.net", "imgur.com", "youtube.com", "ytimg.com",
+) + publicFileHosts
+
+/** Resizes the image whose address it is given in `url`. */
+private const val IMAGE_PROXY_HOST = "wsrv.nl"
+
+/** Folder names in image addresses that are certainly not a key. */
+private val plainImageFolders = plainAddonFolders + setOf(
+    "image", "images", "img", "imgs", "poster", "posters", "background", "backgrounds", "backdrop", "backdrops",
+    "banner", "banners", "logo", "logos", "thumb", "thumbs", "thumbnail", "thumbnails", "cover", "covers",
+    "small", "medium", "large", "original", "static", "assets", "media", "movie", "movies", "series", "anime",
+)
+private val imdbId = Regex("tt\\d{5,10}")
+
 private class HttpUrlParts(val host: String, val segments: List<String>, val query: String)
 
 private fun httpUrlParts(url: String): HttpUrlParts? {
@@ -53,15 +71,26 @@ internal fun isShareableAddonUrl(url: String): Boolean {
 }
 
 /**
- * True for an image or web page link without a visible key. [privateHosts] are hosts whose links hold a
- * key of this user, such as the custom poster service. A file name is not judged by its look, because
- * image services use random names for public files.
+ * True for an image or web page link that holds no key. [privateHosts] are hosts whose links hold a key of
+ * this user, such as the custom poster service. On [publicLinkHosts] only what looks like a key is refused,
+ * and a file name is not judged by its look. A short key looks like any other name, so on an unknown host
+ * the folders have to be known words and there may be no query.
  */
 internal fun isShareableLink(url: String, privateHosts: Set<String> = emptySet()): Boolean {
     val parts = httpUrlParts(url) ?: return false
     if (parts.host in privateHosts) return false
     if (ratingPosterHosts.any { parts.host == it || parts.host.endsWith(".$it") }) return false
+    if (parts.host == IMAGE_PROXY_HOST) {
+        val parameters = parts.query.split('&')
+        val image = parameters.firstOrNull()?.takeIf { it.startsWith("url=") }?.removePrefix("url=") ?: return false
+        return !hasCredentialLikeQuery(parameters.drop(1).joinToString("&")) && isShareableLink(image, privateHosts)
+    }
     if (hasCredentialLikeQuery(parts.query)) return false
+    if (publicLinkHosts.none { parts.host == it || parts.host.endsWith(".$it") } && !parts.host.endsWith(PUBLIC_PAGES_SUFFIX)) {
+        val fileName = parts.segments.lastOrNull() ?: return false
+        return parts.query.isEmpty() && '.' in fileName && !looksLikeKey(fileName) &&
+            parts.segments.dropLast(1).all { it.lowercase() in plainImageFolders || imdbId.matches(it) }
+    }
     return parts.segments.withIndex().none { (index, segment) ->
         val isFileName = index == parts.segments.lastIndex && '.' in segment
         !isFileName && looksLikeKey(segment)
