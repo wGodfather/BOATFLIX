@@ -193,9 +193,17 @@ class SettingsBackupDataTest {
             "https://posters.example/poster/secretkey",
             "https://posters.example/tt0137523.jpg?u=secretkey",
             "https://wsrv.nl/?url=https://posters.example/secretkey/tt0137523.jpg",
+            "https://wsrv.nl/?url=$poster&default=https://posters.example/secretkey/tt0137523.jpg",
+            "https://wsrv.nl/?url=$poster&default=https://api.ratingposterdb.com/t0-free/imdb/poster-default/tt0137523.jpg",
+            "https://wsrv.nl/?url=$poster&url=https://posters.example/secretkey/tt0137523.jpg",
+            "https://wsrv.nl/secretkey?url=$poster",
+            "https://posters.example/tt0137523.jpg#token=abc",
+            "$poster#secretkey",
             "https://image.tmdb.org.example/secretkey/tt0137523.jpg",
         ).forEach { assertFalse(isShareableLink(it), it) }
-        assertFalse(isShareableLink("https://mine.example/a.jpg", privateHosts = setOf("mine.example")))
+        listOf("https://mine.example/a.jpg", "https://wsrv.nl/?url=https://mine.example/a.jpg").forEach {
+            assertFalse(isShareableLink(it, privateHosts = setOf("mine.example")), it)
+        }
     }
 
     // Old, newer and damaged files

@@ -27,8 +27,9 @@ private val publicLinkHosts = listOf(
     "myanimelist.net", "imgur.com", "youtube.com", "ytimg.com",
 ) + publicFileHosts
 
-/** Resizes the image whose address it is given in `url`. */
+/** Resizes the image whose address it is given in `url`; other parameters may hold a second address. */
 private const val IMAGE_PROXY_HOST = "wsrv.nl"
+private val imageProxySize = Regex("[qwh]=\\d{1,4}")
 
 /** Folder names in image addresses that are certainly not a key. */
 private val plainImageFolders = plainAddonFolders + setOf(
@@ -78,12 +79,14 @@ internal fun isShareableAddonUrl(url: String): Boolean {
  */
 internal fun isShareableLink(url: String, privateHosts: Set<String> = emptySet()): Boolean {
     val parts = httpUrlParts(url) ?: return false
+    if ('#' in url) return false
     if (parts.host in privateHosts) return false
     if (ratingPosterHosts.any { parts.host == it || parts.host.endsWith(".$it") }) return false
     if (parts.host == IMAGE_PROXY_HOST) {
         val parameters = parts.query.split('&')
         val image = parameters.firstOrNull()?.takeIf { it.startsWith("url=") }?.removePrefix("url=") ?: return false
-        return !hasCredentialLikeQuery(parameters.drop(1).joinToString("&")) && isShareableLink(image, privateHosts)
+        return parts.segments.isEmpty() && parameters.drop(1).all(imageProxySize::matches) &&
+            isShareableLink(image, privateHosts)
     }
     if (hasCredentialLikeQuery(parts.query)) return false
     if (publicLinkHosts.none { parts.host == it || parts.host.endsWith(".$it") } && !parts.host.endsWith(PUBLIC_PAGES_SUFFIX)) {
