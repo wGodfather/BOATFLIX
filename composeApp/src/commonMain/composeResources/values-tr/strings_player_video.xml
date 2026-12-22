@@ -1,0 +1,3 @@
+<resources>
+    <string name="player_video_not_decodable">Bu cihaz bu videonun görüntüsünü açamıyor. Ayarlar &gt; Oynatma &gt; Oynatma Motoru seçeneğini Auto yapın ya da başka bir kaynak seçin.</string>
+</resources>

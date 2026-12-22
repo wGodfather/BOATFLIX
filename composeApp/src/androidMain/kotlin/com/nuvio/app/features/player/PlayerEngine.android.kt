@@ -94,6 +94,7 @@ private const val PLAYER_DIAGNOSTIC_TAG = "NuvioPlayerDiag"
 private class PlaybackDiagnostics {
     var prepareStartedAtMs: Long = 0L
     var attempt: Int = 0
+    var firstFrameRendered: Boolean = false
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -139,6 +140,8 @@ actual fun PlatformPlayerSurface(
     var activeEngine by remember(playerSourceKey, playerSettings.androidPlaybackEngine) {
         mutableStateOf(playerSettings.androidPlaybackEngine.initialAndroidEngine())
     }
+    // Set when the device's own decoders gave no picture: libmpv must not try the same decoders again.
+    var softwareVideoOnly by remember(playerSourceKey, playerSettings.androidPlaybackEngine) { mutableStateOf(false) }
 
     when (activeEngine) {
         ResolvedAndroidPlaybackEngine.ExoPlayer -> ExoPlayerSurface(
@@ -170,6 +173,19 @@ actual fun PlatformPlayerSurface(
                     onError(message)
                 }
             },
+            onVideoMissing = { reason ->
+                Log.w(PLAYER_DIAGNOSTIC_TAG, "no picture from ExoPlayer: $reason")
+                if (playerSettings.androidPlaybackEngine == AndroidPlaybackEngine.Auto) {
+                    initialPositionRequestKey?.let { key ->
+                        onInitialPositionHandled(key, false)
+                    }
+                    softwareVideoOnly = true
+                    activeEngine = ResolvedAndroidPlaybackEngine.Libmpv
+                    onError(null)
+                } else {
+                    onError(runBlocking { getString(Res.string.player_video_not_decodable) })
+                }
+            },
         )
         ResolvedAndroidPlaybackEngine.Libmpv -> {
             LaunchedEffect(initialPositionRequestKey) {
@@ -185,9 +201,10 @@ actual fun PlatformPlayerSurface(
                 modifier = modifier,
                 playWhenReady = playWhenReady,
                 resizeMode = resizeMode,
-                videoOutput = playerSettings.androidLibmpvVideoOutput,
-                hardwareDecodingEnabled = playerSettings.androidLibmpvHardwareDecodingEnabled,
-                yuv420pEnabled = playerSettings.androidLibmpvYuv420pEnabled,
+                // The most compatible path: software decoding to 8-bit frames on the plain GPU output.
+                videoOutput = if (softwareVideoOnly) AndroidLibmpvVideoOutput.Gpu else playerSettings.androidLibmpvVideoOutput,
+                hardwareDecodingEnabled = !softwareVideoOnly && playerSettings.androidLibmpvHardwareDecodingEnabled,
+                yuv420pEnabled = softwareVideoOnly || playerSettings.androidLibmpvYuv420pEnabled,
                 onControllerReady = onControllerReady,
                 onSnapshot = onSnapshot,
                 onError = onError,
@@ -228,11 +245,13 @@ private fun ExoPlayerSurface(
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     onError: (String?) -> Unit,
+    onVideoMissing: (reason: String) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestOnSnapshot = rememberUpdatedState(onSnapshot)
     val latestOnError = rememberUpdatedState(onError)
+    val latestOnVideoMissing = rememberUpdatedState(onVideoMissing)
     val latestOnInitialPositionHandled = rememberUpdatedState(onInitialPositionHandled)
     val latestPlayWhenReady = rememberUpdatedState(playWhenReady)
     val coroutineScope = rememberCoroutineScope()
@@ -484,6 +503,7 @@ private fun ExoPlayerSurface(
         val requestedStartPositionMs = fallbackStartPositionMs
             ?: initialPositionMs?.takeIf { it > 0L }
         playbackDiagnostics.attempt += 1
+        playbackDiagnostics.firstFrameRendered = false
         playbackDiagnostics.prepareStartedAtMs = SystemClock.elapsedRealtime()
         Log.i(
             PLAYER_DIAGNOSTIC_TAG,
@@ -572,7 +592,11 @@ private fun ExoPlayerSurface(
                     latestOnError.value(null)
                     return
                 }
-                DecoderErrorAction.Report -> Unit
+                DecoderErrorAction.Report -> if (error.isVideoDecoderFailure()) {
+                    exoPlayer.stop()
+                    latestOnVideoMissing.value("video decoder failed (${error.errorCodeName})")
+                    return
+                }
             }
             latestOnError.value(
                 runBlocking {
@@ -671,6 +695,7 @@ private fun ExoPlayerSurface(
             }
 
             override fun onRenderedFirstFrame() {
+                playbackDiagnostics.firstFrameRendered = true
                 Log.i(
                     PLAYER_DIAGNOSTIC_TAG,
                     "firstFrame attempt=${playbackDiagnostics.attempt} " +
@@ -693,6 +718,11 @@ private fun ExoPlayerSurface(
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 Log.d(TAG, "onTracksChanged: ${tracks.groups.size} groups total")
                 exoPlayer.logCurrentTracks("onTracksChanged")
+                if (tracks.hasUndecodableVideo()) {
+                    exoPlayer.stop()
+                    latestOnVideoMissing.value("the device has no decoder for this video")
+                    return
+                }
                 // Only a selected video track updates the rate: the empty track lists seen while (re)preparing
                 // leave the display mode alone, so reloads and seeks do not switch modes.
                 tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }?.let { group ->
@@ -981,8 +1011,20 @@ private fun ExoPlayerSurface(
     }
 
     LaunchedEffect(exoPlayer) {
+        val pictureWatchdog = MissingPictureWatchdog()
         while (isActive) {
             dispatchExoPlayerSnapshot()
+            val waitingForPicture = !playbackDiagnostics.firstFrameRendered &&
+                exoPlayer.playWhenReady &&
+                exoPlayer.playerError == null &&
+                exoPlayer.totalBufferedDuration >= 2_000L &&
+                exoPlayer.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            if (pictureWatchdog.tick(250L, waitingForPicture)) {
+                exoPlayer.stop()
+                latestOnVideoMissing.value("no frame although data is buffered")
+                break
+            }
             delay(250L)
         }
     }
@@ -1183,6 +1225,10 @@ private fun LibmpvPlayerSurface(
                             latestOnSnapshot.value(snapshot)
                             nowPlayingController?.syncPlayback(snapshot)
                             view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
+                            // libmpv only reports a failed load here; unreported, the screen stays black.
+                            if (data.nodeString("reason") == "error") {
+                                latestOnError.value(getString(Res.string.player_unable_to_play_stream))
+                            }
                         }
                     }
                 }
@@ -2207,8 +2253,15 @@ private fun ExoPlayer.logCurrentTracks(context: String) {
             C.TRACK_TYPE_VIDEO -> "VIDEO"
             else -> "OTHER(${group.type})"
         }
-        if (group.type != C.TRACK_TYPE_TEXT && group.type != C.TRACK_TYPE_AUDIO) continue
+        if (group.type != C.TRACK_TYPE_TEXT && group.type != C.TRACK_TYPE_AUDIO && group.type != C.TRACK_TYPE_VIDEO) continue
         val format = group.mediaTrackGroup.getFormat(0)
+        if (group.type == C.TRACK_TYPE_VIDEO) {
+            Log.i(
+                PLAYER_DIAGNOSTIC_TAG,
+                "video mime=${format.sampleMimeType} codecs=${format.codecs} size=${format.width}x${format.height} " +
+                    "support=${group.getTrackSupport(0)} selected=${group.isSelected}",
+            )
+        }
         Log.d(TAG, "  group type=$typeName id=${format.id} lang=${format.language} label=${format.label} selected=${group.isSelected} supported=${group.isSupported}")
     }
     Log.d(TAG, "--- end logCurrentTracks ---")
