@@ -2,6 +2,10 @@ package com.nuvio.app.core.diagnostics
 
 /** Saves the app's diagnostics logs to a file the user picks. */
 internal interface DiagnosticsExporter {
+    /** True when [export] hands the archive to the system share sheet, where the user picks the receiver. */
+    val opensShareSheet: Boolean
+        get() = false
+
     /** Asks where to save the archive and blocks until the dialog closes; null when cancelled. Call on the UI thread. */
     fun chooseTarget(dialogTitle: String): String?
 
@@ -9,7 +13,7 @@ internal interface DiagnosticsExporter {
     suspend fun export(target: String): String
 }
 
-/** Only the desktop app installs an exporter (at start-up); elsewhere the settings row stays hidden. */
+/** The desktop and Android apps install an exporter at start-up; elsewhere the settings row stays hidden. */
 internal object DiagnosticsExport {
     var exporter: DiagnosticsExporter? = null
         private set

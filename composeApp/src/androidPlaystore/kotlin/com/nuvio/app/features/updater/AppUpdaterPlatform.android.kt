@@ -47,7 +47,9 @@ actual object AppUpdaterPlatform {
 
     actual fun canInstallDownloadedUpdate(): Boolean = false
 
-    actual fun openInstallPermissionSettings() = Unit
+    actual fun openInstallPermissionSettings(): Boolean = false
+
+    actual fun takeFailedInstallCode(): Int? = null
 
     actual fun installDownloadedUpdate(path: String): Result<Unit> =
         Result.failure(IllegalStateException(runBlocking { getString(Res.string.updates_not_available) }))

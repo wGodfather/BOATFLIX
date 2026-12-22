@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -15,7 +16,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.nuvio
@@ -24,14 +29,26 @@ import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.debrid.toastMessage
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.p2p.P2pConsentDialog
+import com.nuvio.app.features.p2p.P2pMeteredNetworkDialog
+import com.nuvio.app.features.p2p.P2pMeteredWarning
 import com.nuvio.app.features.p2p.P2pSettingsRepository
+import com.nuvio.app.features.p2p.P2pStreamRequest
+import com.nuvio.app.features.p2p.P2pStreamingEngine
+import com.nuvio.app.features.p2p.isP2pNetworkMetered
+import com.nuvio.app.features.player.ExternalTorrentSession
+import com.nuvio.app.features.player.ExternalTorrentStart
 import com.nuvio.app.features.player.PlayerAutoPlayFallbackStore
 import com.nuvio.app.features.player.PlayerLaunch
 import com.nuvio.app.features.player.PlayerLaunchStore
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.opensTorrentExternally
 import com.nuvio.app.features.player.resolveContentLanguage
 import com.nuvio.app.features.player.sanitizePlaybackHeaders
 import com.nuvio.app.features.player.sanitizePlaybackResponseHeaders
+import com.nuvio.app.features.player.startExternalTorrentKeepAlive
+import com.nuvio.app.features.player.startTorrentForExternalPlayer
+import com.nuvio.app.features.player.stopExternalTorrentKeepAlive
+import com.nuvio.app.features.player.torrentServesOtherApps
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamLaunchStore
@@ -44,6 +61,9 @@ import com.nuvio.app.features.streams.shouldShowAutoPlayLoading
 import com.nuvio.app.features.streams.shouldUseLandscapeAutoPlayLoading
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.navigation.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -164,10 +184,100 @@ internal fun StreamDestination(
         startFromBeginning = launch.startFromBeginning,
     )
 
+    var externalTorrentJob by remember { mutableStateOf<Job?>(null) }
+    var startingExternalTorrent by remember { mutableStateOf(false) }
+    // The answer to the metered-network question that is open, if any.
+    var meteredNetworkAnswer by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
+    val externalTorrent = remember {
+        ExternalTorrentSession {
+            stopExternalTorrentKeepAlive()
+            P2pStreamingEngine.shutdown()
+        }
+    }
+    // The external player gives no reliable sign that it is done; coming back to this screen is that sign.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> externalTorrent.onAppPaused()
+                Lifecycle.Event.ON_RESUME -> externalTorrent.onAppResumed()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(Unit) {
+        onDispose { externalTorrent.end() }
+    }
+
+    suspend fun openP2pStreamExternally(playerLaunch: PlayerLaunch) {
+        val infoHash = playerLaunch.torrentInfoHash ?: return
+        if (P2pMeteredWarning.isNeeded(P2pSettingsRepository.uiState.value, isP2pNetworkMetered())) {
+            val answer = CompletableDeferred<Boolean>()
+            meteredNetworkAnswer = answer
+            val proceed = try {
+                answer.await()
+            } finally {
+                meteredNetworkAnswer = null
+            }
+            if (!proceed) return
+            P2pMeteredWarning.accept()
+        }
+        startingExternalTorrent = true
+        externalTorrent.begin()
+        try {
+            val start = startTorrentForExternalPlayer {
+                P2pStreamingEngine.startStream(
+                    P2pStreamRequest(
+                        infoHash = infoHash,
+                        fileIdx = playerLaunch.torrentFileIdx,
+                        filename = playerLaunch.torrentFilename,
+                        trackers = playerLaunch.torrentTrackers,
+                        seasonNumber = playerLaunch.seasonNumber,
+                        episodeNumber = playerLaunch.episodeNumber,
+                    ),
+                )
+            }
+            when (start) {
+                is ExternalTorrentStart.Ready -> {
+                    val servingText = getString(Res.string.external_torrent_serving)
+                    // Android blocks opening another app from the background, so wait for the user to be back.
+                    lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+                    // It shows its own message when no player could be opened.
+                    if (openExternalPlayback(playerLaunch.copy(sourceUrl = start.url))) {
+                        externalTorrent.onPlayerOpened(
+                            appInFront = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+                        )
+                        // Only now: Android kills an app that stops a foreground service before it has started.
+                        startExternalTorrentKeepAlive(playerLaunch.title, servingText)
+                        StreamsRepository.cancelLoading()
+                    } else {
+                        externalTorrent.end()
+                    }
+                }
+                is ExternalTorrentStart.Failed -> {
+                    externalTorrent.end()
+                    start.error.toUserMessage()?.let { reason ->
+                        NuvioToastController.show(getString(Res.string.player_error_failed_start_torrent, reason))
+                    }
+                }
+                ExternalTorrentStart.TimedOut -> {
+                    externalTorrent.end()
+                    NuvioToastController.show(getString(Res.string.external_torrent_timeout))
+                }
+            }
+        } finally {
+            startingExternalTorrent = false
+        }
+    }
+
     fun openP2pStream(
         stream: StreamItem,
         resolvedResumePositionMs: Long?,
         resolvedResumeProgressFraction: Float?,
+        forceExternal: Boolean,
+        forceInternal: Boolean,
         replaceStreamRoute: Boolean,
     ) {
         val infoHash = stream.p2pInfoHash ?: return
@@ -230,6 +340,27 @@ internal fun StreamDestination(
             contentLanguage = resolveLaunchContentLanguage(),
         )
 
+        val opensExternally = opensTorrentExternally(
+            servesOtherApps = torrentServesOtherApps,
+            forceExternal = forceExternal,
+            forceInternal = forceInternal,
+            externalPlayerEnabled = playerSettings.externalPlayerEnabled,
+        )
+        if (opensExternally) {
+            if (externalTorrentJob?.isActive != true) {
+                externalTorrentJob = streamRouteScope.launch { openP2pStreamExternally(playerLaunch) }
+            }
+            return
+        }
+        if (forceExternal) {
+            streamRouteScope.launch {
+                NuvioToastController.show(getString(Res.string.external_torrent_built_in_only))
+            }
+        }
+
+        // The engine now belongs to the player; this screen must not stop it when it goes away.
+        externalTorrentJob?.cancel()
+        externalTorrent.end()
         autoPlayNavigationStarted = replaceStreamRoute
         // Only auto-play hands the player further sources: a source the user picked never switches on its own.
         PlayerAutoPlayFallbackStore.arm(
@@ -276,6 +407,8 @@ internal fun StreamDestination(
             stream = stream,
             resolvedResumePositionMs = resolvedResumePositionMs,
             resolvedResumeProgressFraction = resolvedResumeProgressFraction,
+            forceExternal = forceExternal,
+            forceInternal = forceInternal,
             replaceStreamRoute = isAutoPlay,
         )
     }
@@ -319,7 +452,7 @@ internal fun StreamDestination(
                     resolvedResumePositionMs = resume.positionMs,
                     resolvedResumeProgressFraction = resume.progressFraction,
                     forceExternal = false,
-                    forceInternal = true,
+                    forceInternal = false,
                     isAutoPlay = true,
                 )
                 reuseNavigated = true
@@ -379,7 +512,7 @@ internal fun StreamDestination(
         episode = launch.episodeNumber,
         manualSelection = launch.manualSelection,
     )
-    val showLoadingScreen = autoPlayNavigationStarted || resolvingDebridStream || streamsUiState.shouldShowAutoPlayLoading(
+    val showLoadingScreen = autoPlayNavigationStarted || resolvingDebridStream || startingExternalTorrent || streamsUiState.shouldShowAutoPlayLoading(
         expectedRequestToken = expectedStreamsRequestToken,
         settings = playerSettings,
         manualSelection = launch.manualSelection,
@@ -447,7 +580,7 @@ internal fun StreamDestination(
                 resolvedResumePositionMs = resume.positionMs,
                 resolvedResumeProgressFraction = resume.progressFraction,
                 forceExternal = false,
-                forceInternal = true,
+                forceInternal = false,
                 isAutoPlay = true,
             )
             StreamsRepository.consumeAutoPlay()
@@ -675,8 +808,10 @@ internal fun StreamDestination(
         )
     }
 
-    LaunchedEffect(reuseNavigated) {
-        if (reuseNavigated) {
+    // The source list keeps loading behind a reused link and may turn the auto-play overlay on again. An overlay
+    // with a message belongs to an external player that is being opened.
+    LaunchedEffect(reuseNavigated, streamsUiState.showDirectAutoPlayOverlay, streamsUiState.overlayMessage) {
+        if (reuseNavigated && streamsUiState.showDirectAutoPlayOverlay && streamsUiState.overlayMessage == null) {
             StreamsRepository.setOverlayVisible(false)
         }
     }
@@ -730,6 +865,8 @@ internal fun StreamDestination(
                         stream = pending.stream,
                         resolvedResumePositionMs = pending.resumePositionMs,
                         resolvedResumeProgressFraction = pending.resumeProgressFraction,
+                        forceExternal = pending.forceExternal,
+                        forceInternal = pending.forceInternal,
                         replaceStreamRoute = pending.isAutoPlay,
                     )
                 },
@@ -742,11 +879,22 @@ internal fun StreamDestination(
                 },
             )
         }
+        meteredNetworkAnswer?.let { answer ->
+            P2pMeteredNetworkDialog(
+                onContinue = { answer.complete(true) },
+                onCancel = { answer.complete(false) },
+            )
+        }
         if (showLoadingScreen) {
             StreamLoadingScreen(
                 launch = launch,
-                state = streamsUiState.takeIf { it.requestToken == expectedStreamsRequestToken } ?: StreamsUiState(),
-                showStatus = playerSettings.showPlayerLoadingStatus,
+                state = if (startingExternalTorrent) {
+                    StreamsUiState(overlayMessage = stringResource(Res.string.external_torrent_starting))
+                } else {
+                    streamsUiState.takeIf { it.requestToken == expectedStreamsRequestToken } ?: StreamsUiState()
+                },
+                // Finding peers can take a minute, so this wait is explained even with the status text off.
+                showStatus = playerSettings.showPlayerLoadingStatus || startingExternalTorrent,
                 resolvingDebridStream = resolvingDebridStream,
                 onBack = onBack,
             )

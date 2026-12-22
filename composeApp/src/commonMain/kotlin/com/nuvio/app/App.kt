@@ -22,6 +22,7 @@ import coil3.request.CachePolicy
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
+import com.nuvio.app.core.ui.ImageAddressInterceptor
 import com.nuvio.app.core.ui.NativeProfileSwitcherController
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.BoatflixIntro
@@ -114,6 +115,7 @@ internal fun newAppImageLoader(context: PlatformContext): ImageLoader =
         .memoryCachePolicy(CachePolicy.ENABLED)
         .components {
             add(CustomPosterFallbackInterceptor())
+            add(ImageAddressInterceptor())
             add(SvgDecoder.Factory())
             add(
                 coil3.network.ktor3.KtorNetworkFetcherFactory(

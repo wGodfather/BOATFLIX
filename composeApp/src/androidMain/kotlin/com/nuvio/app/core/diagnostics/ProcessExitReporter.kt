@@ -3,7 +3,6 @@ package com.nuvio.app.core.diagnostics
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
-import android.util.Log
 import androidx.annotation.RequiresApi
 import com.nuvio.app.features.settings.SentrySettingsRepository
 import io.sentry.Sentry
@@ -12,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Records why the previous app process exited (API 30+). Each exit is handled once: one logcat
- * line always, plus a Sentry message for abnormal reasons when crash reporting is enabled.
+ * and log file line always, plus a Sentry message for abnormal reasons when crash reporting is enabled.
  * Must run after [SentryInitializer.start] so the diagnostics gate reflects the user setting.
  */
 internal object ProcessExitReporter {
@@ -30,7 +29,7 @@ internal object ProcessExitReporter {
             try {
                 reportNow(appContext)
             } catch (t: Throwable) {
-                Log.w(TAG, "Failed to read previous process exit reason", t)
+                DiagLog.w(TAG, "Failed to read previous process exit reason", t)
             }
         }, "nuvio-process-exit").start()
     }
@@ -61,7 +60,7 @@ internal object ProcessExitReporter {
         val pssMb = latest.pss / 1024L
         val rssMb = latest.rss / 1024L
         val description = latest.description.orEmpty()
-        Log.w(
+        DiagLog.w(
             TAG,
             "previous_exit reason=${decision.reasonName} importance=${latest.importance} " +
                 "pss_mb=$pssMb rss_mb=$rssMb timestamp_ms=${latest.timestamp} " +

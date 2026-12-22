@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
+import com.nuvio.app.core.auth.isAnonymous
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.ui.NuvioPrimaryButton
@@ -44,6 +45,10 @@ import nuvio.composeapp.generated.resources.settings_account_delete_account_desc
 import nuvio.composeapp.generated.resources.settings_account_delete_confirm_message
 import nuvio.composeapp.generated.resources.settings_account_delete_confirm_title
 import nuvio.composeapp.generated.resources.settings_account_email
+import nuvio.composeapp.generated.resources.settings_account_guest_exit
+import nuvio.composeapp.generated.resources.settings_account_guest_exit_confirm_message
+import nuvio.composeapp.generated.resources.settings_account_guest_exit_confirm_title
+import nuvio.composeapp.generated.resources.settings_account_guest_exit_description
 import nuvio.composeapp.generated.resources.settings_account_not_signed_in
 import nuvio.composeapp.generated.resources.settings_account_sign_out
 import nuvio.composeapp.generated.resources.settings_account_sign_out_confirm_message
@@ -66,6 +71,8 @@ private fun AccountSettingsBody(
     isTablet: Boolean,
 ) {
     val authState by AuthRepository.state.collectAsStateWithLifecycle()
+    // Signing out wipes the local data; a guest has no copy of it on a server.
+    val isGuest = authState.isAnonymous
     val scope = rememberCoroutineScope()
     var showSignOutConfirm by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -113,15 +120,26 @@ private fun AccountSettingsBody(
             }
         }
 
-        NuvioPrimaryButton(
-            text = stringResource(Res.string.settings_account_sign_out),
-            onClick = { showSignOutConfirm = true },
-        )
+        if (isGuest) {
+            DestructiveActionCard(
+                title = stringResource(Res.string.settings_account_guest_exit),
+                description = stringResource(Res.string.settings_account_guest_exit_description),
+                errorMessage = null,
+                onClick = { showSignOutConfirm = true },
+            )
+        } else {
+            NuvioPrimaryButton(
+                text = stringResource(Res.string.settings_account_sign_out),
+                onClick = { showSignOutConfirm = true },
+            )
+        }
 
         if (canDeleteAccount) {
-            DeleteAccountCard(
+            DestructiveActionCard(
+                title = stringResource(Res.string.settings_account_delete_account),
+                description = stringResource(Res.string.settings_account_delete_account_description),
                 errorMessage = deleteErrorMessage,
-                onDeleteClick = {
+                onClick = {
                     deleteErrorMessage = null
                     showDeleteConfirm = true
                 },
@@ -130,11 +148,21 @@ private fun AccountSettingsBody(
     }
 
     NuvioStatusModal(
-        title = stringResource(Res.string.settings_account_sign_out_confirm_title),
-        message = stringResource(Res.string.settings_account_sign_out_confirm_message),
+        title = stringResource(
+            if (isGuest) Res.string.settings_account_guest_exit_confirm_title
+            else Res.string.settings_account_sign_out_confirm_title,
+        ),
+        message = stringResource(
+            if (isGuest) Res.string.settings_account_guest_exit_confirm_message
+            else Res.string.settings_account_sign_out_confirm_message,
+        ),
         isVisible = showSignOutConfirm,
-        confirmText = stringResource(Res.string.settings_account_sign_out),
+        confirmText = stringResource(
+            if (isGuest) Res.string.settings_account_guest_exit
+            else Res.string.settings_account_sign_out,
+        ),
         dismissText = stringResource(Res.string.action_cancel),
+        isDestructive = isGuest,
         onConfirm = {
             showSignOutConfirm = false
             scope.launch { AuthRepository.signOut() }
@@ -149,6 +177,7 @@ private fun AccountSettingsBody(
         isBusy = isDeletingAccount,
         confirmText = stringResource(Res.string.settings_account_delete_account),
         dismissText = stringResource(Res.string.action_cancel),
+        isDestructive = true,
         onConfirm = {
             if (isDeletingAccount) return@NuvioStatusModal
             isDeletingAccount = true
@@ -174,22 +203,24 @@ private fun AccountSettingsBody(
 }
 
 @Composable
-private fun DeleteAccountCard(
+private fun DestructiveActionCard(
+    title: String,
+    description: String,
     errorMessage: String?,
-    onDeleteClick: () -> Unit,
+    onClick: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
 
     NuvioSurfaceCard {
         Text(
-            text = stringResource(Res.string.settings_account_delete_account),
+            text = title,
             style = MaterialTheme.typography.titleMedium,
             color = tokens.colors.textPrimary,
             fontWeight = FontWeight.SemiBold,
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = stringResource(Res.string.settings_account_delete_account_description),
+            text = description,
             style = MaterialTheme.typography.bodyMedium,
             color = tokens.colors.textMuted,
         )
@@ -203,7 +234,7 @@ private fun DeleteAccountCard(
         }
         Spacer(modifier = Modifier.height(14.dp))
         Button(
-            onClick = onDeleteClick,
+            onClick = onClick,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(NuvioTokens.Space.s48 + NuvioTokens.Space.s4),
@@ -214,7 +245,7 @@ private fun DeleteAccountCard(
             ),
         ) {
             Text(
-                text = stringResource(Res.string.settings_account_delete_account),
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
             )

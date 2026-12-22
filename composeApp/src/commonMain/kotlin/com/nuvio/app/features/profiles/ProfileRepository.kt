@@ -6,12 +6,14 @@ import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.auth.isAnonymous
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
+import com.nuvio.app.core.storage.LocalAccountDataCleaner
 import com.nuvio.app.core.sync.ProfileSettingsSync
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.collection.CollectionMobileSettingsRepository
 import com.nuvio.app.features.collection.CollectionRepository
+import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
@@ -32,6 +34,7 @@ import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.tracking.TrackingProviderRegistry
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
+import com.nuvio.app.features.trakt.TraktCommentsSettings
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
@@ -161,6 +164,10 @@ object ProfileRepository {
         }
     }
 
+    /** Runs [block] with the id of the active profile, which cannot be switched or deleted meanwhile. */
+    internal suspend fun <T> withActiveProfileHeld(block: suspend (Int) -> T): T =
+        profileSwitchMutex.withLock { block(activeProfileIndex) }
+
     private fun selectProfile(profileIndex: Int) {
         activeProfileIndex = profileIndex
         CustomPosterUrlRepository.onProfileChanged()
@@ -186,6 +193,8 @@ object ProfileRepository {
         CardDepthStyleRepository.onProfileChanged()
         PlayerSettingsRepository.onProfileChanged()
         StreamBadgeSettingsRepository.onProfileChanged()
+        DebridSettingsRepository.onProfileChanged()
+        TraktCommentsSettings.onProfileChanged()
         P2pSettingsRepository.onProfileChanged()
         HomeCatalogSettingsRepository.onProfileChanged()
         HomeRepository.clear()
@@ -231,6 +240,12 @@ object ProfileRepository {
     ) {
         val existing = _state.value.profiles
         val nextIndex = ((1..MAX_PROFILES).toSet() - existing.map { it.profileIndex }.toSet()).minOrNull() ?: return
+
+        // Older versions kept a deleted profile's data. Number 1 cannot be deleted in the app; anything
+        // stored under it before the first profile exists belongs to that profile.
+        if (nextIndex > 1) {
+            withContext(Dispatchers.Default) { removeStoredData(nextIndex) }
+        }
 
         val allPayloads = existing.map { profile ->
             ProfilePushPayload(
@@ -298,16 +313,7 @@ object ProfileRepository {
 
     suspend fun deleteProfile(profileIndex: Int) {
         if (AuthRepository.state.value.isAnonymous) {
-            val remaining = _state.value.profiles.filter { it.profileIndex != profileIndex }
-            ProfilePinCacheStorage.removePayload(profileIndex)
-            _state.value = _state.value.copy(
-                profiles = remaining,
-                activeProfile = if (_state.value.activeProfile?.profileIndex == profileIndex) remaining.firstOrNull() else _state.value.activeProfile,
-            )
-            if (_state.value.activeProfile != null) {
-                activeProfileIndex = _state.value.activeProfile!!.profileIndex
-            }
-            persist()
+            removeProfileLocally(profileIndex)
             return
         }
         try {
@@ -316,11 +322,37 @@ object ProfileRepository {
                 putSyncOriginClientId()
             }
             SupabaseProvider.client.postgrest.rpc("sync_delete_profile_data", params)
+            removeProfileLocally(profileIndex)
             pullProfiles()
         } catch (e: Throwable) {
             if (AuthRepository.signOutIfSessionInvalid(e, "Profile delete")) return
             log.e(e) { "Failed to delete profile $profileIndex" }
         }
+    }
+
+    private suspend fun removeProfileLocally(profileIndex: Int) {
+        profileSwitchMutex.withLock {
+            withContext(Dispatchers.Default) {
+                val remaining = _state.value.profiles.filter { it.profileIndex != profileIndex }
+                _state.value = _state.value.copy(
+                    profiles = remaining,
+                    activeProfile = _state.value.activeProfile.takeIf { remaining.isNotEmpty() },
+                )
+                if (activeProfileIndex == profileIndex && remaining.isNotEmpty()) {
+                    // A full switch: the repositories still hold the deleted profile's state and would
+                    // save it under the next profile's number, or write it back after the removal.
+                    selectProfile(remaining.first().profileIndex)
+                } else {
+                    persist()
+                }
+                removeStoredData(profileIndex)
+            }
+        }
+    }
+
+    private fun removeStoredData(profileIndex: Int) {
+        runCatching { LocalAccountDataCleaner.removeProfile(profileIndex) }
+            .onFailure { e -> log.e(e) { "Failed to remove the stored data of profile $profileIndex" } }
     }
 
     suspend fun verifyPin(profileIndex: Int, pin: String): PinVerifyResult {

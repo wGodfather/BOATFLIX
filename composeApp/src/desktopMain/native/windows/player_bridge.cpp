@@ -1651,6 +1651,7 @@ private:
 
             setMpvOptionStringLocked("config", "no");
             setMpvOptionStringLocked("osc", "no");
+            setMpvOptionStringLocked("ytdl", "no");
             setMpvOptionStringLocked("input-default-bindings", "yes");
             setMpvOptionStringLocked("input-vo-keyboard", "no");
             setMpvOptionStringLocked("keep-open", "yes");

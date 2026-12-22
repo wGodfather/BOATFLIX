@@ -190,7 +190,7 @@ internal fun PlayerScreenRuntime.switchToP2pSourceStream(stream: StreamItem) {
     activeProviderAddonId = stream.addonId
     currentStreamBingeGroup = stream.behaviorHints.bingeGroup
     activeInitialPositionMs = currentPositionMs
-    if (currentPositionMs > 0L || errorMessage == null) activeInitialProgressFraction = null
+    if (currentPositionMs > 0L || !startPositionPending) activeInitialProgressFraction = null
     showSourcesPanel = false
     controlsVisible = true
     PlayerStreamsRepository.pauseSearchForPlayback()
@@ -283,7 +283,7 @@ internal fun PlayerScreenRuntime.switchToSource(stream: StreamItem) {
     activeProviderAddonId = stream.addonId
     currentStreamBingeGroup = stream.behaviorHints.bingeGroup
     activeInitialPositionMs = currentPositionMs
-    if (currentPositionMs > 0L || errorMessage == null) activeInitialProgressFraction = null
+    if (currentPositionMs > 0L || !startPositionPending) activeInitialProgressFraction = null
     showSourcesPanel = false
     controlsVisible = true
     PlayerStreamsRepository.pauseSearchForPlayback()
@@ -437,25 +437,29 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
     }
 }
 
+/** Nothing may have played yet: the source failed, or it is still starting. */
+private val PlayerScreenRuntime.startPositionPending: Boolean
+    get() = errorMessage != null || !initialLoadCompleted
+
 /**
- * Where a replacement source should start. After an error nothing may have played yet (the source
- * failed to start, or the torrent engine dropped it), so the position the player was going to
- * resume from is kept instead of starting the new source at zero.
+ * Where a replacement source should start. After an error, or while the source is still starting, nothing
+ * may have played yet (the source failed to start, or the torrent engine dropped it), so the position the
+ * player was going to resume from is kept instead of starting the new source at zero.
  */
 internal fun PlayerScreenRuntime.positionForSourceSwitch(): Long =
     recoveryStartPositionMs(
         playedPositionMs = playbackSnapshot.positionMs,
         pendingStartPositionMs = activeInitialPositionMs,
-        hasError = errorMessage != null,
+        startPending = startPositionPending,
     )
 
 internal fun recoveryStartPositionMs(
     playedPositionMs: Long,
     pendingStartPositionMs: Long,
-    hasError: Boolean,
+    startPending: Boolean,
 ): Long {
     val played = playedPositionMs.coerceAtLeast(0L)
-    return if (played == 0L && hasError) pendingStartPositionMs.coerceAtLeast(0L) else played
+    return if (played == 0L && startPending) pendingStartPositionMs.coerceAtLeast(0L) else played
 }
 
 /** Remembers how far playback got before the torrent engine failed, so a retry or another source resumes there. */
@@ -464,6 +468,16 @@ internal fun PlayerScreenRuntime.keepPlayedPositionForRecovery() {
     if (playedMs > 0L) {
         activeInitialPositionMs = playedMs
         activeInitialProgressFraction = null
+    }
+}
+
+internal fun PlayerScreenRuntime.handlePlaybackError(message: String?) {
+    if (message != null && tryRefreshCredentialedSourceAfterError(message)) return
+    errorMessage = message
+    if (message != null) {
+        scrubbingPositionMs = null
+        controlsVisible = !playerControlsLocked
+        removeFailedStreamFromCache()
     }
 }
 
@@ -491,6 +505,7 @@ internal fun PlayerScreenRuntime.retryAfterPlaybackError() {
 
 internal fun PlayerScreenRuntime.openSourcesPanel() {
     val vid = activeVideoId ?: return
+    startStallAnswered = true
     PlayerStreamsRepository.loadSources(
         type = contentType ?: parentMetaType,
         videoId = vid,

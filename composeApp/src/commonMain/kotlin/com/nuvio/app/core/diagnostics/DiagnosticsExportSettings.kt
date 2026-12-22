@@ -13,6 +13,7 @@ import com.nuvio.app.features.settings.SettingsSection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.diagnostics_export_share_description
 import nuvio.composeapp.generated.resources.settings_advanced_export_diagnostics
 import nuvio.composeapp.generated.resources.settings_advanced_export_diagnostics_description
 import nuvio.composeapp.generated.resources.settings_advanced_export_diagnostics_failed
@@ -40,10 +41,10 @@ internal fun DiagnosticsExportSettingsSection(isTablet: Boolean) {
             SettingsNavigationRow(
                 title = title,
                 description = stringResource(
-                    if (exporting) {
-                        Res.string.settings_advanced_export_diagnostics_in_progress
-                    } else {
-                        Res.string.settings_advanced_export_diagnostics_description
+                    when {
+                        exporting -> Res.string.settings_advanced_export_diagnostics_in_progress
+                        exporter.opensShareSheet -> Res.string.diagnostics_export_share_description
+                        else -> Res.string.settings_advanced_export_diagnostics_description
                     },
                 ),
                 enabled = !exporting,
@@ -58,7 +59,12 @@ internal fun DiagnosticsExportSettingsSection(isTablet: Boolean) {
                                 try {
                                     val message = try {
                                         val path = exporter.export(checkNotNull(choice.getOrThrow()))
-                                        getString(Res.string.settings_advanced_export_diagnostics_saved, path)
+                                        // The share sheet is its own feedback, and its cache path means nothing to the user.
+                                        if (exporter.opensShareSheet) {
+                                            null
+                                        } else {
+                                            getString(Res.string.settings_advanced_export_diagnostics_saved, path)
+                                        }
                                     } catch (error: CancellationException) {
                                         throw error
                                     } catch (error: Throwable) {
@@ -67,7 +73,9 @@ internal fun DiagnosticsExportSettingsSection(isTablet: Boolean) {
                                             error.message ?: error::class.simpleName.orEmpty(),
                                         )
                                     }
-                                    NuvioToastController.show(message, durationMillis = ResultToastMillis)
+                                    if (message != null) {
+                                        NuvioToastController.show(message, durationMillis = ResultToastMillis)
+                                    }
                                 } finally {
                                     exporting = false
                                 }

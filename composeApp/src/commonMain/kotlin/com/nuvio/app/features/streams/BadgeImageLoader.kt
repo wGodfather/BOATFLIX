@@ -4,6 +4,7 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.request.CachePolicy
 import coil3.request.crossfade
+import com.nuvio.app.core.ui.ImageAddressInterceptor
 import kotlin.concurrent.Volatile
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -27,6 +28,7 @@ internal object BadgeImageLoader {
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .crossfade(false)
+                .components { add(ImageAddressInterceptor()) }
                 .build()
             instance = loader
             return loader

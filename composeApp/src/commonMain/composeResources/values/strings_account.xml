@@ -1,0 +1,6 @@
+<resources>
+    <string name="settings_account_guest_exit">Delete data and exit</string>
+    <string name="settings_account_guest_exit_description">You use the app without an account, so your data is stored only on this device. Exiting deletes it.</string>
+    <string name="settings_account_guest_exit_confirm_title">Delete your data and exit?</string>
+    <string name="settings_account_guest_exit_confirm_message">The library, watch history, profiles, addons and settings on this device will be deleted. This cannot be undone. Downloaded videos stay on the device. You can back up your library, watch history and settings first under Settings, Advanced.</string>
+</resources>

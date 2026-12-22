@@ -4,4 +4,8 @@ internal actual object PlatformLocalAccountDataCleaner {
     actual fun wipe() {
         DesktopStorage.wipeAccountData()
     }
+
+    actual fun removeProfile(profileId: Int) {
+        DesktopStorage.removeProfileData(profileId)
+    }
 }

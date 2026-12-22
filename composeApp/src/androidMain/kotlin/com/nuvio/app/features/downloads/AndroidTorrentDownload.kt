@@ -4,6 +4,8 @@ import android.content.Context
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.buildNuvioEngineConfig
 import com.nuvio.app.features.p2p.buildP2pMagnetUri
+import com.nuvio.app.features.p2p.deviceTotalRamBytes
+import com.nuvio.app.features.p2p.engineMemoryCacheBytes
 import com.nuvio.app.features.p2p.isNetworkMetered
 import com.nuvio.app.features.p2p.prepareEpisodeAwareStream
 import com.nuvio.app.features.p2p.uploadAllowed
@@ -43,6 +45,7 @@ internal class NuvioEngineDownloadSession(private val context: Context) : Androi
             uploadEnabled = settings.uploadAllowed(isNetworkMetered(context)),
             torrentProfile = settings.torrentProfile,
             diskCacheCapacityBytes = settings.cacheSize.bytes,
+            memoryCacheCapacityBytes = engineMemoryCacheBytes(deviceTotalRamBytes(context)),
         )).also { engine = it }
         val magnet = item.sourceUrl.takeIf { it.startsWith("magnet:", ignoreCase = true) }
             ?: buildP2pMagnetUri(checkNotNull(item.p2pInfoHash) { "Torrent hash is missing" }, item.p2pTrackers)

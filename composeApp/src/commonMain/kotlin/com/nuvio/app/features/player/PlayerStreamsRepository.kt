@@ -433,7 +433,7 @@ object PlayerStreamsRepository {
                             AddonStreamGroup(displayName, addon.addonId, streams, isLoading = false)
                         },
                         onFailure = { err ->
-                            log.w(err) { "failed $panelName request=$requestKey addon=$displayName" }
+                            log.w(err) { "failed $panelName addon=$displayName" }
                             val fallback = getString(Res.string.streams_failed_to_load_scraper, displayName)
                             AddonStreamGroup(displayName, addon.addonId, emptyList(), isLoading = false, error = err.toUserMessage(fallback) ?: fallback)
                         },
@@ -474,7 +474,7 @@ object PlayerStreamsRepository {
                                 )
                             },
                             onFailure = { error ->
-                                log.w(error) { "failed $panelName request=$requestKey plugin=${scraper.name}" }
+                                log.w(error) { "failed $panelName plugin=${scraper.name}" }
                                 val fallback = getString(Res.string.streams_failed_to_load_scraper, scraper.name)
                                 StreamLoadCompletion.PluginScraper(
                                     addonId = providerGroup.addonId,

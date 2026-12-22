@@ -40,6 +40,23 @@ class LogRedactionTest {
     }
 
     @Test
+    fun credentials_outside_urls_are_removed() {
+        assertEquals(
+            "headers {Authorization=<redacted>, User-Agent=VLC}",
+            redactLogLine("headers {Authorization=Bearer abc.def, User-Agent=VLC}"),
+        )
+        assertEquals("Cookie: <redacted>", redactLogLine("Cookie: session=abc; other=def"))
+        assertEquals("GET /v1?api_key=<redacted>&page=2", redactLogLine("GET /v1?api_key=0123abc&page=2"))
+        assertEquals(
+            """{"access_token":"<redacted>","expires_in":3600}""",
+            redactLogLine("""{"access_token":"s3cr3t-value","expires_in":3600}"""),
+        )
+        assertEquals("sent <redacted> twice", redactLogLine("sent Bearer 0123456789abcdef0123 twice"))
+        assertEquals("jwt <redacted>", redactLogLine("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl"))
+        assertEquals("Unexpected JSON token at offset 0", redactLogLine("Unexpected JSON token at offset 0"))
+    }
+
+    @Test
     fun home_directory_prefix_becomes_tilde() {
         val home = "C:\\Users\\Example User"
         assertEquals(

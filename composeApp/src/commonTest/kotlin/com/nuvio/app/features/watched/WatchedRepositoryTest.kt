@@ -16,8 +16,8 @@ import kotlin.test.assertTrue
 class WatchedRepositoryTest {
     @Test
     fun oversizedLegacyPayload_isNotRestored() {
-        assertTrue(shouldRestoreWatchedPayload(4 * 1024 * 1024))
-        assertFalse(shouldRestoreWatchedPayload(4 * 1024 * 1024 + 1))
+        assertTrue(shouldRestoreWatchedPayload(8 * 1024 * 1024))
+        assertFalse(shouldRestoreWatchedPayload(8 * 1024 * 1024 + 1))
     }
 
     @Test

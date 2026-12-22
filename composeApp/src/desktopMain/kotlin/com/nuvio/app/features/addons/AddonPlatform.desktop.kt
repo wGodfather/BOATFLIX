@@ -49,6 +49,13 @@ internal actual object AddonStorage {
     actual fun saveAddonEnabledStates(profileId: Int, states: Map<String, Boolean>) {
         store.putString("addon_enabled_states_$profileId", json.encodeToString(states))
     }
+
+    actual fun isDefaultAddonSeeded(profileId: Int): Boolean =
+        store.getString("default_addon_seeded_$profileId") == "true"
+
+    actual fun markDefaultAddonSeeded(profileId: Int) {
+        store.putString("default_addon_seeded_$profileId", "true")
+    }
 }
 
 private val desktopHttpClient = OkHttpClient.Builder()

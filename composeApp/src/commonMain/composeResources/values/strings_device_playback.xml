@@ -1,0 +1,4 @@
+<resources>
+    <string name="streams_device_software_playback">Plays with software decoding on this device</string>
+    <string name="streams_device_may_stutter">May stutter on this device</string>
+</resources>

@@ -62,9 +62,10 @@ actual object AppUpdaterPlatform {
 
     actual fun canInstallDownloadedUpdate(): Boolean = AndroidAppUpdaterPlatform.canRequestPackageInstalls()
 
-    actual fun openInstallPermissionSettings() {
-        AndroidAppUpdaterPlatform.openUnknownSourcesSettings()
-    }
+    actual fun openInstallPermissionSettings(): Boolean = AndroidAppUpdaterPlatform.openUnknownSourcesSettings()
+
+    // The system installer reports its own failures here while the app stays installed.
+    actual fun takeFailedInstallCode(): Int? = null
 
     actual fun installDownloadedUpdate(path: String): Result<Unit> = AndroidAppUpdaterPlatform.installDownloadedUpdate(path)
 }

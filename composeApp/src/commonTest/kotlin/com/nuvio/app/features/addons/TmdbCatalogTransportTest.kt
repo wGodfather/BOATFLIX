@@ -27,9 +27,9 @@ class TmdbCatalogTransportTest {
         assertEquals(1, manifest.catalogs.first().extra.size)
     }
 
-    @Test fun `locally executed catalog addon is never asked for streams`() {
+    @Test fun `locally executed catalog addon is never asked for streams or subtitles`() {
         val local = AddonManifestParser.parse("https://catalog-streams.example/manifest.json", """{
-          "id":"community.nuvio.boat","name":"Test","version":"1.7.6","types":["movie","series"],"resources":["catalog","meta","stream"],
+          "id":"community.nuvio.boat","name":"Test","version":"1.7.6","types":["movie","series"],"resources":["catalog","meta","stream","subtitles"],
           "catalogs":[{"id":"tmdb_trending_movies","type":"movie"}]}
         """)
         assertEquals(listOf("catalog", "meta"), local.resources.map { it.name })

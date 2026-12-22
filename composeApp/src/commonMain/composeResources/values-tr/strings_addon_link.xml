@@ -1,0 +1,5 @@
+<resources>
+    <string name="addon_link_install_title">Bu eklenti kurulsun mu?</string>
+    <string name="addon_link_install_message">Bir bağlantı şu adresten eklenti kurmak istiyor: %1$s\n\nEklenti, açtığın yapımları görür; kaynakları ve görselleri o sağlar. Yalnızca güveniyorsan kur.</string>
+    <string name="addon_link_install_confirm">Kur</string>
+</resources>

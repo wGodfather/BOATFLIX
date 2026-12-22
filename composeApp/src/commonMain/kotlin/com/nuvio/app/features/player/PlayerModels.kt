@@ -227,7 +227,20 @@ data class PlayerPlaybackSnapshot(
     val playbackSpeed: Float = 1f,
     val videoWidth: Int = 0,
     val videoHeight: Int = 0,
+    /** Playback stopped because the source broke off, not because the video finished. */
+    val isCutShort: Boolean = false,
 )
+
+/**
+ * mpv reports the end of the file also when the connection is lost or a link expires. An end this far
+ * from the end of the video is such an interruption, not a finished film.
+ */
+internal fun PlayerPlaybackSnapshot.withMpvEndChecked(): PlayerPlaybackSnapshot =
+    if (isEnded && positionMs > 0L && durationMs - positionMs > maxOf(60_000L, durationMs / 20)) {
+        copy(isEnded = false, isCutShort = true)
+    } else {
+        this
+    }
 
 data class PlayerNowPlayingInfo(
     val title: String,

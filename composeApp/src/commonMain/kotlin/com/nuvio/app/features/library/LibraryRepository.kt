@@ -10,6 +10,7 @@ import com.nuvio.app.features.library.sync.consumeCursorPages
 import com.nuvio.app.features.library.sync.libraryDeltaPageSize
 import com.nuvio.app.features.library.sync.librarySnapshotPageSize
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.settings.backup.BackupMergeResult
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.tracking.TrackingLibraryProvider
@@ -354,6 +355,32 @@ object LibraryRepository {
         pushToServer(snapshot)
     }
 
+    /** The items stored on this device, also while a tracker is the library source. */
+    internal fun exportBackupItems(profileId: Int): List<LibraryItem> {
+        check(loadFromDisk(profileId)) { "Profile $profileId is not active" }
+        return localState.snapshot().items
+    }
+
+    /** Merges backup items into the stored library. Throws, with nothing changed, if they cannot be saved. */
+    internal fun importBackupItems(profileId: Int, items: Collection<LibraryItem>): BackupMergeResult {
+        check(loadFromDisk(profileId)) { "Profile $profileId is not active" }
+        val application = localState.applyBackup(items)
+        if (application.applied.isEmpty()) return BackupMergeResult.Unchanged
+        val undo: () -> Unit = {
+            persist(localState.undoBackup(application))
+            publish()
+        }
+        try {
+            persist(application.snapshot)
+        } catch (error: Throwable) {
+            runCatching(undo)
+            throw error
+        }
+        publish()
+        pushToServer(application.snapshot)
+        return BackupMergeResult(changedCount = application.applied.size, undo = undo)
+    }
+
     fun remove(id: String) {
         ensureLoaded()
         val result = localState.removeById(id)
@@ -544,7 +571,7 @@ object LibraryRepository {
             return
         }
         if (authState.isAnonymous) {
-            log.w { "Skipping library push: anonymous auth user=${authState.userId} profile=$profileId" }
+            log.w { "Skipping library push: anonymous auth profile=$profileId" }
             return
         }
         val pushJob = syncScope.launch(start = CoroutineStart.LAZY) {

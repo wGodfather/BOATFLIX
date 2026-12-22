@@ -361,7 +361,7 @@ private object AndroidNowPlayingActionDispatcher {
     }
 }
 
-private fun createNotificationChannel(context: Context) {
+internal fun createNotificationChannel(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
     val channel = NotificationChannel(
@@ -448,7 +448,7 @@ private fun buildActionIntent(context: Context, action: String, requestCode: Int
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-private fun buildContentIntent(context: Context): PendingIntent? {
+internal fun buildContentIntent(context: Context): PendingIntent? {
     val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
         ?.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         ?: return null

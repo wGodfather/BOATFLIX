@@ -1,5 +1,6 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.core.network.isRemoteMediaUrl
 import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.plugins.PluginRepositoryItem
@@ -128,7 +129,7 @@ internal fun PluginRuntimeResult.toStreamItem(
             notWebReady = requestHeaders.isNotEmpty(),
             proxyHeaders = requestHeaders.takeIf { it.isNotEmpty() }?.let { StreamProxyHeaders(request = it) },
         ),
-        externalSubtitles = subtitles?.map {
+        externalSubtitles = subtitles?.filter { it.url.isRemoteMediaUrl() }?.map {
             StreamSubtitle(
                 url = it.url,
                 language = it.language,

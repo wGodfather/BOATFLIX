@@ -9,6 +9,8 @@ import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.rpc
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -50,6 +52,9 @@ private data class AddonPushItem(
 
 private const val ADDON_PUSH_DEBOUNCE_MS = 500L
 
+/** BOAT's own catalogs; the same address is the built-in plugin repository. */
+internal const val BOAT_ADDON_MANIFEST_URL = "https://raw.githubusercontent.com/wGodfather/BOAT/main/manifest.json"
+
 object AddonRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val log = Logger.withTag("AddonRepository")
@@ -59,6 +64,7 @@ object AddonRepository {
 
     private var initialized = false
     private var currentProfileId: Int = 1
+    private val refreshJobsLock = SynchronizedObject()
     private val activeRefreshJobs = mutableMapOf<String, Job>()
     private val pushJobsByProfile = mutableMapOf<Int, Job>()
 
@@ -69,7 +75,7 @@ object AddonRepository {
         currentProfileId = effectiveProfileId
         log.d { "initialize() — loading local addons for profile $currentProfileId" }
 
-        val storedUrls = dedupeManifestUrls(AddonStorage.loadInstalledAddonUrls(currentProfileId))
+        val storedUrls = seedDefaultAddon(dedupeManifestUrls(AddonStorage.loadInstalledAddonUrls(currentProfileId)))
         val enabledByUrl = loadLocalEnabledStates()
         log.d { "initialize() — local addon count: ${storedUrls.size}" }
         if (storedUrls.isEmpty()) return
@@ -195,6 +201,7 @@ object AddonRepository {
             return AddAddonResult.Error(getString(Res.string.addon_already_installed))
         }
 
+        val profileId = currentProfileId
         val manifest = try {
             withContext(Dispatchers.Default) {
                 val payload = fetchAddonResponseText(manifestUrl)
@@ -209,6 +216,10 @@ object AddonRepository {
                 error.toUserMessage(Res.string.addon_load_manifest_failed)
                     ?: getString(Res.string.addon_load_manifest_failed),
             )
+        }
+        // The profile was switched while the manifest loaded: saving now would replace the other profile's list.
+        if (!initialized || currentProfileId != profileId) {
+            return AddAddonResult.Error(getString(Res.string.addon_load_manifest_failed))
         }
 
         _uiState.update { current ->
@@ -302,7 +313,7 @@ object AddonRepository {
         manifestUrl: String,
         forceRefresh: Boolean = false,
     ) {
-        val existingJob = activeRefreshJobs[manifestUrl]
+        val existingJob = synchronized(refreshJobsLock) { activeRefreshJobs[manifestUrl] }
         if (existingJob?.isActive == true) return
 
         markRefreshing(manifestUrl)
@@ -353,12 +364,14 @@ object AddonRepository {
                     )
                 }
             } finally {
-                if (activeRefreshJobs[manifestUrl] === refreshJob) {
-                    activeRefreshJobs.remove(manifestUrl)
+                synchronized(refreshJobsLock) {
+                    if (activeRefreshJobs[manifestUrl] === refreshJob) {
+                        activeRefreshJobs.remove(manifestUrl)
+                    }
                 }
             }
         }
-        activeRefreshJobs[manifestUrl] = refreshJob
+        synchronized(refreshJobsLock) { activeRefreshJobs[manifestUrl] = refreshJob }
     }
 
     private fun pushToServer() {
@@ -429,13 +442,24 @@ object AddonRepository {
         )
     }
 
+    /** Adds the BOAT addon once per profile; a later removal by the user is kept. */
+    private fun seedDefaultAddon(storedUrls: List<String>): List<String> {
+        if (AddonStorage.isDefaultAddonSeeded(currentProfileId)) return storedUrls
+        val urls = (storedUrls + BOAT_ADDON_MANIFEST_URL).distinct()
+        AddonStorage.saveInstalledAddonUrls(currentProfileId, urls)
+        AddonStorage.markDefaultAddonSeeded(currentProfileId)
+        return urls
+    }
+
     private fun loadLocalEnabledStates(): Map<String, Boolean> =
         AddonStorage.loadAddonEnabledStates(currentProfileId)
             .mapKeys { (url, _) -> ensureManifestSuffix(url) }
 
     private fun cancelActiveRefreshes() {
-        activeRefreshJobs.values.forEach(Job::cancel)
-        activeRefreshJobs.clear()
+        val jobs = synchronized(refreshJobsLock) {
+            activeRefreshJobs.values.toList().also { activeRefreshJobs.clear() }
+        }
+        jobs.forEach(Job::cancel)
     }
 
     private fun resolveEffectiveProfileId(profileId: Int): Int {

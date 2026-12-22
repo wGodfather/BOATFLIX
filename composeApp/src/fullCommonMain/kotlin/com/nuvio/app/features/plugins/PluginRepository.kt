@@ -14,6 +14,7 @@ import io.github.jan.supabase.postgrest.rpc
 import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -108,6 +109,7 @@ actual object PluginRepository {
 
     private var initialized = false
     private var currentProfileId = 1
+    private val refreshJobsLock = SynchronizedObject()
     private val activeRefreshJobs = mutableMapOf<String, Job>()
     private val persistenceGeneration = atomic(0L)
     private val persistenceRevision = atomic(0L)
@@ -221,12 +223,17 @@ actual object PluginRepository {
             return AddPluginRepositoryResult.Error(getString(Res.string.plugins_repository_already_installed))
         }
 
+        val profileId = currentProfileId
         return try {
             val previousById = _uiState.value.scrapers.associateBy { it.id }
             val (repo, scrapers) = fetchRepositoryData(
                 manifestUrl = manifestUrl,
                 previousScrapers = previousById,
             )
+            // The profile was switched while loading: saving now would replace the other profile's list.
+            if (!initialized || currentProfileId != profileId) {
+                return AddPluginRepositoryResult.Error(getString(Res.string.plugins_repository_install_failed))
+            }
             _uiState.update { state ->
                 state.copy(
                     repositories = state.repositories + repo,
@@ -278,10 +285,11 @@ actual object PluginRepository {
         if (ensureInitialized) {
             initialize()
         }
-        val existingJob = activeRefreshJobs[manifestUrl]
+        val existingJob = synchronized(refreshJobsLock) { activeRefreshJobs[manifestUrl] }
         if (existingJob?.isActive == true) return
 
         markRefreshing(manifestUrl)
+        val profileId = currentProfileId
         var refreshJob: Job? = null
         refreshJob = scope.launch {
             try {
@@ -289,6 +297,10 @@ actual object PluginRepository {
                     val previous = _uiState.value.scrapers.associateBy { it.id }
                     fetchRepositoryData(manifestUrl, previous)
                 }
+                // A profile switch cancels this job after emptying the state; going on would save that
+                // empty list for the new profile.
+                result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+                if (currentProfileId != profileId) return@launch
                 val failureMessage = result.exceptionOrNull()?.let { error ->
                     log.w(error) { "refreshRepository() failed" }
                     error.toUserMessage(Res.string.plugins_repository_refresh_failed)
@@ -327,12 +339,14 @@ actual object PluginRepository {
                     pushToServer()
                 }
             } finally {
-                if (activeRefreshJobs[manifestUrl] === refreshJob) {
-                    activeRefreshJobs.remove(manifestUrl)
+                synchronized(refreshJobsLock) {
+                    if (activeRefreshJobs[manifestUrl] === refreshJob) {
+                        activeRefreshJobs.remove(manifestUrl)
+                    }
                 }
             }
         }
-        activeRefreshJobs[manifestUrl] = refreshJob
+        synchronized(refreshJobsLock) { activeRefreshJobs[manifestUrl] = refreshJob }
     }
 
     actual fun toggleScraper(scraperId: String, enabled: Boolean) {
@@ -638,8 +652,10 @@ actual object PluginRepository {
     }
 
     private fun cancelActiveRefreshes() {
-        activeRefreshJobs.values.forEach(Job::cancel)
-        activeRefreshJobs.clear()
+        val jobs = synchronized(refreshJobsLock) {
+            activeRefreshJobs.values.toList().also { activeRefreshJobs.clear() }
+        }
+        jobs.forEach(Job::cancel)
     }
 
     private fun ensureStateLoadedForProfile(profileId: Int) {

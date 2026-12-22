@@ -9,9 +9,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,15 +48,26 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.nuvioTypeScale
+import com.nuvio.app.core.ui.tvInitialFocus
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_close
+import nuvio.composeapp.generated.resources.compose_player_error_try_another_source
+import nuvio.composeapp.generated.resources.player_start_keep_waiting
 import org.jetbrains.compose.resources.stringResource
+
+/** Shown when the source does not start: the reason and what the user can do about it. */
+internal class OpeningStallPrompt(
+    val message: String,
+    val onTryAnotherSource: (() -> Unit)?,
+    val onKeepWaiting: () -> Unit,
+)
 
 @Composable
 internal fun OpeningOverlay(
@@ -64,6 +79,7 @@ internal fun OpeningOverlay(
     modifier: Modifier = Modifier,
     message: String? = null,
     progress: Float? = null,
+    stall: OpeningStallPrompt? = null,
 ) {
     val contentAlpha by animateFloatAsState(
         targetValue = 1f,
@@ -209,7 +225,7 @@ internal fun OpeningOverlay(
                     val showHorizontalProgress = progressActive && (logoUrl == null || logoLoadError)
                     Spacer(modifier = Modifier.height(16.dp))
                     Crossfade(
-                        targetState = message?.takeIf { it.isNotBlank() },
+                        targetState = (stall?.message ?: message)?.takeIf { it.isNotBlank() },
                         animationSpec = tween(260),
                         label = "openingLoadingMessage",
                         modifier = Modifier
@@ -253,6 +269,10 @@ internal fun OpeningOverlay(
                             )
                         }
                     }
+                    if (stall != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OpeningStallActions(stall)
+                    }
                 }
             },
         ) { measurables, constraints ->
@@ -266,6 +286,38 @@ internal fun OpeningOverlay(
             layout(constraints.maxWidth, constraints.maxHeight) {
                 artworkContent.placeRelative((constraints.maxWidth - artworkContent.width) / 2, artworkTop)
                 statusContent.placeRelative((constraints.maxWidth - statusContent.width) / 2, statusTop)
+            }
+        }
+    }
+}
+
+/** One compact row: a phone in landscape leaves little room under the logo. */
+@Composable
+private fun OpeningStallActions(stall: OpeningStallPrompt) {
+    val actions = listOfNotNull(
+        stall.onTryAnotherSource?.let { stringResource(Res.string.compose_player_error_try_another_source) to it },
+        stringResource(Res.string.player_start_keep_waiting) to stall.onKeepWaiting,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        actions.forEachIndexed { index, (label, onClick) ->
+            val primary = index == 0
+            Surface(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .then(if (primary) Modifier.tvInitialFocus() else Modifier)
+                    .clickable(onClick = onClick),
+                color = if (primary) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text(
+                    text = label,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = if (primary) MaterialTheme.colorScheme.onPrimary else Color.White,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

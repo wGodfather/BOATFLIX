@@ -1,0 +1,5 @@
+<resources>
+    <string name="addon_link_install_title">Install this addon?</string>
+    <string name="addon_link_install_message">A link wants to install an addon from this address: %1$s\n\nAn addon sees the titles you open and supplies the sources and pictures. Install it only if you trust it.</string>
+    <string name="addon_link_install_confirm">Install</string>
+</resources>

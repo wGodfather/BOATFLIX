@@ -1,0 +1,11 @@
+<resources>
+    <string name="player_playback_cut_short">The connection to this source was lost. Your place is kept.</string>
+    <string name="player_start_no_peers">Nobody sharing this source was found yet.</string>
+    <string name="player_start_slow">This source is very slow to start.</string>
+    <string name="player_start_keep_waiting">Keep waiting</string>
+    <string name="external_torrent_starting">Preparing the torrent for the external player…</string>
+    <string name="external_torrent_timeout">The torrent did not start in time. Try another source.</string>
+    <string name="external_torrent_not_ready">The torrent is still starting. Try again in a moment.</string>
+    <string name="external_torrent_built_in_only">Torrents play in the built-in player on this device.</string>
+    <string name="external_torrent_serving">Streaming to the external player</string>
+</resources>

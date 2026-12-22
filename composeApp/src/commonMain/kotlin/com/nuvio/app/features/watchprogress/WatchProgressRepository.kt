@@ -12,6 +12,7 @@ import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.settings.backup.BackupMergeResult
 import com.nuvio.app.features.tracking.TrackingProgressProvider
 import com.nuvio.app.features.tracking.TrackingProgressSnapshot
 import com.nuvio.app.features.tracking.TrackingProviderId
@@ -1186,6 +1187,64 @@ object WatchProgressRepository {
     ) {
         ensureLoaded()
         upsert(session = session, snapshot = snapshot, persist = true, syncRemote = syncRemote)
+    }
+
+    /** The rows stored on this device, also while a tracker is the progress source. */
+    internal fun exportBackupEntries(profileId: Int): List<WatchProgressEntry> {
+        ensureLoaded()
+        check(currentProfileId == profileId) { "Profile $profileId is not active" }
+        return localEntriesSnapshot()
+    }
+
+    /**
+     * Merges backup rows into the local progress. The new rows stay dirty, so with an account they reach
+     * the server on the next sync. Throws, with nothing changed, if they cannot be saved.
+     */
+    internal fun importBackupEntries(
+        profileId: Int,
+        entries: Collection<WatchProgressEntry>,
+    ): BackupMergeResult {
+        ensureLoaded()
+        check(currentProfileId == profileId) { "Profile $profileId is not active" }
+        val changes = synchronized(entriesLock) {
+            watchProgressBackupChanges(local = entriesByProgressKey.values, imported = entries).map { entry ->
+                val key = entry.resolvedProgressKey()
+                WatchProgressBackupChange(
+                    entry = entry,
+                    previous = entriesByProgressKey.put(key, entry),
+                    newlyDirty = dirtyProgressKeys.add(key),
+                    pendingDeleteAtEpochMs = pendingDeleteKeys.remove(key),
+                )
+            }
+        }
+        if (changes.isEmpty()) return BackupMergeResult.Unchanged
+        val undo: () -> Unit = {
+            synchronized(entriesLock) {
+                changes.forEach { change ->
+                    val key = change.entry.resolvedProgressKey()
+                    // Metadata may have been filled in since; a different time means a different row.
+                    if (entriesByProgressKey[key]?.lastUpdatedEpochMs != change.entry.lastUpdatedEpochMs) return@forEach
+                    if (change.previous == null) {
+                        entriesByProgressKey.remove(key)
+                    } else {
+                        entriesByProgressKey[key] = change.previous
+                    }
+                    if (change.newlyDirty) dirtyProgressKeys.remove(key)
+                    change.pendingDeleteAtEpochMs?.let { deletedAt -> pendingDeleteKeys[key] = deletedAt }
+                }
+            }
+            publish()
+            persist()
+        }
+        try {
+            persist()
+        } catch (error: Throwable) {
+            runCatching(undo)
+            throw error
+        }
+        publish()
+        resolveRemoteMetadata()
+        return BackupMergeResult(changedCount = changes.size, undo = undo)
     }
 
     fun clearProgress(videoId: String, parentMetaId: String? = null) {

@@ -5,9 +5,13 @@ import com.nuvio.app.core.network.ServerConfiguration
 import com.nuvio.app.core.network.ServerConfigurationRepository
 import com.nuvio.app.core.network.ServerConfigurationStorage
 import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.features.addons.AddAddonResult
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.AddonStorage
 import com.russhwolf.settings.SettingsInitializer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -41,6 +45,7 @@ class PluginSyncTest {
         SettingsInitializer().create(context)
         PluginStorage.initialize(context)
         AddonStorage.initialize(context)
+        AddonStorage.markDefaultAddonSeeded(1)
         ServerConfigurationStorage.initialize(context)
         PluginRepository.clearLocalState()
         AddonRepository.clearLocalState()
@@ -262,6 +267,52 @@ class PluginSyncTest {
 
         assertTrue(AddonRepository.uiState.value.addons.isEmpty())
         assertPullsOnly("addons", count = 2)
+    }
+
+    @Test
+    fun switchingProfileDuringAPluginRefreshKeepsTheOtherProfilesRepositories(): Unit = runBlocking {
+        seedPlugins()
+        val otherProfile = assertNotNull(PluginStorage.loadState(1)).replace(manifestUrl, "https://other.example/manifest.json")
+        PluginStorage.saveState(2, otherProfile)
+        PluginRepository.initialize()
+        respondLate()
+        PluginRepository.refreshRepository(manifestUrl, pushAfterRefresh = false)
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+
+        PluginRepository.onProfileChanged(2)
+        delay(1_500)
+
+        assertEquals(otherProfile, PluginStorage.loadState(2))
+    }
+
+    @Test
+    fun switchingProfileWhileAnAddonOrPluginIsAddedKeepsTheOtherProfilesLists(): Unit = runBlocking {
+        val otherAddon = "https://other.example/manifest.json"
+        AddonStorage.saveInstalledAddonUrls(2, listOf(otherAddon))
+        AddonRepository.initialize()
+        respondLate("""{"id":"test","name":"Test","version":"1","resources":["catalog"],"types":["movie"]}""")
+        val addon = async(Dispatchers.IO) { AddonRepository.addAddon(manifestUrl) }
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        AddonRepository.onProfileChanged(2)
+
+        assertTrue(addon.await() is AddAddonResult.Error)
+        assertEquals(listOf(otherAddon), AddonStorage.loadInstalledAddonUrls(2))
+
+        seedPlugins(listOf(BOAT_PLUGIN_REPOSITORY_URL))
+        val otherProfile = assertNotNull(PluginStorage.loadState(1)).replace(BOAT_PLUGIN_REPOSITORY_URL, otherAddon)
+        PluginStorage.saveState(2, otherProfile)
+        PluginRepository.initialize()
+        respondLate("""{"name":"Late plugin","version":"1","scrapers":[]}""")
+        val plugin = async(Dispatchers.IO) { PluginRepository.addRepository(manifestUrl) }
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        PluginRepository.onProfileChanged(2)
+
+        assertTrue(plugin.await() is AddPluginRepositoryResult.Error)
+        assertEquals(otherProfile, PluginStorage.loadState(2))
+    }
+
+    private fun respondLate(body: String = "{}") {
+        server.enqueue(MockResponse().setBody(body).setHeadersDelay(1, TimeUnit.SECONDS))
     }
 
     private fun seedPlugins(

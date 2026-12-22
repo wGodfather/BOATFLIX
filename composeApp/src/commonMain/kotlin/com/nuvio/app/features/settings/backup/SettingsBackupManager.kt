@@ -1,6 +1,7 @@
 package com.nuvio.app.features.settings.backup
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.poster.CustomPosterUrlStorage
 import com.nuvio.app.core.sync.PROFILE_DEBRID_SETTINGS_FEATURE
@@ -13,19 +14,26 @@ import com.nuvio.app.core.ui.CardDepthStyleRepository
 import com.nuvio.app.core.ui.CardDepthStyleStorage
 import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.PosterCardStyleStorage
+import com.nuvio.app.features.addons.AddAddonResult
+import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.collection.CollectionMobileSettingsRepository
 import com.nuvio.app.features.collection.CollectionMobileSettingsStorage
+import com.nuvio.app.features.collection.CollectionRepository
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DebridSettingsStorage
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsStorage
 import com.nuvio.app.features.home.HomeRepository
+import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.mdblist.MdbListMetadataService
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
 import com.nuvio.app.features.mdblist.MdbListSettingsStorage
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsStorage
+import com.nuvio.app.features.plugins.AddPluginRepositoryResult
+import com.nuvio.app.features.plugins.PluginRepository
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.features.settings.ThemeSettingsStorage
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
@@ -37,42 +45,101 @@ import com.nuvio.app.features.trakt.TraktCommentsSettings
 import com.nuvio.app.features.trakt.TraktCommentsStorage
 import com.nuvio.app.features.trakt.TraktSettingsStorage
 import com.nuvio.app.features.updater.AppUpdaterPlatform
+import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesStorage
+import com.nuvio.app.features.watchprogress.WatchProgressRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+internal class SettingsBackupFile(
+    val name: String,
+    val content: String,
+    val summary: SettingsBackupSummary,
+)
+
 /**
  * Reads and applies the settings of the active profile through the same storage
  * export/replace functions the account sync uses (ProfileSettingsSync), so a restore
- * behaves like an incoming sync of the same groups.
+ * behaves like an incoming sync of the same groups. Library, history, progress and collections are merged
+ * by their own repositories, always with what is stored on this device and never with a tracker's lists.
  */
 internal object SettingsBackupManager {
     private val log = Logger.withTag("SettingsBackup")
 
-    /** The file content to save, with credentials already removed. */
-    fun createBackupJson(): Pair<String, String> {
+    /** Not the caller's scope: leaving the settings page must not stop a restore between two addons. */
+    private val restoreScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** The file to save, with credentials already removed. */
+    fun createBackup(): SettingsBackupFile {
         val createdAt = kotlin.time.Clock.System.now().toString()
+        val settings = collectCurrentSettings()
+        val data = sanitizeDataForBackup(
+            data = collectCurrentData(ProfileRepository.activeProfileId),
+            privateHosts = setOfNotNull(hostOfLink(CustomPosterUrlRepository.pattern.value)),
+        )
         val json = encodeSettingsBackup(
-            rawSettings = collectCurrentSettings(),
+            rawSettings = settings,
             appVersion = AppUpdaterPlatform.currentVersionName,
             createdAt = createdAt,
+            data = data,
         )
-        return settingsBackupFileName(createdAt) to json
+        check(json.encodeToByteArray().size <= SETTINGS_BACKUP_MAX_BYTES) { "Backup file too large" }
+        return SettingsBackupFile(
+            name = settingsBackupFileName(createdAt),
+            content = json,
+            summary = data.summary(),
+        )
+    }
+
+    private fun collectCurrentData(profileId: Int): SettingsBackupData {
+        AddonRepository.initialize()
+        CollectionRepository.initialize()
+        return SettingsBackupData(
+            library = LibraryRepository.exportBackupItems(profileId),
+            watched = WatchedRepository.exportBackupItems(profileId),
+            watchProgress = WatchProgressRepository.exportBackupEntries(profileId),
+            collections = Json.parseToJsonElement(CollectionRepository.exportToJson()) as JsonArray,
+            addons = AddonRepository.uiState.value.addons.map { addon ->
+                SettingsBackupAddon(url = addon.manifestUrl, name = addon.userSetName, enabled = addon.enabled)
+            },
+            pluginRepositories = if (AppFeaturePolicy.pluginsEnabled) {
+                PluginRepository.initialize()
+                PluginRepository.uiState.value.repositories.map { it.manifestUrl }
+            } else {
+                emptyList()
+            },
+        )
     }
 
     /**
      * Applies a decoded backup on the active profile, under the account sync lock so a pull
      * cannot interleave. If applying fails half way, the settings read before the restore are
-     * applied again, so a failed restore changes nothing.
+     * applied again and the merged items are taken back, so a failed restore changes nothing.
+     *
+     * Addons and plugin repositories come last, outside that guarantee: each one is installed from the
+     * network like a new one, and one that fails is counted without undoing the rest.
+     *
+     * Returns what was added or updated, or null if the restore failed.
      */
-    suspend fun restore(envelope: SettingsBackupEnvelope): Boolean =
-        ProfileSettingsSync.runLocalSettingsApply { restoreLocked(envelope) }
+    suspend fun restore(envelope: SettingsBackupEnvelope): SettingsBackupSummary? = restoreScope.async {
+        // Settings are written to whichever profile is active, so a switch has to wait until this is done.
+        val (profileId, merged) = ProfileRepository.withActiveProfileHeld { profileId ->
+            profileId to ProfileSettingsSync.runLocalSettingsApply { restoreLocked(envelope, profileId) }
+        }
+        merged?.let { installAddresses(envelope.data ?: SettingsBackupData(), profileId, it) }
+    }.await()
 
-    private fun restoreLocked(envelope: SettingsBackupEnvelope): Boolean {
+    private fun restoreLocked(envelope: SettingsBackupEnvelope, profileId: Int): SettingsBackupSummary? {
         // Credentials are always taken from this snapshot, never from the state during the
         // apply: a replace that failed half way may already have removed them.
         val before = CredentialSnapshot(
@@ -80,15 +147,79 @@ internal object SettingsBackupManager {
             introDbApiKey = PlayerSettingsStorage.loadIntroDbApiKey(),
         )
         val merged = mergeSettingsForRestore(current = before.settings, backup = envelope.settings)
+        val merges = mutableListOf<BackupMergeResult>()
+        fun track(result: BackupMergeResult): Int {
+            merges += result
+            return result.changedCount
+        }
         return try {
             applySettings(merged, before)
-            true
+            val data = envelope.data ?: SettingsBackupData()
+            SettingsBackupSummary(
+                library = track(LibraryRepository.importBackupItems(profileId, data.library)),
+                watched = track(WatchedRepository.importBackupItems(profileId, data.watched)),
+                watchProgress = track(WatchProgressRepository.importBackupEntries(profileId, data.watchProgress)),
+                collections = track(CollectionRepository.importBackupCollections(data.collections)),
+                leftOutAddresses = data.leftOutAddresses,
+            )
         } catch (error: Throwable) {
             log.e(error) { "Settings restore failed, rolling back" }
+            merges.asReversed().forEach { merge ->
+                runCatching(merge.undo)
+                    .onFailure { rollbackError -> log.e(rollbackError) { "Backup merge rollback failed" } }
+            }
             runCatching { applySettings(before.settings, before) }
                 .onFailure { rollbackError -> log.e(rollbackError) { "Settings rollback failed" } }
-            false
+            null
         }
+    }
+
+    /**
+     * Installs the addons and plugin repositories that are not here yet; installed ones are left as they
+     * are. The custom name of an addon is in the file, but the addon repository has no way to set it.
+     */
+    private suspend fun installAddresses(
+        data: SettingsBackupData,
+        profileId: Int,
+        merged: SettingsBackupSummary,
+    ): SettingsBackupSummary {
+        var addons = 0
+        var pluginRepositories = 0
+        var failed = 0
+        AddonRepository.initialize()
+        data.addons.distinctBy(SettingsBackupAddon::url).forEach { addon ->
+            val installed = AddonRepository.uiState.value.addons.any { it.manifestUrl == addon.url }
+            if (installed) return@forEach
+            val result = if (ProfileRepository.activeProfileId == profileId) {
+                runCatching { AddonRepository.addAddon(addon.url) }.getOrNull()
+            } else {
+                null
+            }
+            if (result is AddAddonResult.Success) {
+                if (!addon.enabled && ProfileRepository.activeProfileId == profileId) AddonRepository.setAddonEnabled(result.manifest.transportUrl, enabled = false)
+                addons += 1
+            } else {
+                failed += 1
+            }
+        }
+        if (AppFeaturePolicy.pluginsEnabled) {
+            PluginRepository.initialize()
+            data.pluginRepositories.distinct().forEach { url ->
+                val installed = PluginRepository.uiState.value.repositories.any { it.manifestUrl == url }
+                if (installed) return@forEach
+                val result = if (ProfileRepository.activeProfileId == profileId) {
+                    runCatching { PluginRepository.addRepository(url) }.getOrNull()
+                } else {
+                    null
+                }
+                if (result is AddPluginRepositoryResult.Success) pluginRepositories += 1 else failed += 1
+            }
+        }
+        return merged.copy(
+            addons = addons,
+            pluginRepositories = pluginRepositories,
+            failedAddresses = failed,
+        )
     }
 
     private class CredentialSnapshot(

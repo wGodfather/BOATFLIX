@@ -75,6 +75,31 @@ class AppUpdateAssetSelectionTest {
     }
 
     @Test
+    fun `every android abi gets its own package whatever the asset order`() {
+        val names = listOf("x86_64", "x86", "universal", "armeabi-v7a", "arm64-v8a")
+            .map { "BOATFLIX-Android-$it-1.48.apk" }
+        listOf(
+            listOf("arm64-v8a", "armeabi-v7a", "armeabi") to "arm64-v8a",
+            listOf("armeabi-v7a", "armeabi") to "armeabi-v7a",
+            listOf("x86") to "x86",
+            listOf("x86_64", "x86") to "x86_64",
+            listOf("riscv64") to "universal",
+        ).forEach { (abis, expected) ->
+            listOf(names, names.reversed()).forEach { order ->
+                val selected = selectBestUpdateAsset(
+                    assets = order.map { asset(it) },
+                    selector = AppUpdateAssetSelector(
+                        fileExtensions = listOf(".apk"),
+                        preferredNameFragments = abis,
+                        fallbackNameFragments = listOf("universal", "all"),
+                    ),
+                )
+                assertEquals("BOATFLIX-Android-$expected-1.48.apk", selected?.name)
+            }
+        }
+    }
+
+    @Test
     fun `returns null when no asset matches the selector`() {
         val selected = selectBestUpdateAsset(
             assets = listOf(

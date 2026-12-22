@@ -15,6 +15,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
+import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -136,6 +138,40 @@ class AppUpdaterControllerTest {
         assertEquals("9.9.9", state.update?.tag)
         assertEquals(UpdateChannel.ALL_RELEASES, state.updateChannel)
         assertTrue(requestedChannels.isEmpty())
+    }
+
+    @Test
+    fun aCancelledDownloadCanBeStartedAgain() {
+        val controller = controller { Result.success(update("999.0.0")) }
+        controller.showDebugTestUpdate()
+        controller.downloadUpdate()
+        assertTrue(controller.uiState.value.isDownloading)
+
+        controller.cancelDownload()
+
+        val cancelled = controller.uiState.value
+        assertFalse(cancelled.isDownloading)
+        assertTrue(cancelled.showDialog)
+        assertNull(cancelled.downloadProgress)
+        assertNull(cancelled.downloadedUpdatePath)
+        assertNull(cancelled.errorMessage)
+        controller.downloadUpdate()
+        assertTrue(controller.uiState.value.isDownloading)
+    }
+
+    @Test
+    fun onlyPackagesOlderThanTheInstalledVersionAreCleanedUp() {
+        val directory = Files.createTempDirectory("updates").toFile()
+        val installed = File(directory, "BOATFLIX-Android-universal-1.47.apk").apply { writeText("old") }
+        val pending = File(directory, "BOATFLIX-Android-universal-1.49.apk").apply { writeText("new") }
+        installed.setLastModified(1_000_000L)
+        pending.setLastModified(3_000_000L)
+
+        deleteUpdatesOlderThan(directory, timeMillis = 2_000_000L)
+
+        assertFalse(installed.exists())
+        assertTrue(pending.exists())
+        directory.deleteRecursively()
     }
 
     private fun controller(fetch: suspend (UpdateChannel) -> Result<AppUpdate>) =

@@ -1,0 +1,3 @@
+<resources>
+    <string name="diagnostics_export_share_description">Uygulama kayıtlarını bir zip dosyasına koyar ve paylaşım menüsünü açar; kime gideceğini siz seçersiniz. Hiçbir şey kendiliğinden gönderilmez. Bağlantılar, dosya adları, IP adresleri ve erişim anahtarları çıkarılır.</string>
+</resources>

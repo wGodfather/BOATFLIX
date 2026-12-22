@@ -61,6 +61,7 @@ import com.nuvio.app.core.ui.accentBrush
 import com.nuvio.app.core.ui.appTheme
 import com.nuvio.app.core.ui.nuvio
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_cancel
 import nuvio.composeapp.generated.resources.action_close
 import nuvio.composeapp.generated.resources.action_continue
 import nuvio.composeapp.generated.resources.action_install
@@ -119,6 +120,7 @@ fun AppUpdaterHost(
                     state = state,
                     update = availableUpdate,
                     onDownload = controller::downloadUpdate,
+                    onCancelDownload = controller::cancelDownload,
                     onInstall = controller::installDownloadedUpdate,
                     onShowReleaseNotes = { showReleaseNotes = true },
                     onDismiss = controller::dismissDialog,
@@ -162,6 +164,7 @@ private fun AppUpdateBanner(
     state: AppUpdaterUiState,
     update: AppUpdate,
     onDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
     onInstall: () -> Unit,
     onShowReleaseNotes: () -> Unit,
     onDismiss: () -> Unit,
@@ -290,17 +293,17 @@ private fun AppUpdateBanner(
                 }
             }
 
-            if (!state.isDownloading) {
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(Res.string.action_close),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
+            IconButton(
+                onClick = if (state.isDownloading) onCancelDownload else onDismiss,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(
+                        if (state.isDownloading) Res.string.action_cancel else Res.string.action_close,
+                    ),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
     }

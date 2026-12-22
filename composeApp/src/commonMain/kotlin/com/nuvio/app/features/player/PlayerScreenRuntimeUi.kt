@@ -37,6 +37,7 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.i18n.localizedByteUnit
 import com.nuvio.app.core.ui.AppPresenceState
+import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.PresenceSnapshot
 import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.nuvio
@@ -63,6 +64,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import nuvio.composeapp.generated.resources.*
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 private val playerControlsLog = Logger.withTag("PlayerControls")
@@ -218,7 +220,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         releaseInFlight = playerReleaseSurfaceRetention.inFlight,
         desktop = isDesktop,
     )
-    val openingOverlayWanted = playerSettingsUiState.showLoadingOverlay &&
+    val openingOverlayWanted = (playerSettingsUiState.showLoadingOverlay || startStallOffered) &&
         !initialLoadCompleted &&
         errorMessage == null
     val episodeText = if (seasonNumber != null && episodeNumber != null && !episodeTitle.isNullOrBlank()) {
@@ -460,6 +462,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         openingTitle = title,
         openingMessage = p2pInitialLoadingMessage,
         openingProgress = p2pInitialLoadingProgress,
+        openingStallMessage = if (startStallOffered) stringResource(startStallMessage(p2pStreamingState)) else "",
+        openingKeepWaitingLabel = stringResource(Res.string.player_start_keep_waiting),
         skipPromptVisible = nativeSkipInterval != null && !playerControlsLocked,
         skipPromptLabel = if (nativeSkipAction?.skipsToPostCredits == true) {
             stringResource(Res.string.player_skip_to_post_credits)
@@ -640,6 +644,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         if (renderPlayerSurface) {
             val surfaceSource = currentPlayerSurfaceSource
             val sourceAvailable = surfaceSource != null
+            val playbackCutShortMessage = org.jetbrains.compose.resources.stringResource(
+                nuvio.composeapp.generated.resources.Res.string.player_playback_cut_short,
+            )
             PlatformPlayerSurface(
                 sourceUrl = surfaceSource?.sourceUrl.orEmpty(),
                 sourceAvailable = sourceAvailable,
@@ -681,7 +688,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
                     playerControllerSourceUrl = surfaceSource?.sourceUrl
                 },
                 onSnapshot = { snapshot ->
+                    val wasCutShort = playbackSnapshot.isCutShort
                     if (!updatePlaybackSnapshot(snapshot)) return@PlatformPlayerSurface
+                    if (snapshot.isCutShort && !wasCutShort) handlePlaybackError(playbackCutShortMessage)
                     refreshAudioTracksIfChanged()
                     if (!snapshot.isLoading) initialLoadCompleted = true
                     if (snapshot.isEnded) {
@@ -689,17 +698,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
                         controlsVisible = !playerControlsLocked
                     }
                 },
-                onError = { message ->
-                    if (message != null && tryRefreshCredentialedSourceAfterError(message)) {
-                        return@PlatformPlayerSurface
-                    }
-                    errorMessage = message
-                    if (message != null) {
-                        scrubbingPositionMs = null
-                        controlsVisible = !playerControlsLocked
-                        removeFailedStreamFromCache()
-                    }
-                },
+                onError = { message -> handlePlaybackError(message) },
             )
         }
 
@@ -767,10 +766,10 @@ private fun p2pConnectingPhaseLabel(phase: String): String = when (phase) {
     )
 }
 
-/** TV: an in-player menu or the error overlay is open, so the controls behind it must not take remote focus. */
+/** TV: an in-player menu, the error overlay or the slow start offer is open, so the controls behind it must not take remote focus. */
 internal val PlayerScreenRuntime.tvOverlayOpen: Boolean
     get() = showAudioModal || showSubtitleModal || showVideoSettingsModal || showSourcesPanel || showEpisodesPanel ||
-        errorMessage != null
+        errorMessage != null || startStallOffered
 
 private fun PlayerScreenRuntime.currentInitialPositionRequestKey(): String? {
     val positionMs = activeInitialPositionMs.takeIf { it > 0L } ?: return null
@@ -844,8 +843,9 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             },
             onSourcesClick = if (activeVideoId != null) { { openSourcesPanel() } } else null,
             onEpisodesClick = if (isSeries) { { openEpisodesPanel() } } else null,
-            onOpenInExternalPlayer = args.onOpenInExternalPlayer?.let { openExternal ->
-                {
+            onOpenInExternalPlayer = args.onOpenInExternalPlayer?.let {
+                handOver@{
+                    val externalSourceUrl = prepareExternalPlayerSourceUrl() ?: return@handOver
                     val loadedSubtitles = addonSubtitles
                         .takeIf { it.isNotEmpty() }
                         ?.map { sub ->
@@ -859,9 +859,9 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                             )
                         }
                     PlayerStreamsRepository.pauseSearchForPlayback()
-                    openExternal(
+                    handOverToExternalPlayer(
                         ExternalPlayerPlaybackRequest(
-                            sourceUrl = activeSourceUrl,
+                            sourceUrl = externalSourceUrl,
                             title = title,
                             streamTitle = activeStreamTitle,
                             sourceHeaders = activeSourceHeaders,
@@ -1013,6 +1013,7 @@ private fun PlayerScreenRuntime.handlePlayerControlsAction(action: PlayerControl
             showAudioModal = true
         }
         PlayerControlsAction.Sources -> {
+            startStallAnswered = true
             prepareSourcesForPlayerControls()
         }
         PlayerControlsAction.Episodes -> {
@@ -1074,6 +1075,7 @@ private fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: D
         "reloadSources" -> {
             prepareSourcesForPlayerControls(forceRefresh = true)
         }
+        "keepWaitingForStart" -> keepWaitingForStart()
         "retryAfterPlaybackError" -> {
             if (errorMessage != null && canRetryAfterPlaybackError) retryAfterPlaybackError()
         }
@@ -1453,8 +1455,28 @@ private fun String.shouldLogPlayerControlsEvent(): Boolean {
         normalized == "toggle"
 }
 
+/** What the external player opens, or null after telling the user why this source cannot be handed over now. */
+private fun PlayerScreenRuntime.prepareExternalPlayerSourceUrl(): String? {
+    val url = externalPlayerSourceUrl(
+        activeSourceUrl = activeSourceUrl,
+        isTorrent = activeTorrentInfoHash != null,
+        resolvedTorrentUrl = p2pResolvedSourceUrl,
+        servesOtherApps = torrentServesOtherApps,
+    )
+    if (url == null) {
+        val notice = if (torrentServesOtherApps) {
+            Res.string.external_torrent_not_ready
+        } else {
+            Res.string.external_torrent_built_in_only
+        }
+        scope.launch { NuvioToastController.show(getString(notice)) }
+    }
+    return url
+}
+
 private fun PlayerScreenRuntime.openInExternalPlayer() {
-    val openExternal = args.onOpenInExternalPlayer ?: return
+    if (args.onOpenInExternalPlayer == null) return
+    val externalSourceUrl = prepareExternalPlayerSourceUrl() ?: return
     val loadedSubtitles = addonSubtitles
         .takeIf { it.isNotEmpty() }
         ?.map { sub ->
@@ -1467,13 +1489,14 @@ private fun PlayerScreenRuntime.openInExternalPlayer() {
                 lang = sub.language,
             )
         }
-    openExternal(
+    handOverToExternalPlayer(
         ExternalPlayerPlaybackRequest(
-            sourceUrl = activeSourceUrl,
+            sourceUrl = externalSourceUrl,
             title = title,
             streamTitle = activeStreamTitle,
             sourceHeaders = activeSourceHeaders,
             resumePositionMs = playbackSnapshot.positionMs,
+            playbackSession = playbackSession,
             subtitles = loadedSubtitles,
         ),
     )
@@ -1838,7 +1861,7 @@ private fun BoxScope.RenderPlaybackOverlays(
             metrics = metrics,
             horizontalSafePadding = horizontalSafePadding,
             onUnlock = { unlockPlayerControls() },
-            showOpeningOverlay = playerSettingsUiState.showLoadingOverlay &&
+            showOpeningOverlay = (playerSettingsUiState.showLoadingOverlay || startStallOffered) &&
                 !initialLoadCompleted &&
                 errorMessage == null &&
                 !suppressOpeningOverlay,
@@ -1854,6 +1877,14 @@ private fun BoxScope.RenderPlaybackOverlays(
                 )
             } else null,
             p2pInitialLoadingProgress = p2pInitialLoadingProgress,
+            // Left out under the sources panel, so that on TV its first button takes the focus again afterwards.
+            openingStall = if (startStallOffered && !showSourcesPanel) {
+                OpeningStallPrompt(
+                    message = stringResource(startStallMessage(p2pStreamingState)),
+                    onTryAnotherSource = if (activeVideoId != null) { { openSourcesPanel() } } else null,
+                    onKeepWaiting = { keepWaitingForStart() },
+                )
+            } else null,
             showP2pRebufferStats = showP2pRebufferStats,
             p2pRebufferMessage = p2pRebufferMessage,
             p2pRebufferProgress = p2pRebufferProgress,

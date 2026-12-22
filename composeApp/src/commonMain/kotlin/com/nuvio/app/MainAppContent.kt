@@ -278,6 +278,7 @@ internal fun MainAppContent(
         }.collectAsStateWithLifecycle()
         val liquidGlassNativeTabBarSupported = remember { isLiquidGlassNativeTabBarSupported() }
         var showExitConfirmation by rememberSaveable { mutableStateOf(false) }
+        var pendingAddonInstallUrl by rememberSaveable { mutableStateOf<String?>(null) }
         var selectedPosterActionTarget by remember { mutableStateOf<PosterActionTarget?>(null) }
         var selectedPosterAnchor by remember { mutableStateOf<PosterZoomAnchor?>(null) }
         val posterOverlayHazeState = rememberHazeState()
@@ -719,19 +720,7 @@ internal fun MainAppContent(
                         navController.navigate(AddonsSettingsRoute(addonsSettingsTitle)) {
                             launchSingleTop = true
                         }
-                        NuvioToastController.show(getString(Res.string.addons_modal_checking_title))
-                        AddonRepository.initialize()
-                        when (val result = AddonRepository.addAddon(deepLink.manifestUrl)) {
-                            is AddAddonResult.Success -> {
-                                NuvioToastController.show(
-                                    getString(Res.string.addons_modal_success_message, result.manifest.name),
-                                )
-                            }
-
-                            is AddAddonResult.Error -> {
-                                NuvioToastController.show(result.message)
-                            }
-                        }
+                        pendingAddonInstallUrl = deepLink.manifestUrl
                         AppDeepLinkRepository.markConsumed(deepLink)
                     }
 
@@ -2032,6 +2021,40 @@ internal fun MainAppContent(
                 onDismiss = {
                     showExitConfirmation = false
                 },
+            )
+
+            // A web page or another app can open such a link, so only the user decides.
+            NuvioStatusModal(
+                title = stringResource(Res.string.addon_link_install_title),
+                message = stringResource(
+                    Res.string.addon_link_install_message,
+                    pendingAddonInstallUrl.orEmpty().substringAfter("://").substringBefore('/'),
+                ),
+                isVisible = pendingAddonInstallUrl != null,
+                confirmText = stringResource(Res.string.addon_link_install_confirm),
+                dismissText = stringResource(Res.string.action_cancel),
+                onConfirm = {
+                    val manifestUrl = pendingAddonInstallUrl
+                    pendingAddonInstallUrl = null
+                    if (manifestUrl != null) {
+                        coroutineScope.launch {
+                            NuvioToastController.show(getString(Res.string.addons_modal_checking_title))
+                            AddonRepository.initialize()
+                            when (val result = AddonRepository.addAddon(manifestUrl)) {
+                                is AddAddonResult.Success -> {
+                                    NuvioToastController.show(
+                                        getString(Res.string.addons_modal_success_message, result.manifest.name),
+                                    )
+                                }
+
+                                is AddAddonResult.Error -> {
+                                    NuvioToastController.show(result.message)
+                                }
+                            }
+                        }
+                    }
+                },
+                onDismiss = { pendingAddonInstallUrl = null },
             )
 
             androidx.compose.animation.AnimatedVisibility(

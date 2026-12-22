@@ -2,8 +2,8 @@ package com.nuvio.app.features.settings.backup
 
 import androidx.compose.runtime.Composable
 
-/** Largest backup file read on restore; real backups are a few kilobytes. */
-internal const val SETTINGS_BACKUP_MAX_BYTES = 1024 * 1024
+/** Largest backup file written or read; history and progress take a few hundred bytes per entry. */
+internal const val SETTINGS_BACKUP_MAX_BYTES = 16 * 1024 * 1024
 
 internal sealed interface SettingsBackupFileResult {
     /** Saved, or for open the file text. */

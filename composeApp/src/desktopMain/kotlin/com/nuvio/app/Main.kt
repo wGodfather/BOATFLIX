@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.deeplink.handleAppUrl
 import com.nuvio.app.core.diagnostics.DesktopDiagnostics
 import com.nuvio.app.core.diagnostics.SentryInitializer
+import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.ui.DesktopIntroSoundPreload
 import com.nuvio.app.core.ui.LocalNuvioSystemFontScale
 import com.nuvio.app.core.ui.NuvioTheme
@@ -37,6 +38,7 @@ import com.nuvio.app.features.player.desktop.DesktopAppFullscreenController
 import com.nuvio.app.features.player.desktop.DesktopHostOs
 import com.nuvio.app.features.player.desktop.DesktopWindowGeometry
 import com.nuvio.app.features.player.desktop.DesktopWindowModeStorage
+import com.nuvio.app.features.player.desktop.DesktopWindowPlacementSaver
 import com.nuvio.app.features.player.desktop.NativePlayerBridge
 import com.nuvio.app.features.player.desktop.applyNativeDesktopWindowChrome
 import com.nuvio.app.features.player.desktop.configureMacosWindowBeforePeer
@@ -48,18 +50,46 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.AppIconRepository
 import com.nuvio.app.features.settings.applyDesktopRendererPreference
 import com.nuvio.app.features.settings.transparentPreviewResource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
 import java.awt.Desktop
+import java.awt.Frame
 import java.io.File
 import java.time.Instant
 import javax.imageio.ImageIO
 import java.awt.Color as AwtColor
 import javax.swing.JComponent
+import kotlin.concurrent.thread
 
 private val NuvioDesktopNativeBackground = AwtColor(0x0D, 0x0D, 0x0D)
 private const val MacosDarkAquaAppearance = "NSAppearanceNameDarkAqua"
+private const val WindowPlacementSaveDelayMillis = 500L
+
+// Below the time a new start waits for the lock (DesktopSingleInstance).
+private const val ClosingProcessLimitMillis = 8_000L
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
+    val isPlayerSmokeTest = !System.getProperty("nuvio.desktop.smokePlayerUrl").isNullOrBlank() ||
+        !System.getenv("NUVIO_DESKTOP_SMOKE_PLAYER_URL").isNullOrBlank()
+    // Before anything reads a store or starts a toolkit: a second start only passes its links on.
+    val singleInstance = if (isPlayerSmokeTest) {
+        null
+    } else {
+        DesktopSingleInstance.start(DesktopStorage.rootDir, desktopAppUrls(args)) ?: return
+    }
+    singleInstance?.let { instance ->
+        Runtime.getRuntime().addShutdownHook(Thread {
+            instance.stopAccepting()
+            // A closing process keeps the lock, so a hanging shutdown hook would block the next start.
+            thread(name = "boatflix-exit-limit", isDaemon = true) {
+                Thread.sleep(ClosingProcessLimitMillis)
+                Runtime.getRuntime().halt(0)
+            }
+        })
+    }
     // On Linux, initialize GTK BEFORE AWT/Compose/Skia to prevent GdkDisplayManager
     // type registration conflict (Skiko partially loads GDK without full GTK init).
     if (System.getProperty("os.name", "").lowercase().contains("linux")) {
@@ -72,12 +102,10 @@ fun main(args: Array<String>) {
     configureDesktopChrome()
     configureLinuxSwingGlobalsBeforeAwt()
     installDesktopOpenUriHandler()
-    handleDesktopLaunchArgs(args)
+    desktopAppUrls(args).forEach(::handleAppUrl)
     preloadNativePlayerBridgeAsync()
     // The intro sound device opens while the window is created, not while the intro plays.
-    if (System.getProperty("nuvio.desktop.smokePlayerUrl").isNullOrBlank() &&
-        System.getenv("NUVIO_DESKTOP_SMOKE_PLAYER_URL").isNullOrBlank()
-    ) {
+    if (!isPlayerSmokeTest) {
         DesktopIntroSoundPreload.start()
     }
     WindowsTextScale.loadAsync()
@@ -137,10 +165,13 @@ fun main(args: Array<String>) {
             placement = initialPlacement,
         )
         val fullscreenController = remember { DesktopAppFullscreenController() }
+        val placementSaver = remember { DesktopWindowPlacementSaver() }
 
         LocalReviewWindowDiagnostics {
         SwingWindow(
             onCloseRequest = {
+                singleInstance?.stopAccepting()
+                placementSaver.flush()
                 P2pStreamingEngine.shutdown()
                 DiscordPresenceManager.shutdown()
                 SentryInitializer.close()
@@ -189,23 +220,37 @@ fun main(args: Array<String>) {
                 // Only persist geometry while windowed: fullscreen/native-Windows-fullscreen
                 // coordinates aren't a meaningful "windowed position" to restore later.
                 snapshotFlow { Triple(windowState.placement, windowState.position, windowState.size) }
-                    .collect { (placement, position, size) ->
+                    .collectLatest { (placement, position, size) ->
                         val isFullscreen = fullscreenController.isFullscreen(window, windowState)
-                        if (!isFullscreen && restoresMaximizedWindowPlacement) {
-                            DesktopWindowModeStorage.saveWasMaximized(placement == WindowPlacement.Maximized)
-                        }
                         val isWindowed = placement == WindowPlacement.Floating && !isFullscreen
-                        if (isWindowed && position.isSpecified) {
-                            DesktopWindowModeStorage.saveWindowedGeometry(
+                        placementSaver.update(
+                            maximized = (placement == WindowPlacement.Maximized)
+                                .takeIf { !isFullscreen && restoresMaximizedWindowPlacement },
+                            geometry = if (isWindowed && position.isSpecified) {
                                 DesktopWindowGeometry(
                                     x = position.x.value,
                                     y = position.y.value,
                                     width = size.width.value,
                                     height = size.height.value,
-                                ),
-                            )
-                        }
+                                )
+                            } else {
+                                null
+                            },
+                        )
+                        delay(WindowPlacementSaveDelayMillis)
+                        withContext(Dispatchers.IO) { placementSaver.flush() }
                     }
+            }
+            LaunchedEffect(window) {
+                val handOvers = singleInstance?.handOvers ?: return@LaunchedEffect
+                for (urls in handOvers) {
+                    if (window.extendedState and Frame.ICONIFIED != 0) {
+                        window.extendedState = window.extendedState and Frame.ICONIFIED.inv()
+                    }
+                    window.toFront()
+                    window.requestFocus()
+                    urls.filter(::isDesktopAppUrl).forEach(::handleAppUrl)
+                }
             }
             DisposableEffect(window, windowState) {
                 val unregisterFullscreenToggle = registerDesktopAppFullscreenToggle(
@@ -317,12 +362,8 @@ private fun installDesktopOpenUriHandler() {
     }
 }
 
-private fun handleDesktopLaunchArgs(args: Array<String>) {
-    args.asSequence()
-        .map(String::trim)
-        .filter(::isDesktopAppUrl)
-        .forEach(::handleAppUrl)
-}
+private fun desktopAppUrls(args: Array<String>): List<String> =
+    args.map(String::trim).filter(::isDesktopAppUrl)
 
 private fun isDesktopAppUrl(value: String): Boolean =
     value.startsWith("boatflix://", ignoreCase = true) ||

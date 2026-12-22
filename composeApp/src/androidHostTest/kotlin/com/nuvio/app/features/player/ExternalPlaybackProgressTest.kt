@@ -124,6 +124,21 @@ class ExternalPlaybackProgressTest {
         assertNull(ExternalPlayerActivityContract().parseResult(Activity.RESULT_FIRST_USER, returned))
     }
 
+    @Test
+    fun externalTorrentSessionDoesNotKeepTheEngineAddress() {
+        val launch = PlayerLaunch(
+            profileId = 1,
+            title = "Movie",
+            sourceUrl = "http://127.0.0.1:8090/stream/1",
+            streamTitle = "Source",
+            providerName = "Test",
+            parentMetaId = "tt123",
+            parentMetaType = "movie",
+        )
+        assertEquals("http://127.0.0.1:8090/stream/1", launch.externalPlaybackSession().lastSourceUrl)
+        assertNull(launch.copy(torrentInfoHash = "abc").externalPlaybackSession().lastSourceUrl)
+    }
+
     private fun infuseResult(
         positionSeconds: Int,
         durationMs: Long?,

@@ -1,0 +1,4 @@
+<resources>
+    <string name="streams_device_software_playback">Bu cihazda yazılımla oynatılır</string>
+    <string name="streams_device_may_stutter">Bu cihazda takılabilir</string>
+</resources>

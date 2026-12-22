@@ -1482,6 +1482,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
 
     setMpvOptionString(_mpv, "config", "no");
     setMpvOptionString(_mpv, "osc", "no");
+    setMpvOptionString(_mpv, "ytdl", "no");
     setMpvOptionString(_mpv, "input-default-bindings", "yes");
     setMpvOptionString(_mpv, "input-vo-keyboard", "no");
     setMpvOptionString(_mpv, "keep-open", "yes");

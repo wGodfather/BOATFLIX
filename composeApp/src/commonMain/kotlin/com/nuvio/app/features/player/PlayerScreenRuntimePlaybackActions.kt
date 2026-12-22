@@ -26,6 +26,11 @@ internal fun PlayerScreenRuntime.updatePlaybackSnapshot(
     playbackKey: PlaybackKey = activePlaybackKey,
 ): Boolean {
     if (playbackKey != activePlaybackKey) return false
+    handedOverToExternalPlayer = isStillHandedOver(
+        handedOver = handedOverToExternalPlayer,
+        wasPlaying = playbackSnapshot.isPlaying,
+        isPlaying = snapshot.isPlaying,
+    )
     playbackSnapshot = snapshot
     playbackSnapshotKey = playbackKey
     val targetPositionMs = scrubbingPositionMs ?: return true
@@ -302,6 +307,7 @@ internal suspend fun PlayerScreenRuntime.resolveParentalGuideImdbId(): String? {
 internal fun PlayerScreenRuntime.flushWatchProgress(
     scrobbleAction: TrackingScrobbleAction = TrackingScrobbleAction.STOP,
 ) {
+    if (handedOverToExternalPlayer) return
     when (scrobbleAction) {
         TrackingScrobbleAction.PAUSE -> emitTrackingScrobblePause()
         TrackingScrobbleAction.STOP -> emitStopScrobbleForCurrentProgress()
@@ -399,7 +405,7 @@ internal fun PlayerScreenRuntime.persistPlaybackProgressTick() {
 
 /** Local-only save of the current position (no remote push, no scrobble), e.g. when the app goes to the background. */
 internal fun PlayerScreenRuntime.persistPlaybackProgressNow() {
-    if (!initialSeekApplied) return
+    if (!initialSeekApplied || handedOverToExternalPlayer) return
     lastProgressPersistEpochMs = WatchProgressClock.nowEpochMs()
     WatchProgressRepository.upsertPlaybackProgress(
         session = playbackSession,

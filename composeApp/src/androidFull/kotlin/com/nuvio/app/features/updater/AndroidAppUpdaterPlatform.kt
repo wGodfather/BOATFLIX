@@ -7,9 +7,13 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.Res
@@ -18,11 +22,13 @@ import nuvio.composeapp.generated.resources.updates_downloaded_file_missing
 import nuvio.composeapp.generated.resources.updates_empty_download_body
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.jetbrains.compose.resources.getString
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 object AndroidAppUpdaterPlatform {
     private const val preferencesName = "nuvio_updater"
@@ -40,8 +46,19 @@ object AndroidAppUpdaterPlatform {
     private var appContext: Context? = null
 
     fun initialize(context: Context) {
-        appContext = context.applicationContext
+        val app = context.applicationContext
+        appContext = app
+        thread(name = "boatflix-update-cleanup", isDaemon = true) {
+            runCatching {
+                // Anything downloaded before the running version was installed is that update or an
+                // older one. A newer file may be the one the system installer is reading right now.
+                val installedAt = app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
+                deleteUpdatesOlderThan(updatesDir(app), installedAt)
+            }
+        }
     }
+
+    private fun updatesDir(context: Context): File = File(context.cacheDir, "updates")
 
     fun getSupportedAbis(): List<String> = Build.SUPPORTED_ABIS?.toList().orEmpty()
 
@@ -79,12 +96,11 @@ object AndroidAppUpdaterPlatform {
         runCatching {
             val context = requireContext()
             val safeName = assetName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-            val destination = File(File(context.cacheDir, "updates"), safeName)
-            val tempFile = File(destination.parentFile, "$safeName.part")
-            destination.parentFile?.mkdirs()
-            if (destination.exists()) {
-                destination.delete()
-            }
+            val updatesDir = updatesDir(context)
+            val destination = File(updatesDir, safeName)
+            val tempFile = File(updatesDir, "$safeName.part")
+            updatesDir.mkdirs()
+            updatesDir.listFiles()?.forEach { it.delete() }
 
             // Only a file whose digest matched the release's SHA256SUMS.txt is ever
             // moved to the name the installer is handed.
@@ -95,12 +111,8 @@ object AndroidAppUpdaterPlatform {
             val digest = MessageDigest.getInstance("SHA-256")
             var downloadedBytes = 0L
 
-            val request = Request.Builder()
-                .url(assetUrl)
-                .build()
-
             try {
-                httpClient.newCall(request).execute().use { response ->
+                httpClient.executeCancellable(assetUrl) { response ->
                     if (!response.isSuccessful) {
                         error(runBlocking { getString(Res.string.updates_download_failed_http, response.code) })
                     }
@@ -147,14 +159,10 @@ object AndroidAppUpdaterPlatform {
         }
     }
 
-    private fun fetchChecksums(url: String): String? {
-        val request = Request.Builder()
-            .url(url)
-            .build()
-        return httpClient.newCall(request).execute().use { response ->
+    private suspend fun fetchChecksums(url: String): String? =
+        httpClient.executeCancellable(url) { response ->
             response.body?.string()?.takeIf { response.isSuccessful }
         }
-    }
 
     fun canRequestPackageInstalls(): Boolean {
         val context = appContext ?: return false
@@ -170,14 +178,18 @@ object AndroidAppUpdaterPlatform {
         }
     }
 
-    fun openUnknownSourcesSettings() {
-        val context = appContext ?: return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val intent = Intent(
-            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            Uri.parse("package:${context.packageName}"),
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
+    /** False when the device has none of the screens where the permission can be given. */
+    fun openUnknownSourcesSettings(): Boolean {
+        val context = appContext ?: return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        // Some TV firmware has no screen for a single app, or none at all.
+        return listOf(
+            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
+            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES),
+            Intent(Settings.ACTION_SECURITY_SETTINGS),
+        ).any { intent ->
+            runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        }
     }
 
     fun installDownloadedUpdate(path: String): Result<Unit> = runCatching {
@@ -203,4 +215,31 @@ object AndroidAppUpdaterPlatform {
 
     private fun requireContext(): Context =
         requireNotNull(appContext) { "AndroidAppUpdaterPlatform.initialize must be called before use." }
+}
+
+internal fun deleteUpdatesOlderThan(directory: File, timeMillis: Long) {
+    directory.listFiles()?.forEach { file ->
+        if (file.lastModified() < timeMillis) file.delete()
+    }
+}
+
+// A blocked read ignores coroutine cancellation, so cancelling closes the connection under it.
+// The caller still returns only after the block has cleaned up its files.
+private suspend fun <T> OkHttpClient.executeCancellable(
+    url: String,
+    onResponse: suspend (Response) -> T,
+): T = coroutineScope {
+    val call = newCall(Request.Builder().url(url).build())
+    val canceller = launch(start = CoroutineStart.UNDISPATCHED) {
+        try {
+            awaitCancellation()
+        } finally {
+            call.cancel()
+        }
+    }
+    try {
+        call.execute().use { onResponse(it) }
+    } finally {
+        canceller.cancel()
+    }
 }

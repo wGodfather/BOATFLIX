@@ -59,6 +59,7 @@ class AppUpdaterController internal constructor(
     private var autoCheckStarted = false
     private var updateCheckJob: Job? = null
     private var downloadJob: Job? = null
+    private var failedInstallCode: Int? = null
     private val log = Logger.withTag("AppUpdater")
 
     init {
@@ -84,6 +85,7 @@ class AppUpdaterController internal constructor(
             return
         }
         autoCheckStarted = true
+        failedInstallCode = AppUpdaterPlatform.takeFailedInstallCode()
         checkForUpdates(force = false, showNoUpdateFeedback = false)
     }
 
@@ -123,6 +125,7 @@ class AppUpdaterController internal constructor(
                 }
                 val ignored = ignoredTag != null && ignoredTag == update.tag
                 val shouldShowDialog = remoteNewer && (force || !ignored)
+                val installFailure = takeInstallFailureMessage()
 
                 _uiState.update { state ->
                     state.copy(
@@ -136,10 +139,11 @@ class AppUpdaterController internal constructor(
                         },
                         showDialog = shouldShowDialog,
                         showInstallPermissionDialog = false,
-                        errorMessage = null,
+                        errorMessage = installFailure.takeIf { shouldShowDialog },
                     )
                 }
 
+                if (installFailure != null && !shouldShowDialog) NuvioToastController.show(installFailure)
                 if (showNoUpdateFeedback && !remoteNewer) {
                     NuvioToastController.show(noUpdateMessage(channel))
                 }
@@ -163,6 +167,7 @@ class AppUpdaterController internal constructor(
                     )
                 }
 
+                takeInstallFailureMessage()?.let { NuvioToastController.show(it) }
                 if (showNoUpdateFeedback) {
                     NuvioToastController.show(
                         if (error is NoChannelReleaseException) noUpdateMessage(channel)
@@ -179,6 +184,12 @@ class AppUpdaterController internal constructor(
         (error as? UpdateSourceException)?.message
             ?: error.toUserMessage(Res.string.updates_check_failed)
             ?: getString(Res.string.updates_check_failed)
+
+    private suspend fun takeInstallFailureMessage(): String? {
+        val code = failedInstallCode ?: return null
+        failedInstallCode = null
+        return getString(Res.string.updates_not_installed, code)
+    }
 
     private suspend fun noUpdateMessage(channel: UpdateChannel): String = getString(
         if (channel == UpdateChannel.STABLE && VersionUtils.isPrerelease(AppUpdaterPlatform.currentVersionName)) {
@@ -240,7 +251,11 @@ class AppUpdaterController internal constructor(
                     null
                 }
                 _uiState.update { state ->
-                    if (state.updateChannel == channel) state.copy(downloadProgress = progress) else state
+                    if (state.updateChannel == channel && state.isDownloading) {
+                        state.copy(downloadProgress = progress)
+                    } else {
+                        state
+                    }
                 }
             }
             currentCoroutineContext().ensureActive()
@@ -271,13 +286,30 @@ class AppUpdaterController internal constructor(
         }
     }
 
+    fun cancelDownload() {
+        if (!_uiState.value.isDownloading) return
+        downloadJob?.cancel()
+        _uiState.update { state ->
+            state.copy(
+                isDownloading = false,
+                downloadProgress = null,
+                downloadedUpdatePath = null,
+                errorMessage = null,
+            )
+        }
+    }
+
     fun installDownloadedUpdate() {
-        val updatePath = _uiState.value.downloadedUpdatePath ?: return
+        if (_uiState.value.downloadedUpdatePath == null) return
         if (!AppUpdaterPlatform.canInstallDownloadedUpdate()) {
             _uiState.update { state -> state.copy(showInstallPermissionDialog = true, showDialog = true) }
             return
         }
+        startInstallation()
+    }
 
+    private fun startInstallation() {
+        val updatePath = _uiState.value.downloadedUpdatePath ?: return
         AppUpdaterPlatform.installDownloadedUpdate(updatePath).onSuccess {
             _uiState.update { state -> state.copy(showInstallPermissionDialog = false) }
         }.onFailure { error ->
@@ -289,6 +321,7 @@ class AppUpdaterController internal constructor(
                     state.copy(
                         errorMessage = fallbackMessage,
                         showDialog = true,
+                        showInstallPermissionDialog = false,
                     )
                 }
             }
@@ -296,10 +329,12 @@ class AppUpdaterController internal constructor(
     }
 
     fun resumeInstallation() {
-        if (AppUpdaterPlatform.canInstallDownloadedUpdate()) {
-            installDownloadedUpdate()
-        } else {
-            AppUpdaterPlatform.openInstallPermissionSettings()
+        // Without that settings screen (some TV firmware) the system installer is the only
+        // one left that can ask for the permission or say why it refuses.
+        if (AppUpdaterPlatform.canInstallDownloadedUpdate() ||
+            !AppUpdaterPlatform.openInstallPermissionSettings()
+        ) {
+            startInstallation()
         }
     }
 

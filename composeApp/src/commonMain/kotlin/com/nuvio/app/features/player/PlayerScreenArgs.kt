@@ -23,7 +23,8 @@ internal data class PlayerScreenArgs(
     val pauseDescription: String?,
     val onBack: PlayerBackRequest,
     val onSystemBackHandlerChanged: (handler: (() -> Unit)?) -> Unit = {},
-    val onOpenInExternalPlayer: ((ExternalPlayerPlaybackRequest) -> Unit)?,
+    /** Returns whether another player was opened. */
+    val onOpenInExternalPlayer: ((ExternalPlayerPlaybackRequest) -> Boolean)?,
     val onOpenExternalUrl: ((String) -> Unit)?,
     val modifier: Modifier,
     val logo: String?,

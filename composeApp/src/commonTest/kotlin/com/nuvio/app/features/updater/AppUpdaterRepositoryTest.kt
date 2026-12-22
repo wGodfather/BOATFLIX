@@ -2,7 +2,9 @@ package com.nuvio.app.features.updater
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class AppUpdaterRepositoryTest {
     @Test
@@ -166,6 +168,15 @@ class AppUpdaterRepositoryTest {
 
         assertEquals("https://example.com/1.46/SHA256SUMS-Linux.txt", update?.checksumsUrl)
         assertNull(update?.checksumsSignatureUrl)
+    }
+
+    @Test
+    fun onlyAnExhaustedRequestLimitCountsAsRateLimited() {
+        assertTrue(isGitHubRateLimited(429, emptyMap()))
+        assertTrue(isGitHubRateLimited(403, mapOf("x-ratelimit-remaining" to "0")))
+        assertTrue(isGitHubRateLimited(403, mapOf("Retry-After" to "60")))
+        assertFalse(isGitHubRateLimited(403, mapOf("X-RateLimit-Remaining" to "41")))
+        assertFalse(isGitHubRateLimited(200, mapOf("x-ratelimit-remaining" to "0")))
     }
 
     private val linuxSelector = AppUpdateAssetSelector(

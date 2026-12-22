@@ -274,6 +274,48 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         if (activeSourceUrl != failedSourceUrl) errorMessage = null
     }
 
+    val playerLifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(activePlaybackKey, activeSourceUrl, p2pRetryNonce) {
+        startStallOffered = false
+        startStallAnswered = false
+        startWaitedMs = 0L
+        startKeptWaitingAtMs = 0L
+        if (activeTorrentInfoHash == null) return@LaunchedEffect
+        var receivedBytes = 0L
+        var lastDataAtMs: Long? = null
+        while (true) {
+            delay(START_STALL_TICK_MS)
+            if (errorMessage != null) {
+                startStallOffered = false
+                continue
+            }
+            if (initialLoadCompleted) break
+            // Time only counts while the user is looking at the opening screen.
+            if (meteredNetworkAnswer != null || showSourcesPanel || showEpisodesPanel ||
+                !playerLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            ) continue
+            startWaitedMs += START_STALL_TICK_MS
+            val bytes = p2pStreamingState.receivedVideoBytes()
+            if (bytes > receivedBytes) {
+                receivedBytes = bytes
+                lastDataAtMs = startWaitedMs
+            }
+            val canTryNextSource = !startStallAnswered &&
+                autoPlayFallback?.nextStep(activeSourceUrl) { stream -> autoPlayFallbackSourceUrl(stream) } != null
+            when (startStallAction(startWaitedMs, lastDataAtMs, startKeptWaitingAtMs, canTryNextSource)) {
+                StartStallAction.None -> Unit
+                // Stays until it is answered or playback starts: buttons must not vanish under the user.
+                StartStallAction.Offer -> startStallOffered = true
+                // Reported like any failed start; the effect above then switches the source.
+                StartStallAction.NextSource -> {
+                    val message = getString(startStallMessage(p2pStreamingState))
+                    if (!initialLoadCompleted && errorMessage == null) errorMessage = message
+                }
+            }
+        }
+        startStallOffered = false
+    }
+
     LaunchedEffect(playbackSession.videoId) {
         subtitleDelayMs = PlayerTrackPreferenceStorage.loadSubtitleDelayMs(playbackSession.videoId) ?: 0
         subtitleAutoSyncState = SubtitleAutoSyncUiState()

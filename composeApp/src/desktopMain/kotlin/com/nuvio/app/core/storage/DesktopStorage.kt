@@ -95,6 +95,7 @@ internal object DesktopStorage {
     internal val profileScopedKeyStoreNames: List<String> = listOf(
         "nuvio_theme_settings",
         "nuvio_player_settings",
+        "torrent_settings",
     )
 
     fun wipeAccountData(storeFor: (String) -> Store = ::store) {
@@ -105,6 +106,24 @@ internal object DesktopStorage {
         profileScopedKeyStoreNames.forEach { name ->
             runCatching { storeFor(name).removeKeysMatching(::isProfileScopedStorageKey) }
                 .onFailure { failures += it }
+        }
+        failures.firstOrNull()?.let { throw it }
+    }
+
+    /**
+     * Removes the keys of one profile. Downloads are left alone: their files share one directory and
+     * stay after the profile.
+     */
+    fun removeProfileData(profileId: Int, storeFor: (String) -> Store = ::store) {
+        val failures = mutableListOf<Throwable>()
+        (accountStoreNames + profileScopedKeyStoreNames).forEach { name ->
+            runCatching {
+                storeFor(name).removeKeysMatching { key -> isStorageKeyOfProfile(key, profileId) }
+            }.onFailure { failures += it }
+        }
+        if (profileId == 1) {
+            // Old unscoped sign-in that TraktAuthStorage would otherwise move into a new profile 1.
+            runCatching { storeFor("nuvio_trakt_auth").remove("trakt_auth") }.onFailure { failures += it }
         }
         failures.firstOrNull()?.let { throw it }
     }

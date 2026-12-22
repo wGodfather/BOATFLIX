@@ -892,8 +892,11 @@ internal fun StreamList(
     val qualityFilteredSectionText = stringResource(Res.string.streams_quality_filtered_section)
     val listingThresholds = uiState.listingThresholds
     val ranking = uiState.ranking
+    // Part of the order, and may be answered after the first sources are listed.
+    val deviceDecoders = ranking.deviceDecoders?.collectAsStateWithLifecycle()?.value
     val streamSections = remember(
         filteredGroups, torrentSourcesText, directSourcesText, listingThresholds, ranking, revealedStreams, qualityFilteredSectionText,
+        deviceDecoders,
     ) {
         buildStreamSectionRenderModels(
             filteredGroups, torrentSourcesText, directSourcesText, listingThresholds, ranking, revealedStreams, qualityFilteredSectionText,

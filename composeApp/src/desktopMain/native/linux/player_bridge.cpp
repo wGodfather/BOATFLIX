@@ -1573,6 +1573,7 @@ JNIEXPORT jlong JNICALL NP(create)(
 
         // Nuvio renders its own controls; keep mpv silent and non-interactive.
         mpv_set_option_string(m, "osc", "no");
+        mpv_set_option_string(m, "ytdl", "no");
         mpv_set_option_string(m, "osd-level", "0");
         mpv_set_option_string(m, "input-default-bindings", "no");
         mpv_set_option_string(m, "input-vo-keyboard", "no");

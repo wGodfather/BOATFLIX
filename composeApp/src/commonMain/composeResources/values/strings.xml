@@ -2573,9 +2573,7 @@
     <string name="player_stats_torrent">Torrent</string>
     <string name="settings_backup_section">BACKUP</string>
     <string name="settings_backup_export">Back up settings</string>
-    <string name="settings_backup_export_description">Save the settings of this profile to a file. Accounts, keys, watch history and library are not included.</string>
     <string name="settings_backup_import">Restore settings</string>
-    <string name="settings_backup_import_description">Load settings from a backup file into this profile.</string>
     <string name="settings_backup_confirm_title">Restore settings?</string>
     <string name="settings_backup_confirm_body">This replaces the current settings on this profile with the ones in the backup (created %1$s). Accounts and keys stay as they are.</string>
     <string name="settings_backup_confirm_action">Restore</string>

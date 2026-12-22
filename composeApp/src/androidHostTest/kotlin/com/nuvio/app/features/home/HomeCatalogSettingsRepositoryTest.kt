@@ -126,6 +126,7 @@ class HomeCatalogSettingsRepositoryTest {
             context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         }
         AddonStorage.initialize(context)
+        AddonStorage.markDefaultAddonSeeded(ProfileRepository.activeProfileId)
         CollectionStorage.initialize(context)
         CollectionMobileSettingsStorage.initialize(context)
         AddonRepository.clearLocalState()

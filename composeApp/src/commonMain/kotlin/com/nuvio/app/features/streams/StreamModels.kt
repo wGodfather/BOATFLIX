@@ -1,8 +1,12 @@
 package com.nuvio.app.features.streams
 
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.network.isRemoteMediaUrl
 import io.ktor.http.decodeURLPart
 import kotlinx.serialization.Serializable
+
+// The system runs whatever a link points to, so an addon may only name a web page or a Stremio page.
+private val externalLinkSchemes = setOf("http", "https", "stremio")
 
 @Serializable
 data class StreamSubtitle(
@@ -54,16 +58,16 @@ data class StreamItem(
 
     /**
      * First URL that can be handed directly to a player or HTTP consumer.
-     * `magnet:` and `torrent://` URLs are filtered out. `externalUrl` is not
+     * Only network addresses count: `magnet:`, `torrent://` and local files are filtered out. `externalUrl` is not
      * a media URL in the Stremio SDK contract and must be opened externally.
      */
     val playableDirectUrl: String?
-        get() = directPlaybackUrl?.takeIf { !it.isMagnetLink() && !it.isTorrentSchemeUrl() }
+        get() = directPlaybackUrl?.takeIf { it.isRemoteMediaUrl() }
 
     val externalOpenUrl: String?
         get() = externalUrl
             ?.trim()
-            ?.takeIf { it.isNotEmpty() && !it.isMagnetLink() && !it.isTorrentSchemeUrl() }
+            ?.takeIf { it.substringBefore(':').lowercase() in externalLinkSchemes }
 
     val shouldOpenExternally: Boolean
         get() = url.isNullOrBlank() &&

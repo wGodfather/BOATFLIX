@@ -167,6 +167,7 @@ class DownloadSubtitlesTest {
             metaData = Bundle().apply { putInt("android.support.FILE_PROVIDER_PATHS", R.xml.file_paths) }
         }
         shadowOf(context.packageManager).addOrUpdateProvider(provider)
+        forgetFileProviderRoots()
         SubtitleFileCache.initialize(context)
         val uri = File(temporary.newFolder(), "movie.mkv").toURI().toString()
         MockWebServer().use { server ->

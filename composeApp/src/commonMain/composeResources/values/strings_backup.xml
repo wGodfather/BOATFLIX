@@ -1,0 +1,11 @@
+<resources>
+    <string name="settings_backup_data_export_description">Save the settings, library, watch history, continue watching, collections, and addon and plugin addresses of this profile to one file. Accounts, keys, downloads and addresses that may contain a personal key are not included.</string>
+    <string name="settings_backup_data_import_description">Load a backup file from this or another device into this profile. Library and history are added to what is already here.</string>
+    <string name="settings_backup_data_restoring">Restoring…</string>
+    <string name="settings_backup_data_confirm_body">The settings on this profile are replaced with the ones in the backup (created %1$s). Everything else in the file is added to this profile: nothing is deleted, and the newer entry is kept. Its addons and plugins are installed. Accounts and keys stay as they are.\n\nThe file contains:</string>
+    <string name="settings_backup_data_counts">Library: %1$d\nWatched: %2$d\nContinue watching and progress: %3$d\nCollections: %4$d\nAddons: %5$d\nPlugin repositories: %6$d</string>
+    <string name="settings_backup_data_export_done">Backup saved. The file contains your settings and:</string>
+    <string name="settings_backup_data_import_done">Backup restored. Added or updated:</string>
+    <string name="settings_backup_data_left_out_addresses">Addon or plugin addresses left out because they may contain a personal key: %1$d. Add them on the other device yourself.</string>
+    <string name="settings_backup_data_failed_addresses">Addons or plugins that could not be installed: %1$d. Check the connection and restore the same file again.</string>
+</resources>

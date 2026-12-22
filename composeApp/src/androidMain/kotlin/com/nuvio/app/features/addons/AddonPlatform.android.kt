@@ -32,6 +32,7 @@ actual object AddonStorage {
     private const val preferencesName = "nuvio_addons"
     private const val addonUrlsKey = "installed_manifest_urls"
     private const val addonEnabledStatesKey = "installed_manifest_enabled_states"
+    private const val defaultAddonSeededKey = "default_addon_seeded"
 
     private var preferences: SharedPreferences? = null
 
@@ -71,6 +72,14 @@ actual object AddonStorage {
             ?.edit()
             ?.putString("${addonEnabledStatesKey}_$profileId", payload)
             ?.apply()
+    }
+
+    // Without an initialized store nothing can be kept, so nothing is seeded either.
+    actual fun isDefaultAddonSeeded(profileId: Int): Boolean =
+        preferences?.getBoolean("${defaultAddonSeededKey}_$profileId", false) ?: true
+
+    actual fun markDefaultAddonSeeded(profileId: Int) {
+        preferences?.edit()?.putBoolean("${defaultAddonSeededKey}_$profileId", true)?.apply()
     }
 }
 

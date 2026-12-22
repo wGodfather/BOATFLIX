@@ -27,8 +27,52 @@ internal fun PlayerLaunch.externalPlaybackSession(): WatchProgressPlaybackSessio
     lastStreamTitle = streamTitle,
     lastStreamSubtitle = streamSubtitle,
     pauseDescription = pauseDescription,
-    lastSourceUrl = sourceUrl,
+    // A torrent's URL is the engine's own address, which is gone once the engine stops.
+    lastSourceUrl = sourceUrl.takeIf { torrentInfoHash == null },
 )
+
+/** This launch as [request] plays it: the player may have moved on to another episode or source since it opened. */
+internal fun PlayerLaunch.forExternalPlayback(request: ExternalPlayerPlaybackRequest): PlayerLaunch {
+    val session = request.playbackSession ?: return copy(
+        sourceUrl = request.sourceUrl,
+        streamTitle = request.streamTitle ?: streamTitle,
+        seasonNumber = request.season ?: seasonNumber,
+        episodeNumber = request.episode ?: episodeNumber,
+        episodeTitle = request.episodeTitle ?: episodeTitle,
+        initialPositionMs = request.resumePositionMs,
+    )
+    return copy(
+        // The session names the source itself, not the torrent engine's temporary address.
+        sourceUrl = session.lastSourceUrl ?: request.sourceUrl,
+        torrentInfoHash = null,
+        title = session.title,
+        seasonNumber = session.seasonNumber,
+        episodeNumber = session.episodeNumber,
+        episodeTitle = session.episodeTitle,
+        episodeThumbnail = session.episodeThumbnail,
+        streamTitle = session.lastStreamTitle ?: streamTitle,
+        streamSubtitle = session.lastStreamSubtitle,
+        pauseDescription = session.pauseDescription,
+        providerName = session.providerName ?: providerName,
+        providerAddonId = session.providerAddonId,
+        videoId = session.videoId,
+        initialPositionMs = request.resumePositionMs,
+    )
+}
+
+/** After a handover this player counts again only once it starts playing, not while its pause still settles. */
+internal fun isStillHandedOver(handedOver: Boolean, wasPlaying: Boolean, isPlaying: Boolean): Boolean =
+    handedOver && (wasPlaying || !isPlaying)
+
+/** Opens [request] in another player. Only when that worked does this player save its position and step back. */
+internal fun PlayerScreenRuntime.handOverToExternalPlayer(request: ExternalPlayerPlaybackRequest) {
+    val openExternal = args.onOpenInExternalPlayer ?: return
+    if (!openExternal(request)) return
+    shouldPlay = false
+    playerController?.pause()
+    if (initialSeekApplied) flushWatchProgress(TrackingScrobbleAction.PAUSE)
+    handedOverToExternalPlayer = true
+}
 
 internal suspend fun recordExternalPlaybackProgress(
     result: ExternalPlaybackResult,

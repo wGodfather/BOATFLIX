@@ -45,9 +45,9 @@ internal object TmdbCatalogTransport {
                 },
             ))
         }
-        // Only catalogs and metadata are executed locally. A stream request would go to GitHub Raw and
-        // come back as 404 on every title, so the manifest's stream resource is not offered.
-        val resources = manifest.resources.filterNot { it.name == "stream" }
+        // Only catalogs and metadata are executed locally. A stream or subtitle request would go to GitHub
+        // Raw and come back as 404 on every title, so those resources of the manifest are not offered.
+        val resources = manifest.resources.filterNot { it.name == "stream" || it.name == "subtitles" }
         return manifest.copy(resources = resources, catalogs = manifest.catalogs.map { catalog ->
             if (TMDB_CATALOG_TYPES[catalog.id] != catalog.type) return@map catalog
             catalog.copy(extra = buildList {

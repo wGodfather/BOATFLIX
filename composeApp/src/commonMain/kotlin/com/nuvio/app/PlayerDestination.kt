@@ -12,6 +12,7 @@ import com.nuvio.app.features.player.ExternalPlayerPlatform
 import com.nuvio.app.features.player.PlayerLaunch
 import com.nuvio.app.features.player.PlayerLaunchStore
 import com.nuvio.app.features.player.PlayerScreen
+import com.nuvio.app.features.player.forExternalPlayback
 import com.nuvio.app.features.watchprogress.ResumePromptRepository
 import com.nuvio.app.navigation.NuvioNavigator
 import com.nuvio.app.navigation.PlayerRoute
@@ -88,31 +89,7 @@ internal fun PlayerDestination(
         onBack = onBack,
         onSystemBackHandlerChanged = registerSystemBack,
         onOpenInExternalPlayer = if (externalPlayerSupported) { { request ->
-            val playerLaunch = PlayerLaunch(
-                profileId = launch.profileId,
-                title = launch.title,
-                sourceUrl = request.sourceUrl,
-                sourceHeaders = request.sourceHeaders,
-                logo = launch.logo,
-                poster = launch.poster,
-                background = launch.background,
-                seasonNumber = launch.seasonNumber,
-                episodeNumber = launch.episodeNumber,
-                episodeTitle = launch.episodeTitle,
-                episodeThumbnail = launch.episodeThumbnail,
-                streamTitle = request.streamTitle ?: launch.streamTitle,
-                streamSubtitle = launch.streamSubtitle,
-                bingeGroup = launch.bingeGroup,
-                pauseDescription = launch.pauseDescription,
-                providerName = launch.providerName,
-                providerAddonId = launch.providerAddonId,
-                contentType = launch.contentType,
-                videoId = launch.videoId,
-                parentMetaId = launch.parentMetaId,
-                parentMetaType = launch.parentMetaType,
-                initialPositionMs = request.resumePositionMs,
-            )
-            onExternalPlayerLaunch(playerLaunch)
+            onExternalPlayerLaunch(launch.forExternalPlayback(request))
             val intentResult = ExternalPlayerPlatform.buildIntent(
                 request = request,
                 playerId = externalPlayerId,
@@ -125,12 +102,15 @@ internal fun PlayerDestination(
                     } else if (externalPlayerId == "infuse") {
                         popBack()
                     }
+                    launched
                 }
                 ExternalPlayerIntentResult.NotConfigured -> {
                     NuvioToastController.show(externalPlayerNotConfiguredText)
+                    false
                 }
                 ExternalPlayerIntentResult.Failed -> {
                     NuvioToastController.show(externalPlayerFailedText)
+                    false
                 }
             }
         } } else null,

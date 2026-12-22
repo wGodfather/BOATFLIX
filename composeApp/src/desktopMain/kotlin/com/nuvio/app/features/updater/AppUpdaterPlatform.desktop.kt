@@ -1,8 +1,14 @@
 package com.nuvio.app.features.updater
 
+import co.touchlab.kermit.Logger
 import com.nuvio.app.core.build.AppVersionConfig
+import com.nuvio.app.core.network.DesktopIPv4FirstDns
 import com.nuvio.app.core.storage.DesktopStorage
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.Res
@@ -10,17 +16,17 @@ import nuvio.composeapp.generated.resources.updates_download_failed
 import nuvio.composeapp.generated.resources.updates_download_failed_http
 import nuvio.composeapp.generated.resources.updates_downloaded_file_missing
 import nuvio.composeapp.generated.resources.updates_empty_download_body
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
 import org.jetbrains.compose.resources.getString
 import java.io.File
 import java.io.FileOutputStream
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.security.MessageDigest
-import java.time.Duration
+import java.security.PublicKey
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.io.path.createDirectories
 import kotlin.system.exitProcess
@@ -29,14 +35,19 @@ private const val desktopUpdaterPreferencesName = "nuvio_updater"
 private const val ignoredTagKey = "ignored_release_tag"
 private const val updateChannelKey = "update_channel"
 
-private val desktopUpdaterHttpClient: HttpClient = HttpClient.newBuilder()
-    .connectTimeout(Duration.ofSeconds(60))
-    .followRedirects(HttpClient.Redirect.NORMAL)
-    .build()
+// The read timeout is what ends a download whose server stops sending.
+private val desktopUpdaterHttpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+        .dns(DesktopIPv4FirstDns())
+        .connectTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+}
 
 actual object AppUpdaterPlatform {
     private val currentOs: DesktopUpdaterOs = DesktopUpdaterOs.current()
     private val store = DesktopStorage.store(desktopUpdaterPreferencesName)
+    private val windowsInstallStarted = AtomicBoolean()
     actual val isDebugBuild: Boolean = false
     actual val hasSingleUpdateChannel: Boolean = true
 
@@ -93,113 +104,68 @@ actual object AppUpdaterPlatform {
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            clearDir(updatesDir())
-            val safeName = assetName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-            val destination = File(updatesDir(), safeName)
-            val tempFile = File(updatesDir(), "$safeName.part")
-
-            // The installer is only ever launched from a file whose digest matched the
-            // release's SHA256SUMS.txt, so a release without one is refused up front.
-            // The checksums themselves count only once their signature verifies over
-            // the exact bytes downloaded here.
-            val checksums = checksumsUrl
-                ?.let { fetchBytes(it) }
-                ?: error(updateIntegrityErrorMessage(UpdateIntegrityResult.CHECKSUM_MISSING))
-            val signatureCheck = verifyChecksumsSignature(
-                checksums = checksums,
-                signature = checksumsSignatureUrl?.let { fetchBytes(it) },
+            downloadVerifiedUpdate(
+                client = desktopUpdaterHttpClient,
+                directory = updatesDir(),
+                assetUrl = assetUrl,
+                assetName = assetName,
+                checksumsUrl = checksumsUrl,
+                checksumsSignatureUrl = checksumsSignatureUrl,
+                expectedSizeBytes = expectedSizeBytes,
                 publicKey = updateSigningPublicKey,
+                onProgress = onProgress,
             )
-            if (!signatureCheck.allowsInstall) error(updateIntegrityErrorMessage(signatureCheck))
-            val expectedSha256 = findSha256ForAsset(checksums.decodeToString(), assetName)
-                ?: error(updateIntegrityErrorMessage(UpdateIntegrityResult.CHECKSUM_MISSING))
-            val digest = MessageDigest.getInstance("SHA-256")
-
-            val request = HttpRequest.newBuilder()
-                .uri(URI(assetUrl))
-                .GET()
-                .build()
-            val response = desktopUpdaterHttpClient.send(request, HttpResponse.BodyHandlers.ofInputStream())
-            if (response.statusCode() !in 200..299) {
-                error(runBlocking { getString(Res.string.updates_download_failed_http, response.statusCode()) })
-            }
-
-            val totalBytes = response.headers().firstValue("Content-Length").orElse(null)
-                ?.toLongOrNull()
-                ?.takeIf { it > 0L }
-            var downloadedBytes = 0L
-            try {
-                response.body()?.use { input ->
-                    FileOutputStream(tempFile).use { output ->
-                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            output.write(buffer, 0, read)
-                            digest.update(buffer, 0, read)
-                            downloadedBytes += read.toLong()
-                            onProgress(downloadedBytes, totalBytes)
-                        }
-                        output.flush()
-                    }
-                } ?: error(runBlocking { getString(Res.string.updates_empty_download_body) })
-
-                if (totalBytes != null && downloadedBytes != totalBytes) {
-                    error(runBlocking { getString(Res.string.updates_download_failed) })
-                }
-
-                val integrity = checkDownloadedUpdate(
-                    expectedSha256 = expectedSha256,
-                    actualSha256 = digest.digest().toLowerHex(),
-                    expectedSizeBytes = expectedSizeBytes,
-                    actualSizeBytes = downloadedBytes,
-                )
-                if (!integrity.allowsInstall) error(updateIntegrityErrorMessage(integrity))
-
-                if (!tempFile.renameTo(destination)) {
-                    tempFile.copyTo(destination, overwrite = true)
-                    tempFile.delete()
-                }
-                destination.absolutePath
-            } catch (t: Throwable) {
-                if (tempFile.exists()) tempFile.delete()
-                if (destination.exists()) destination.delete()
-                throw t
-            }
         }
-    }
-
-    private fun fetchBytes(url: String): ByteArray? {
-        val request = HttpRequest.newBuilder()
-            .uri(URI(url))
-            .GET()
-            .build()
-        val response = desktopUpdaterHttpClient.send(request, HttpResponse.BodyHandlers.ofByteArray())
-        return response.body().takeIf { response.statusCode() in 200..299 }
     }
 
     actual fun canInstallDownloadedUpdate(): Boolean = true
 
-    actual fun openInstallPermissionSettings() = Unit
+    actual fun openInstallPermissionSettings(): Boolean = false
 
     actual fun installDownloadedUpdate(path: String): Result<Unit> = runCatching {
         val updateFile = File(path)
         check(updateFile.exists()) { runBlocking { getString(Res.string.updates_downloaded_file_missing) } }
 
-        launchInstaller(updateFile)
-        scheduleAppExit()
+        if (currentOs == DesktopUpdaterOs.WINDOWS && updateFile.extension.equals("msi", ignoreCase = true)) {
+            startWindowsInstall(updateFile)
+        } else {
+            launchInstaller(updateFile)
+            scheduleAppExit()
+        }
+    }
+
+    actual fun takeFailedInstallCode(): Int? =
+        takeWindowsInstallFailure(File(updatesDir(), windowsInstallResultFileName))
+
+    private fun startWindowsInstall(updateFile: File) {
+        if (!windowsInstallStarted.compareAndSet(false, true)) return
+        thread(name = "boatflix-updater-install") {
+            val helper = runCatching {
+                val launcher = System.getProperty(jpackageAppPathProperty)
+                windowsUpdateHelper(updateFile, launcher, windowsAppProcessIds(launcher)).start()
+            }.getOrNull()
+            if (helper == null || !awaitWindowsUpdateHelper(helper)) {
+                // PowerShell is missing or blocked by policy. Setup still has to run, only
+                // without anything that starts BOATFLIX again afterwards.
+                helper?.destroyForcibly()
+                val started = runCatching { ProcessBuilder(windowsInstallerCommand(updateFile)).start() }
+                started.exceptionOrNull()?.let { error ->
+                    Logger.withTag("AppUpdater").e(error) { "Windows Installer could not be started" }
+                    windowsInstallStarted.set(false)
+                    return@thread
+                }
+            }
+            // The helper waits for this process, so a hanging shutdown hook must not hold it up.
+            thread(name = "boatflix-updater-halt", isDaemon = true) {
+                Thread.sleep(10_000)
+                Runtime.getRuntime().halt(0)
+            }
+            exitProcess(0)
+        }
     }
 
     private fun updatesDir(): File =
         File(DesktopStorage.rootDir.resolve("updates").also { it.createDirectories() }.toUri())
-
-    private fun clearDir(dirPath: File) {
-        if (dirPath.exists() and dirPath.isDirectory) {
-            dirPath.listFiles()?.forEach { file ->
-                file.deleteRecursively()
-            }
-        }
-    }
 
     private fun launchInstaller(updateFile: File) {
         val command = when (currentOs) {
@@ -221,6 +187,118 @@ actual object AppUpdaterPlatform {
             Thread.sleep(500)
             exitProcess(0)
         }
+    }
+}
+
+internal suspend fun downloadVerifiedUpdate(
+    client: OkHttpClient,
+    directory: File,
+    assetUrl: String,
+    assetName: String,
+    checksumsUrl: String?,
+    checksumsSignatureUrl: String?,
+    expectedSizeBytes: Long?,
+    publicKey: PublicKey,
+    onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
+): String {
+    clearDir(directory)
+    val safeName = assetName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+    val destination = File(directory, safeName)
+    val tempFile = File(directory, "$safeName.part")
+
+    // The installer is only ever launched from a file whose digest matched the
+    // release's SHA256SUMS.txt, so a release without one is refused up front.
+    // The checksums themselves count only once their signature verifies over
+    // the exact bytes downloaded here.
+    val checksums = checksumsUrl
+        ?.let { client.fetchBytes(it) }
+        ?: error(updateIntegrityErrorMessage(UpdateIntegrityResult.CHECKSUM_MISSING))
+    val signatureCheck = verifyChecksumsSignature(
+        checksums = checksums,
+        signature = checksumsSignatureUrl?.let { client.fetchBytes(it) },
+        publicKey = publicKey,
+    )
+    if (!signatureCheck.allowsInstall) error(updateIntegrityErrorMessage(signatureCheck))
+    val expectedSha256 = findSha256ForAsset(checksums.decodeToString(), assetName)
+        ?: error(updateIntegrityErrorMessage(UpdateIntegrityResult.CHECKSUM_MISSING))
+    val digest = MessageDigest.getInstance("SHA-256")
+    var downloadedBytes = 0L
+
+    try {
+        client.executeCancellable(assetUrl) { response ->
+            if (!response.isSuccessful) {
+                error(getString(Res.string.updates_download_failed_http, response.code))
+            }
+            val body = response.body ?: error(getString(Res.string.updates_empty_download_body))
+            val totalBytes = body.contentLength().takeIf { it > 0L }
+            body.byteStream().use { input ->
+                FileOutputStream(tempFile).use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        output.write(buffer, 0, read)
+                        digest.update(buffer, 0, read)
+                        downloadedBytes += read.toLong()
+                        onProgress(downloadedBytes, totalBytes)
+                    }
+                    output.flush()
+                }
+            }
+            if (totalBytes != null && downloadedBytes != totalBytes) {
+                error(getString(Res.string.updates_download_failed))
+            }
+        }
+
+        val integrity = checkDownloadedUpdate(
+            expectedSha256 = expectedSha256,
+            actualSha256 = digest.digest().toLowerHex(),
+            expectedSizeBytes = expectedSizeBytes,
+            actualSizeBytes = downloadedBytes,
+        )
+        if (!integrity.allowsInstall) error(updateIntegrityErrorMessage(integrity))
+
+        if (!tempFile.renameTo(destination)) {
+            tempFile.copyTo(destination, overwrite = true)
+            tempFile.delete()
+        }
+        return destination.absolutePath
+    } catch (t: Throwable) {
+        if (tempFile.exists()) tempFile.delete()
+        if (destination.exists()) destination.delete()
+        throw t
+    }
+}
+
+private fun clearDir(dirPath: File) {
+    if (dirPath.exists() and dirPath.isDirectory) {
+        dirPath.listFiles()?.forEach { file ->
+            file.deleteRecursively()
+        }
+    }
+}
+
+private suspend fun OkHttpClient.fetchBytes(url: String): ByteArray? =
+    executeCancellable(url) { response -> response.body?.bytes()?.takeIf { response.isSuccessful } }
+
+// A blocked read ignores coroutine cancellation, so cancelling closes the connection under it.
+// The caller still returns only after the block has cleaned up its files.
+private suspend fun <T> OkHttpClient.executeCancellable(
+    url: String,
+    onResponse: suspend (Response) -> T,
+): T = coroutineScope {
+    val call = newCall(Request.Builder().url(url).build())
+    val canceller = launch(start = CoroutineStart.UNDISPATCHED) {
+        try {
+            awaitCancellation()
+        } finally {
+            call.cancel()
+        }
+    }
+    try {
+        call.execute().use { onResponse(it) }
+    } finally {
+        canceller.cancel()
     }
 }
 

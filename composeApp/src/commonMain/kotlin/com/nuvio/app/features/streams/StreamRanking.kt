@@ -4,6 +4,7 @@ import com.nuvio.app.features.player.AudioLanguageOption
 import com.nuvio.app.features.player.DeviceLanguagePreferences
 import com.nuvio.app.features.player.PlayerSettingsUiState
 import com.nuvio.app.features.settings.ThemeSettingsRepository
+import kotlinx.coroutines.flow.StateFlow
 
 /** What the source order needs besides the sources themselves. Without it, sources rank on their own metadata. */
 data class StreamRanking(
@@ -11,6 +12,8 @@ data class StreamRanking(
     val runtimeMinutes: Int? = null,
     /** ISO 639-2 code (`tur`) of the audio/subtitle language to favour; null when none is known. */
     val preferredLanguage: String? = null,
+    /** This device's video decoders, read when sorting since the answer may come after the request; null: not considered. */
+    val deviceDecoders: StateFlow<List<DeclaredVideoDecoder>?>? = null,
 )
 
 /** Everything the source order compares, computed once per source. Higher is better in every field. */
@@ -23,6 +26,8 @@ internal data class StreamRankKey(
     val resolutionTier: Int,
     val seederHealth: Int,
     val languageMatch: Int,
+    /** False when this device is known to have no hardware decoder for the source, see [devicePlayback]. */
+    val hardwarePlayback: Boolean,
     /** See [bitrateRank]: not the bitrate itself above [COMFORTABLE_BITRATE_BYTES_PER_SECOND]. */
     val bitrate: Double,
     val seeders: Int,
@@ -31,9 +36,11 @@ internal data class StreamRankKey(
 
 /**
  * Best first: not a cam release, torrent, not poorly seeded, resolution tier, seeder health bucket, preferred
- * language, estimated bitrate up to the comfortable ceiling, seeders, release quality. A poorly seeded source (the
- * lowest health bucket) is below every healthy one, also one of a lower resolution tier; between healthy sources the
- * resolution tier decides first, and a well-seeded source beats a larger less-seeded one of the same tier.
+ * language, played in hardware by this device, estimated bitrate up to the comfortable ceiling, seeders, release
+ * quality. A poorly seeded source (the lowest health bucket) is below every healthy one, also one of a lower
+ * resolution tier; between healthy sources the resolution tier decides first, and a well-seeded source beats a larger
+ * less-seeded one of the same tier. Hardware playback comes before the bitrate because two bitrates are practically
+ * never equal: after it, it would never decide.
  */
 internal val streamRankOrder: Comparator<StreamRankKey> =
     compareByDescending<StreamRankKey> { it.properRelease }
@@ -42,6 +49,7 @@ internal val streamRankOrder: Comparator<StreamRankKey> =
         .thenByDescending { it.resolutionTier }
         .thenByDescending { it.seederHealth }
         .thenByDescending { it.languageMatch }
+        .thenByDescending { it.hardwarePlayback }
         .thenByDescending { it.bitrate }
         .thenByDescending { it.seeders }
         .thenByDescending { it.quality }
@@ -58,6 +66,7 @@ internal fun StreamItem.rankKey(ranking: StreamRanking): StreamRankKey {
         resolutionTier = resolutionTier(displayResolution()),
         seederHealth = seederHealth,
         languageMatch = languageMatch(ranking.preferredLanguage),
+        hardwarePlayback = devicePlayback(ranking.deviceDecoders?.value) == DevicePlayback.Fine,
         bitrate = bitrateRank(
             bitrate = estimatedBitrate(ranking.runtimeMinutes),
             isBytesPerSecond = (ranking.runtimeMinutes ?: 0) >= MIN_RUNTIME_MINUTES_FOR_BITRATE_CEILING,
@@ -179,4 +188,5 @@ internal fun PlayerSettingsUiState.streamRanking(runtimeMinutes: Int? = null): S
         appLanguageCode = ThemeSettingsRepository.selectedAppLanguage.value.code,
         deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
     ),
+    deviceDecoders = DeviceVideoDecoders.declared,
 )

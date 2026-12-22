@@ -51,7 +51,11 @@ expect object AppUpdaterPlatform {
 
     fun canInstallDownloadedUpdate(): Boolean
 
-    fun openInstallPermissionSettings()
+    /** False when the device has no such settings screen. */
+    fun openInstallPermissionSettings(): Boolean
 
     fun installDownloadedUpdate(path: String): Result<Unit>
+
+    /** Installer exit code of an update that failed after the app closed for it; reported once. */
+    fun takeFailedInstallCode(): Int?
 }

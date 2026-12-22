@@ -86,6 +86,31 @@ class PlaybackProgressPersistTest {
     }
 
     @Test
+    fun anotherSourcePickedDuringASlowStartKeepsTheResumePoint() {
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs(initialPositionMs = 1_500_000L))
+        assertEquals(1_500_000L, runtime.positionForSourceSwitch())
+
+        // Once the source has started, zero is where the user is.
+        runtime.initialLoadCompleted = true
+        assertEquals(0L, runtime.positionForSourceSwitch())
+    }
+
+    @Test
+    fun keepWaitingHidesTheOfferAndStopsAutoPlayFromSwitching() {
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs(initialPositionMs = 0L))
+        runtime.startStallOffered = true
+        runtime.startWaitedMs = 30_000L
+        assertTrue(runtime.tvOverlayOpen)
+
+        runtime.keepWaitingForStart()
+
+        assertEquals(false, runtime.startStallOffered)
+        assertEquals(false, runtime.tvOverlayOpen)
+        assertEquals(30_000L, runtime.startKeptWaitingAtMs)
+        assertTrue(runtime.startStallAnswered)
+    }
+
+    @Test
     fun runtimeArmsTheIntervalOnTheFirstPlayingTick() {
         val runtime = PlayerScreenRuntime(testPlayerScreenArgs(initialPositionMs = 0L))
         assertTrue(runtime.initialSeekApplied)

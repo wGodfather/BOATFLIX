@@ -133,6 +133,25 @@ internal class AndroidDownloadScheduler(val context: Context) {
         }
     }
 
+    /** Startup sweep: older versions kept the engine files of finished torrent downloads, or the process ended first. */
+    suspend fun removeFinishedTorrentDirectories() {
+        store.transfers.value.values
+            .filter { it.item.isP2pDownload && it.item.status == DownloadStatus.Completed }
+            .forEach { transfer ->
+                lock(transfer.item.fileName).withLock { removeTorrentDirectoriesIfFinished(transfer.item.fileName) }
+            }
+    }
+
+    /**
+     * Engine state and piece cache only serve a transfer that still has to finish; afterwards they are
+     * a second copy of the video. Each download has its own (see [androidTorrentDownloadDirectories]),
+     * so another episode of the same torrent keeps its files. The caller holds the file's lock.
+     */
+    private fun removeTorrentDirectoriesIfFinished(fileName: String) {
+        if (store.get(fileName)?.item?.status != DownloadStatus.Completed || !File(directory, fileName).isFile) return
+        androidTorrentDownloadDirectories(context, fileName).toList().forEach { it.deleteRecursively() }
+    }
+
     private fun cancelScheduled(transfer: AndroidDownloadTransfer) {
         if (Build.VERSION.SDK_INT >= 34) jobScheduler().cancel(transfer.jobId)
         else WorkManager.getInstance(context).cancelUniqueWork(workName(transfer))
@@ -211,6 +230,10 @@ internal class AndroidDownloadScheduler(val context: Context) {
                     totalBytes = bytes,
                     errorMessage = null,
                 ))
+            }
+            // The engine was shut down before the transfer returned.
+            if (transfer.item.isP2pDownload) {
+                withContext(NonCancellable + Dispatchers.IO) { removeTorrentDirectoriesIfFinished(fileName) }
             }
             false
         } catch (cancelled: CancellationException) {

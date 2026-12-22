@@ -1,0 +1,4 @@
+<resources>
+    <string name="updates_rate_limited">GitHub is limiting update checks from this network for now. Try again in an hour.</string>
+    <string name="updates_not_installed">The update was not installed (Windows Installer code %1$d). You are still on the previous version and can try again.</string>
+</resources>

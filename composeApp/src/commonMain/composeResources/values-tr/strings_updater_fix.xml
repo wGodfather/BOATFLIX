@@ -1,0 +1,4 @@
+<resources>
+    <string name="updates_rate_limited">GitHub bu ağdan yapılan güncelleme kontrollerini şimdilik sınırladı. Bir saat sonra tekrar deneyin.</string>
+    <string name="updates_not_installed">Güncelleme kurulmadı (Windows Installer kodu %1$d). Önceki sürümü kullanmaya devam ediyorsunuz, tekrar deneyebilirsiniz.</string>
+</resources>

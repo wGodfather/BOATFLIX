@@ -7,6 +7,7 @@ import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.settings.backup.BackupMergeResult
 import com.nuvio.app.features.tracking.TrackingProviderId
 import com.nuvio.app.features.tracking.TrackingProviderRegistry
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
@@ -111,7 +112,8 @@ internal fun extraWatchedKeysChanged(
     current: Set<String>,
 ): Boolean = previous.orEmpty() != current
 
-private const val maxRestorableWatchedPayloadChars = 4 * 1024 * 1024
+// Leaves room for the 20,000 titles a backup may restore; a longer payload is dropped at start.
+private const val maxRestorableWatchedPayloadChars = 8 * 1024 * 1024
 
 internal fun shouldRestoreWatchedPayload(payloadLength: Int): Boolean =
     payloadLength <= maxRestorableWatchedPayloadChars
@@ -989,6 +991,64 @@ object WatchedRepository {
         }
     }
 
+    /** The marks stored on this device, also while a tracker is the watched source. */
+    internal fun exportBackupItems(profileId: Int): List<WatchedItem> {
+        ensureLoaded()
+        check(currentProfileId == profileId) { "Profile $profileId is not active" }
+        return itemsStore.read { nuvioItems, _, _, _ -> nuvioItems.values.map(WatchedItem::normalizedMarkedAt) }
+    }
+
+    /**
+     * Merges backup marks into the local history and leaves tracker history alone. The new marks stay
+     * dirty, so with an account they reach the server on the next sync. Throws, with nothing changed, if
+     * they cannot be saved.
+     */
+    internal fun importBackupItems(profileId: Int, items: Collection<WatchedItem>): BackupMergeResult {
+        ensureLoaded()
+        check(currentProfileId == profileId) { "Profile $profileId is not active" }
+        val application = itemsStore.update { nuvioItems, _, dirtyNuvioKeys, _ ->
+            val changes = watchedBackupChanges(localByKey = nuvioItems, imported = items)
+            val previous = nuvioItems.filterKeys { key -> key in changes }
+            nuvioItems.putAll(changes)
+            WatchedBackupApplication(
+                applied = changes,
+                previous = previous,
+                newlyDirtyKeys = changes.keys.filterTo(mutableSetOf()) { key -> dirtyNuvioKeys.add(key) },
+            )
+        }
+        if (application.applied.isEmpty()) return BackupMergeResult.Unchanged
+        val previousDeletes = pendingNuvioDeletesSnapshot()
+        synchronized(pendingDeletesLock) {
+            pendingNuvioDeletes = cancelPendingWatchedDeletes(
+                pendingDeletes = pendingNuvioDeletes,
+                markedItems = application.applied.values,
+            )
+        }
+        val undo: () -> Unit = {
+            itemsStore.update { nuvioItems, _, dirtyNuvioKeys, _ ->
+                application.applied.forEach { (key, item) ->
+                    if (nuvioItems[key] != item) return@forEach
+                    val previous = application.previous[key]
+                    if (previous == null) nuvioItems.remove(key) else nuvioItems[key] = previous
+                    if (key in application.newlyDirtyKeys) dirtyNuvioKeys.remove(key)
+                }
+            }
+            replacePendingNuvioDeletes(previousDeletes)
+            publish()
+            persist()
+        }
+        try {
+            // A larger payload would be thrown away on the next start, with the history already here.
+            check(shouldRestoreWatchedPayload(encodedPayload().length)) { "Watched history would become too large" }
+            persist()
+        } catch (error: Throwable) {
+            runCatching(undo)
+            throw error
+        }
+        publish()
+        return BackupMergeResult(changedCount = application.applied.size, undo = undo)
+    }
+
     fun unmarkWatched(item: WatchedItem) {
         unmarkWatched(listOf(item))
     }
@@ -1547,6 +1607,10 @@ object WatchedRepository {
     }
 
     private fun persist() {
+        WatchedStorage.savePayload(currentProfileId, encodedPayload())
+    }
+
+    private fun encodedPayload(): String {
         val pendingDeletes = pendingNuvioDeletesSnapshot().values.toList()
         val providerPendingDeletes = synchronized(pendingDeletesLock) { pendingProviderDeletes }
         val storedPayload = itemsStore.read { nuvioItems, providerItems, dirtyNuvioKeys, dirtyProviderKeys ->
@@ -1586,10 +1650,7 @@ object WatchedRepository {
                 pendingDeletes = pendingDeletes,
             )
         }
-        WatchedStorage.savePayload(
-            currentProfileId,
-            json.encodeToString(storedPayload),
-        )
+        return json.encodeToString(storedPayload)
     }
 
     private fun recordSuccessfulPush(

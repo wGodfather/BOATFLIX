@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.addons.enabledAddons
+import com.nuvio.app.features.settings.backup.BackupMergeResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -147,6 +148,29 @@ object CollectionRepository {
             persist()
             imported
         }
+    }
+
+    /** Appends the collections of a backup that are new here. Throws, with nothing changed, if saving fails. */
+    internal fun importBackupCollections(imported: JsonArray): BackupMergeResult {
+        ensureLoaded()
+        val added = newBackupCollections(existing = _collections.value, imported = imported)
+        if (added.isEmpty()) return BackupMergeResult.Unchanged
+        val addedIds = added.values.mapTo(mutableSetOf()) { it.id }
+        val undo: () -> Unit = {
+            _collections.value = _collections.value.filterNot { it.id in addedIds }
+            CollectionStorage.savePayload(mergedCollectionsJson().toString())
+        }
+        try {
+            rawCollectionsJson = JsonArray((rawCollectionsJson as? JsonArray).orEmpty() + added.keys)
+            _collections.value = _collections.value +
+                CollectionMobileSettingsRepository.applyToCollections(added.values.toList())
+            CollectionStorage.savePayload(mergedCollectionsJson().toString())
+        } catch (error: Throwable) {
+            runCatching(undo)
+            throw error
+        }
+        _localChangeEvents.tryEmit(Unit)
+        return BackupMergeResult(changedCount = added.size, undo = undo)
     }
 
     fun validateJson(jsonString: String): ValidationResult {

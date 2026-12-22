@@ -11,6 +11,7 @@ import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
+import com.nuvio.app.core.diagnostics.AndroidDiagnostics
 import com.nuvio.app.core.diagnostics.MemoryPressureReporter
 import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
 
@@ -24,6 +25,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        AndroidDiagnostics.install(this)
         MemoryPressureReporter.register(this)
     }
 

@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.core.network.isRemoteMediaUrl
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.AddonResource
 import com.nuvio.app.features.addons.buildAddonResourceUrl
@@ -71,7 +72,7 @@ private suspend fun parseAddonSubtitles(response: String, request: SubtitleAddon
     val subtitles = Json.parseToJsonElement(response).jsonObject["subtitles"]?.jsonArray.orEmpty()
     return subtitles.mapIndexedNotNull { index, element ->
         val obj = element as? JsonObject ?: return@mapIndexedNotNull null
-        val url = obj.stringValue("url") ?: return@mapIndexedNotNull null
+        val url = obj.stringValue("url")?.takeIf { it.isRemoteMediaUrl() } ?: return@mapIndexedNotNull null
         val language = listOf("lang", "language", "languageCode", "locale", "label")
             .firstNotNullOfOrNull(obj::stringValue) ?: "unknown"
         AddonSubtitle(

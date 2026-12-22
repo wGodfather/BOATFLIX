@@ -202,6 +202,8 @@ data class PlayerControlsState(
     val openingTitle: String = "",
     val openingMessage: String? = null,
     val openingProgress: Float? = null,
+    val openingStallMessage: String = "",
+    val openingKeepWaitingLabel: String = "Keep waiting",
     val skipPromptVisible: Boolean = false,
     val skipPromptLabel: String = "Skip",
     val skipPromptStartMs: Long = 0L,

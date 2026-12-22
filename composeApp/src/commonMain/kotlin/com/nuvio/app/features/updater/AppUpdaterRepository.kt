@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.updates_github_api_error
+import nuvio.composeapp.generated.resources.updates_rate_limited
 import nuvio.composeapp.generated.resources.updates_source_unreachable
 import org.jetbrains.compose.resources.getString
 
@@ -54,12 +55,23 @@ internal fun selectBestUpdateAsset(
     if (updateAssets.size == 1) return updateAssets.first()
 
     for (fragment in selector.preferredNameFragments) {
+        // "x86" is also part of "x86_64", so a name with exactly that part goes first.
+        val exactPart = Regex("(?<![A-Za-z0-9_])${Regex.escape(fragment)}(?![A-Za-z0-9_])", RegexOption.IGNORE_CASE)
+        updateAssets.firstOrNull { exactPart.containsMatchIn(it.name) }?.let { return it }
         updateAssets.firstOrNull { it.name.contains(fragment, ignoreCase = true) }?.let { return it }
     }
     return updateAssets.firstOrNull { asset ->
         selector.fallbackNameFragments.any { asset.name.contains(it, ignoreCase = true) }
     } ?: updateAssets.first()
 }
+
+// Anonymous API calls share 60 requests an hour per address. GitHub answers 429, or a 403 that
+// only its headers tell apart from a real refusal.
+internal fun isGitHubRateLimited(status: Int, headers: Map<String, String>): Boolean =
+    status == 429 || (status == 403 && headers.any { (name, value) ->
+        name.equals("retry-after", ignoreCase = true) ||
+            (name.equals("x-ratelimit-remaining", ignoreCase = true) && value.trim() == "0")
+    })
 
 internal object AppUpdaterRepository {
     private val json = Json {
@@ -84,6 +96,9 @@ internal object AppUpdaterRepository {
         if (response.status == 404) {
             if (channel == UpdateChannel.STABLE) throw NoChannelReleaseException()
             throw UpdateSourceException(getString(Res.string.updates_source_unreachable, response.status))
+        }
+        if (isGitHubRateLimited(response.status, response.headers)) {
+            throw UpdateSourceException(getString(Res.string.updates_rate_limited))
         }
         if (response.status !in 200..299) {
             throw UpdateSourceException(getString(Res.string.updates_github_api_error, response.status))

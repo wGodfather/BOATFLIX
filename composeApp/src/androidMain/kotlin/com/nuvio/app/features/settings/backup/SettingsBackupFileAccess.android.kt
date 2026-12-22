@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import co.touchlab.kermit.Logger
+import java.io.ByteArrayOutputStream
 
 internal actual val isSettingsBackupSupported: Boolean = true
 
@@ -109,15 +110,15 @@ private fun readBackup(context: Context, uri: Uri): SettingsBackupFileResult =
     runCatching {
         val stream = checkNotNull(context.contentResolver.openInputStream(uri)) { "No input stream" }
         val bytes = stream.use { input ->
-            val buffer = ByteArray(SETTINGS_BACKUP_MAX_BYTES + 1)
-            var total = 0
-            while (total < buffer.size) {
-                val read = input.read(buffer, total, buffer.size - total)
+            val content = ByteArrayOutputStream()
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val read = input.read(buffer)
                 if (read < 0) break
-                total += read
+                check(content.size() + read <= SETTINGS_BACKUP_MAX_BYTES) { "Backup file too large" }
+                content.write(buffer, 0, read)
             }
-            check(total <= SETTINGS_BACKUP_MAX_BYTES) { "Backup file too large" }
-            buffer.copyOf(total)
+            content.toByteArray()
         }
         SettingsBackupFileResult.Done(bytes.toString(Charsets.UTF_8))
     }.getOrElse { error ->

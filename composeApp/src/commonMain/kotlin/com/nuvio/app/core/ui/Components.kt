@@ -456,6 +456,8 @@ fun NuvioStatusModal(
     isBusy: Boolean = false,
     confirmText: String = stringResource(Res.string.action_ok),
     dismissText: String? = null,
+    /** The confirmation deletes data: a TV opens on the dismiss button, so a repeated OK does not confirm. */
+    isDestructive: Boolean = false,
     onConfirm: () -> Unit,
     onDismiss: (() -> Unit)? = null,
 ) {
@@ -502,6 +504,7 @@ fun NuvioStatusModal(
                     if (!isBusy && dismissText != null && onDismiss != null) {
                         Button(
                             onClick = onDismiss,
+                            modifier = if (isDestructive) Modifier.tvInitialFocus() else Modifier,
                             shape = tokens.shapes.button,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = tokens.colors.surfaceCard,
@@ -516,7 +519,7 @@ fun NuvioStatusModal(
                         onClick = onConfirm,
                         enabled = !isBusy,
                         // TV: the dialog opens with nothing focused, so OK would do nothing.
-                        modifier = Modifier.tvInitialFocus(key = isBusy),
+                        modifier = if (isDestructive) Modifier else Modifier.tvInitialFocus(key = isBusy),
                         shape = tokens.shapes.button,
                     ) {
                         Text(confirmText)

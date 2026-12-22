@@ -55,3 +55,38 @@ internal object DesktopWindowModeStorage {
         store.putFloat(WindowHeightKey, geometry.height)
     }
 }
+
+/**
+ * Collects window changes until [flush] writes the last of them: dragging or resizing reports dozens
+ * a second, and every store write rewrites and syncs a file.
+ */
+internal class DesktopWindowPlacementSaver(
+    private val saveMaximized: (Boolean) -> Unit = DesktopWindowModeStorage::saveWasMaximized,
+    private val saveGeometry: (DesktopWindowGeometry) -> Unit = DesktopWindowModeStorage::saveWindowedGeometry,
+) {
+    private val pendingLock = Any()
+    private var pendingMaximized: Boolean? = null
+    private var pendingGeometry: DesktopWindowGeometry? = null
+
+    /** A null argument leaves what is already waiting to be written. */
+    fun update(maximized: Boolean?, geometry: DesktopWindowGeometry?) = synchronized(pendingLock) {
+        maximized?.let { pendingMaximized = it }
+        geometry?.let { pendingGeometry = it }
+    }
+
+    // Synchronized so that the flush on close also waits for one that is still writing.
+    @Synchronized
+    fun flush() {
+        val (maximized, geometry) = synchronized(pendingLock) {
+            (pendingMaximized to pendingGeometry).also {
+                pendingMaximized = null
+                pendingGeometry = null
+            }
+        }
+        // Losing a window position must never stop the window from closing.
+        runCatching {
+            maximized?.let(saveMaximized)
+            geometry?.let(saveGeometry)
+        }
+    }
+}

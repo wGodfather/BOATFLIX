@@ -106,6 +106,7 @@ class DesktopStorageTest {
             storeFor("nuvio_theme_settings").putString("selected_theme_1", "DARK")
             storeFor("nuvio_player_settings").putString("pending_external_playback", "pending")
             storeFor("nuvio_player_settings").putString("subtitle_bold_2", "true")
+            storeFor("torrent_settings").putString("p2p_enabled_1", "true")
             val keptFiles = listOf(
                 "downloads/Movie (2024)/movie.mkv",
                 "downloads/episode.mkv.part",
@@ -135,6 +136,61 @@ class DesktopStorageTest {
             assertNull(reread("nuvio_theme_settings").getString("selected_theme_1"))
             assertEquals("pending", reread("nuvio_player_settings").getString("pending_external_playback"))
             assertNull(reread("nuvio_player_settings").getString("subtitle_bold_2"))
+            assertNull(reread("torrent_settings").getString("p2p_enabled_1"))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun removing_a_profile_deletes_its_keys_in_every_store_and_nothing_else() {
+        val root = Files.createTempDirectory("desktop-storage-profile")
+        try {
+            val stores = mutableMapOf<String, DesktopStorage.Store>()
+            val storeFor = { name: String ->
+                stores.getOrPut(name) { DesktopStorage.Store(root.resolve("$name.properties")) }
+            }
+            val perProfileStores = listOf(
+                "nuvio_library" to "library",
+                "nuvio_watched" to "watched",
+                "nuvio_watch_progress" to "watch_progress",
+                "nuvio_addons" to "installed_addon_urls",
+                "nuvio_addons" to "default_addon_seeded",
+                "nuvio_plugins" to "plugins_state",
+                "nuvio_profile_pin_cache" to "profile_pin",
+                "nuvio_search_history" to "search_history",
+                "nuvio_tmdb_settings" to "tmdb_enabled",
+                "nuvio_trakt_auth" to "trakt_auth_payload",
+                "nuvio_simkl_auth" to "simkl_access_token",
+                "nuvio_player_track_preferences" to "subtitle_type|tt1:1:2",
+                "nuvio_theme_settings" to "selected_theme",
+                "nuvio_player_settings" to "subtitle_bold",
+                "torrent_settings" to "p2p_enabled",
+            )
+            perProfileStores.forEach { (store, key) ->
+                listOf(1, 2, 3, 12).forEach { id -> storeFor(store).putString("${key}_$id", "of $id") }
+            }
+            storeFor("nuvio_plugins").putString("scraper_code_2_ab12", "code")
+            val kept = listOf(
+                Triple("nuvio_plugins", "scraper_code_3_ab12", "code"),
+                Triple("nuvio_plugins", "settings_scraper_2", "shared"),
+                Triple("nuvio_downloads", "downloads_2", "[download]"),
+                Triple("nuvio_theme_settings", "selected_app_language", "tr"),
+                Triple("nuvio_player_settings", "pending_external_playback", "pending"),
+                Triple("nuvio_auth", "anonymous_user_id", "anonymous"),
+                Triple("nuvio_profiles", "profiles", "[profiles]"),
+            )
+            kept.forEach { (store, key, value) -> storeFor(store).putString(key, value) }
+
+            DesktopStorage.removeProfileData(2, storeFor)
+
+            fun reread(name: String) = DesktopStorage.Store(root.resolve("$name.properties"))
+            perProfileStores.forEach { (store, key) ->
+                assertNull(reread(store).getString("${key}_2"), "$store/$key")
+                listOf(1, 3, 12).forEach { id -> assertEquals("of $id", reread(store).getString("${key}_$id")) }
+            }
+            assertNull(reread("nuvio_plugins").getString("scraper_code_2_ab12"))
+            kept.forEach { (store, key, value) -> assertEquals(value, reread(store).getString(key), "$store/$key") }
         } finally {
             root.toFile().deleteRecursively()
         }
@@ -154,7 +210,6 @@ class DesktopStorageTest {
             "nuvio_resume_prompt",
             "nuvio_app_icon",
             "nuvio_discord_rich_presence",
-            "torrent_settings",
         )
         deviceStores.forEach { name ->
             assertFalse(name in DesktopStorage.accountStoreNames, name)

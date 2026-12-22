@@ -5,6 +5,7 @@ package com.nuvio.app.core.storage
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSHomeDirectory
+import platform.UserNotifications.UNUserNotificationCenter
 import com.nuvio.app.features.profiles.MAX_PROFILES
 
 internal actual object PlatformLocalAccountDataCleaner {
@@ -18,6 +19,7 @@ internal actual object PlatformLocalAccountDataCleaner {
     private val profilePinCachePrefixes = listOf("profile_pin_cache_")
     private val profileIndexedPrefixes = listOf(
         "installed_manifest_urls_",
+        "default_addon_seeded_",
         "plugins_state_",
         "library_payload_",
         "watched_payload_",
@@ -83,6 +85,7 @@ internal actual object PlatformLocalAccountDataCleaner {
             profileScopedBaseKeys.forEach { baseKey ->
                 defaults.removeObjectForKey("${baseKey}_$profileId")
             }
+            removeProfile(profileId)
         }
 
         for (key in defaults.dictionaryRepresentation().keys) {
@@ -102,6 +105,32 @@ internal actual object PlatformLocalAccountDataCleaner {
         val membershipPath = "${NSHomeDirectory()}/Library/Application Support/NuvioMembership"
         if (NSFileManager.defaultManager.fileExistsAtPath(membershipPath)) {
             NSFileManager.defaultManager.removeItemAtPath(membershipPath, null)
+        }
+    }
+
+    actual fun removeProfile(profileId: Int) {
+        val defaults = NSUserDefaults.standardUserDefaults
+
+        // Once the stored ids are gone nothing could cancel these any more (see EpisodeReleaseNotificationPlatform).
+        val scheduledIds = defaults.stringForKey("episode_release_notification_scheduled_ids_$profileId")
+            ?.split('|')
+            ?.filter { value -> value.isNotBlank() }
+            .orEmpty()
+        if (scheduledIds.isNotEmpty()) {
+            UNUserNotificationCenter.currentNotificationCenter()
+                .removePendingNotificationRequestsWithIdentifiers(scheduledIds)
+        }
+
+        for (key in defaults.dictionaryRepresentation().keys) {
+            val keyString = key as? String ?: continue
+            // The download list lives in the same defaults and stays, like the files.
+            if (keyString.startsWith("downloads_payload_")) continue
+            if (isStorageKeyOfProfile(keyString, profileId)) defaults.removeObjectForKey(keyString)
+        }
+
+        val scraperCodePath = "${NSHomeDirectory()}/Library/Application Support/nuvio_plugin_scrapers/$profileId"
+        if (NSFileManager.defaultManager.fileExistsAtPath(scraperCodePath)) {
+            NSFileManager.defaultManager.removeItemAtPath(scraperCodePath, null)
         }
     }
 }

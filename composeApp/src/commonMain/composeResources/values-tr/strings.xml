@@ -2578,9 +2578,7 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
     <string name="player_stats_torrent">Torrent</string>
     <string name="settings_backup_section">YEDEKLEME</string>
     <string name="settings_backup_export">Ayarları yedekle</string>
-    <string name="settings_backup_export_description">Bu profilin ayarlarını bir dosyaya kaydeder. Hesaplar, anahtarlar, izleme geçmişi ve kitaplık dahil edilmez.</string>
     <string name="settings_backup_import">Ayarları geri yükle</string>
-    <string name="settings_backup_import_description">Bir yedek dosyasındaki ayarları bu profile yükler.</string>
     <string name="settings_backup_confirm_title">Ayarlar geri yüklensin mi?</string>
     <string name="settings_backup_confirm_body">Bu işlem bu profildeki mevcut ayarları yedekteki ayarlarla değiştirir (oluşturulma: %1$s). Hesaplar ve anahtarlar olduğu gibi kalır.</string>
     <string name="settings_backup_confirm_action">Geri yükle</string>

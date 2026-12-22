@@ -94,3 +94,33 @@ private val transportStreamPrefixes = setOf("mpeg", "mpeg2")
 
 private fun closesFileName(text: String, range: IntRange): Boolean =
     text.getOrNull(range.first - 1) == '.' && (text.getOrNull(range.last + 1)?.isWhitespace() ?: true)
+
+/** The video codec a label states; null when it states none, or several that contradict each other. */
+internal fun labelVideoCodec(text: String): StreamVideoCodec? {
+    val tokens = labelToken.findAll(text.lowercase()).map { it.value }.toList()
+    return tokens.mapIndexedNotNull { index, token ->
+        when (token) {
+            "x264", "h264", "avc" -> StreamVideoCodec.H264
+            "x265", "h265", "hevc" -> StreamVideoCodec.H265
+            "av1" -> StreamVideoCodec.AV1
+            "vp9" -> StreamVideoCodec.VP9
+            // "H.264" is two tokens; the number alone says nothing.
+            "264" -> StreamVideoCodec.H264.takeIf { tokens.getOrNull(index - 1) in splitCodecPrefixes }
+            "265" -> StreamVideoCodec.H265.takeIf { tokens.getOrNull(index - 1) in splitCodecPrefixes }
+            else -> null
+        }
+    }.distinct().singleOrNull()
+}
+
+private val splitCodecPrefixes = setOf("h", "x")
+
+/** True when a label states 10-bit video. HDR and Dolby Vision are always 10-bit; "DV" counts only in capitals. */
+internal fun labelStatesTenBit(text: String): Boolean {
+    val tokens = labelToken.findAll(text).map { it.value }.toList()
+    val lower = tokens.map { it.lowercase() }
+    return "DV" in tokens || lower.any { it in tenBitWords } ||
+        lower.zipWithNext().any { it in tenBitWordPairs }
+}
+
+private val tenBitWords = setOf("10bit", "10bits", "hi10", "hi10p", "main10", "hdr", "hdr10", "hdr10p", "hdr10plus", "dovi")
+private val tenBitWordPairs = setOf("10" to "bit", "10" to "bits", "main" to "10", "dolby" to "vision")

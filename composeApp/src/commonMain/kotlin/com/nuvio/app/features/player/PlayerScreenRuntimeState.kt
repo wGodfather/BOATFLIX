@@ -177,6 +177,12 @@ internal class PlayerScreenRuntime(
     var playerControllerSourceUrl by mutableStateOf<String?>(null)
     var errorMessage by mutableStateOf<String?>(null)
     var p2pRetryNonce by mutableStateOf(0)
+    /** The opening screen offers another source because the torrent does not start. */
+    var startStallOffered by mutableStateOf(false)
+    /** The user reacted to that offer, so auto-play no longer switches on its own. */
+    var startStallAnswered = false
+    var startWaitedMs = 0L
+    var startKeptWaitingAtMs = 0L
     var isScrubbingTimeline by mutableStateOf(false)
     var scrubbingPositionMs by mutableStateOf<Long?>(null)
     var pausedOverlayVisible by mutableStateOf(false)
@@ -197,6 +203,8 @@ internal class PlayerScreenRuntime(
         initialPositionMs <= 0L && ((initialProgressFraction ?: 0f) <= 0f),
     )
     var lastProgressPersistEpochMs by mutableStateOf(0L)
+    /** An external player took over and this one has not played since, so its position is out of date. */
+    var handedOverToExternalPlayer = false
     var previousIsPlaying by mutableStateOf(false)
     var hasRequestedScrobbleStartForCurrentItem by mutableStateOf(false)
     var scrobbleStartRequestGeneration by mutableStateOf(0L)

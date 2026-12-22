@@ -1,6 +1,7 @@
 package com.nuvio.app.core.storage
 
 import android.content.Context
+import androidx.work.WorkManager
 
 internal actual object PlatformLocalAccountDataCleaner {
     private val preferenceNames = listOf(
@@ -42,6 +43,17 @@ internal actual object PlatformLocalAccountDataCleaner {
     private val profileScopedKeyPreferenceNames = listOf(
         "nuvio_theme_settings",
         "nuvio_player_settings",
+        "nuvio_meta_screen_settings",
+        "nuvio_season_view_mode",
+        "nuvio_search_history",
+        "nuvio_card_depth_style",
+        "nuvio_custom_poster_url",
+        "nuvio_binge_group_cache",
+        "nuvio_player_track_preferences",
+        "nuvio_tmdb_settings",
+        "nuvio_trakt_comments",
+        "nuvio_resume_prompt",
+        "torrent_settings",
     )
 
     private var appContext: Context? = null
@@ -67,5 +79,32 @@ internal actual object PlatformLocalAccountDataCleaner {
             editor.apply()
         }
         context.filesDir.resolve("nuvio_plugin_scrapers").deleteRecursively()
+    }
+
+    actual fun removeProfile(profileId: Int) {
+        val context = appContext ?: return
+        cancelScheduledNotifications(context, profileId)
+        (preferenceNames + profileScopedKeyPreferenceNames).forEach { name ->
+            val preferences = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+            val keys = preferences.all.keys.filter { key -> isStorageKeyOfProfile(key, profileId) }
+            if (keys.isEmpty()) return@forEach
+            val editor = preferences.edit()
+            keys.forEach { key -> editor.remove(key) }
+            editor.apply()
+        }
+        context.filesDir.resolve("nuvio_plugin_scrapers").resolve(profileId.toString()).deleteRecursively()
+    }
+
+    /** Once the stored ids are gone nothing could cancel these any more (see EpisodeReleaseNotificationPlatform). */
+    private fun cancelScheduledNotifications(context: Context, profileId: Int) {
+        val requestIds = context
+            .getSharedPreferences("nuvio_episode_release_notifications_platform", Context.MODE_PRIVATE)
+            .getStringSet("scheduled_episode_release_ids_$profileId", null)
+            .orEmpty()
+        if (requestIds.isEmpty()) return
+        runCatching {
+            val workManager = WorkManager.getInstance(context)
+            requestIds.forEach { id -> workManager.cancelUniqueWork("episode_release_notifications:$id") }
+        }
     }
 }

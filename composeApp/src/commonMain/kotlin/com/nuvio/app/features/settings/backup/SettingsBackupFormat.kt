@@ -22,13 +22,16 @@ import kotlinx.serialization.json.put
  */
 
 internal const val SETTINGS_BACKUP_FORMAT = "boatflix-settings-backup"
-internal const val SETTINGS_BACKUP_FORMAT_VERSION = 1
+/** 1: settings only. 2: also [KEY_DATA]. A version 1 app refuses a version 2 file as made by a newer app. */
+internal const val SETTINGS_BACKUP_FORMAT_VERSION = 2
+private const val FIRST_VERSION_WITH_DATA = 2
 
 private const val KEY_FORMAT = "format"
 private const val KEY_FORMAT_VERSION = "format_version"
 private const val KEY_APP_VERSION = "app_version"
 private const val KEY_CREATED_AT = "created_at"
 private const val KEY_SETTINGS = "settings"
+private const val KEY_DATA = "data"
 
 internal enum class SettingsBackupValueType { OBJECT, STRING }
 
@@ -74,6 +77,8 @@ internal data class SettingsBackupEnvelope(
     val appVersion: String,
     val createdAt: String,
     val settings: JsonObject,
+    /** Null for a settings-only file. */
+    val data: SettingsBackupData? = null,
 )
 
 internal sealed interface SettingsBackupDecodeResult {
@@ -85,8 +90,6 @@ internal sealed interface SettingsBackupDecodeResult {
     /** Not JSON, truncated, or a known group has the wrong shape. */
     data object Unreadable : SettingsBackupDecodeResult
 }
-
-private val prettyJson = Json { prettyPrint = true }
 
 private val credentialMarkers = listOf(
     "token",
@@ -138,7 +141,7 @@ private fun String.exceedsJsonTextDepth(limit: Int = SETTINGS_BACKUP_MAX_JSON_DE
 }
 
 /** Only call on elements that passed [exceedsJsonDepth]. */
-private fun JsonElement.withoutCredentialKeys(): JsonElement = when (this) {
+internal fun JsonElement.withoutCredentialKeys(): JsonElement = when (this) {
     is JsonObject -> JsonObject(
         filterKeys { !isCredentialLikeKey(it) }.mapValues { (_, value) -> value.withoutCredentialKeys() },
     )
@@ -189,6 +192,7 @@ internal fun encodeSettingsBackup(
     rawSettings: JsonObject,
     appVersion: String,
     createdAt: String,
+    data: SettingsBackupData = SettingsBackupData(),
 ): String {
     val envelope = buildJsonObject {
         put(KEY_FORMAT, SETTINGS_BACKUP_FORMAT)
@@ -196,8 +200,9 @@ internal fun encodeSettingsBackup(
         put(KEY_APP_VERSION, appVersion)
         put(KEY_CREATED_AT, createdAt)
         put(KEY_SETTINGS, sanitizeSettingsForBackup(rawSettings))
+        put(KEY_DATA, encodeSettingsBackupData(data))
     }
-    return prettyJson.encodeToString(JsonObject.serializer(), envelope)
+    return envelope.toString()
 }
 
 internal fun decodeSettingsBackup(text: String): SettingsBackupDecodeResult {
@@ -222,12 +227,16 @@ internal fun decodeSettingsBackup(text: String): SettingsBackupDecodeResult {
         if (sanitizeFeatureValue(feature, value) == null) return SettingsBackupDecodeResult.Unreadable
     }
 
+    val rawData = root[KEY_DATA].takeIf { version >= FIRST_VERSION_WITH_DATA }
+    val data = rawData?.let { decodeSettingsBackupData(it) ?: return SettingsBackupDecodeResult.Unreadable }
+
     return SettingsBackupDecodeResult.Success(
         SettingsBackupEnvelope(
             formatVersion = version,
             appVersion = (root[KEY_APP_VERSION] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(),
             createdAt = (root[KEY_CREATED_AT] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(),
             settings = sanitizeSettingsForBackup(settings),
+            data = data,
         ),
     )
 }

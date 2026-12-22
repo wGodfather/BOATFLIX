@@ -31,6 +31,7 @@ class OpeningOverlayTest {
 
     private val message = mutableStateOf<String?>(null)
     private val progress = mutableStateOf<Float?>(null)
+    private val stall = mutableStateOf<OpeningStallPrompt?>(null)
 
     @Test
     fun statusToggleKeepsTheTitleAndCloseActionVisible() {
@@ -117,6 +118,28 @@ class OpeningOverlayTest {
         assertContentCentered()
     }
 
+    @Test
+    fun aStalledStartOffersBothActionsWithoutMovingTheContent() {
+        message.value = "Connecting to peers"
+        showOverlay()
+        assertContentCentered()
+        val pressed = mutableListOf<String>()
+        compose.runOnIdle {
+            stall.value = OpeningStallPrompt(
+                message = "Nobody is sharing this source right now.",
+                onTryAnotherSource = { pressed += "source" },
+                onKeepWaiting = { pressed += "wait" },
+            )
+        }
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithText("Nobody is sharing this source right now.").assertIsDisplayed()
+        compose.onNodeWithText("Connecting to peers").assertDoesNotExist()
+        compose.onNodeWithText("Try another source").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Keep waiting").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(listOf("source", "wait"), pressed) }
+        assertContentCentered()
+    }
+
     private fun assertContentCentered() {
         compose.waitForIdle()
         val overlay = compose.onNodeWithTag("opening-overlay").getUnclippedBoundsInRoot()
@@ -137,6 +160,7 @@ class OpeningOverlayTest {
                         horizontalSafePadding = 0.dp,
                         message = message.value,
                         progress = progress.value,
+                        stall = stall.value,
                         modifier = Modifier.testTag("opening-overlay"),
                     )
                 }

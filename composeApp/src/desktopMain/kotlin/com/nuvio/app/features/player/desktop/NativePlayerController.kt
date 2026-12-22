@@ -26,6 +26,7 @@ import com.nuvio.app.features.player.SubtitleStyleState
 import com.nuvio.app.features.player.SubtitleTrack
 import com.nuvio.app.features.player.inferForcedSubtitleTrack
 import com.nuvio.app.features.player.toStorageHexString
+import com.nuvio.app.features.player.withMpvEndChecked
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
@@ -718,7 +719,7 @@ internal class NativePlayerController(
                 positionMs = positionMs,
                 bufferedPositionMs = bufferedPositionMs,
                 playbackSpeed = NativePlayerBridge.speed(current),
-            )
+            ).withMpvEndChecked()
         }.getOrDefault(PlayerPlaybackSnapshot(isLoading = true))
     }
 
@@ -1633,6 +1634,10 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, buffering
         appendJsonField("openingMessage", openingMessage.orEmpty())
         append(',')
         appendJsonField("openingProgress", openingProgress)
+        append(',')
+        appendJsonField("openingStallMessage", openingStallMessage)
+        append(',')
+        appendJsonField("openingKeepWaitingLabel", openingKeepWaitingLabel)
         append(',')
         appendJsonField("skipPromptVisible", skipPromptVisible)
         append(',')

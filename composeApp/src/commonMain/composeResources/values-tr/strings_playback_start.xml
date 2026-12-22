@@ -1,0 +1,11 @@
+<resources>
+    <string name="player_playback_cut_short">Bu kaynakla bağlantı koptu. Kaldığın yer korunuyor.</string>
+    <string name="player_start_no_peers">Bu kaynağı paylaşan kimse henüz bulunamadı.</string>
+    <string name="player_start_slow">Bu kaynak çok yavaş başlıyor.</string>
+    <string name="player_start_keep_waiting">Beklemeye devam et</string>
+    <string name="external_torrent_starting">Torrent, harici oynatıcı için hazırlanıyor…</string>
+    <string name="external_torrent_timeout">Torrent zamanında başlamadı. Başka bir kaynak deneyin.</string>
+    <string name="external_torrent_not_ready">Torrent hâlâ başlatılıyor. Birazdan tekrar deneyin.</string>
+    <string name="external_torrent_built_in_only">Bu cihazda torrentler uygulamanın kendi oynatıcısında açılır.</string>
+    <string name="external_torrent_serving">Harici oynatıcıya aktarılıyor</string>
+</resources>

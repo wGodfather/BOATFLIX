@@ -9,7 +9,7 @@ private const val MAX_STACK_FRAMES = 5
 private const val MAX_CAUSE_DEPTH = 10
 private const val MAX_LINE_CHARS = 4000
 
-/** Installs the `app.log` writer and the diagnostics exporter; call once at desktop start-up. */
+/** Installs the `app.log` writer, the crash line and the diagnostics exporter; call once at desktop start-up. */
 internal object DesktopDiagnostics {
     private var installed = false
 
@@ -18,7 +18,33 @@ internal object DesktopDiagnostics {
         if (installed) return
         installed = true
         runCatching { Logger.addLogWriter(DesktopAppLogWriter()) }
+        runCatching {
+            Thread.setDefaultUncaughtExceptionHandler(
+                DesktopCrashLogHandler(Thread.getDefaultUncaughtExceptionHandler()),
+            )
+        }
         DiagnosticsExport.install(DesktopDiagnosticsExporter)
+    }
+}
+
+/** Writes an uncaught exception to `app.log`, then leaves it to [previous], or to stderr as the JVM does without one. */
+internal class DesktopCrashLogHandler(
+    private val previous: Thread.UncaughtExceptionHandler?,
+    private val homeDir: String? = System.getProperty("user.home"),
+    private val sink: (String) -> Unit = { DesktopDiagnosticsLog.append(APP_LOG_FILE_NAME, it) },
+) : Thread.UncaughtExceptionHandler {
+    override fun uncaughtException(thread: Thread, error: Throwable) {
+        try {
+            sink(redactLogLine(formatCrashLogLine(thread.name, error), homeDir))
+        } catch (ignored: Throwable) {
+            // The original exception matters more than failing to record it.
+        }
+        if (previous != null) {
+            previous.uncaughtException(thread, error)
+        } else {
+            System.err.print("Exception in thread \"${thread.name}\" ")
+            error.printStackTrace()
+        }
     }
 }
 

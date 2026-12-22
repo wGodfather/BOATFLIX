@@ -65,6 +65,9 @@ const openingStatus = document.getElementById("openingStatus");
 const openingMessage = document.getElementById("openingMessage");
 const openingProgressTrack = document.getElementById("openingProgressTrack");
 const openingProgressBar = document.getElementById("openingProgressBar");
+const openingStallActions = document.getElementById("openingStallActions");
+const openingTryAnotherSource = document.getElementById("openingTryAnotherSource");
+const openingKeepWaiting = document.getElementById("openingKeepWaiting");
 const parentalGuide = document.getElementById("parentalGuide");
 const parentalGuideLine = document.getElementById("parentalGuideLine");
 const parentalGuideList = document.getElementById("parentalGuideList");
@@ -292,6 +295,8 @@ let state = {
   openingLogo: "",
   openingTitle: "",
   openingMessage: "",
+  openingStallMessage: "",
+  openingKeepWaitingLabel: "Keep waiting",
   openingProgress: null,
   skipPromptVisible: false,
   skipPromptLabel: "Skip",
@@ -834,7 +839,9 @@ const setImageVisualState = (element, stateName) => {
 };
 
 const setImageSource = (element, source) => {
-  const url = String(source || "").trim();
+  // This page has file access, so an addon's image address may only point to the web.
+  const address = String(source || "").trim();
+  const url = /^(https?:|data:image\/)/i.test(address) ? address : "";
   if (!url) {
     element.removeAttribute("src");
     element.removeAttribute("data-loaded-src");
@@ -1976,7 +1983,8 @@ const renderOpeningOverlay = suppress => {
   const wantsOpening = Boolean(openingBootstrap || state.showOpeningOverlay);
   const showOpening = Boolean(!suppress && wantsOpening && state.isLoading);
   const titleText = String(state.openingTitle || state.title || "").trim();
-  const messageText = String(state.openingMessage || "").trim();
+  const stallText = String(state.openingStallMessage || "").trim();
+  const messageText = stallText || String(state.openingMessage || "").trim();
   const showHorizontalProgress = hasProgress && !logoUrl;
 
   root.classList.toggle("opening-active", showOpening);
@@ -1998,6 +2006,12 @@ const renderOpeningOverlay = suppress => {
   openingStatus.hidden = !(messageText || showHorizontalProgress);
   openingProgressTrack.hidden = !showHorizontalProgress;
   openingProgressBar.style.width = `${(progress || 0) * 100}%`;
+
+  openingStallActions.hidden = !stallText;
+  openingTryAnotherSource.textContent = state.playbackErrorTryAnotherSourceLabel || "Try another source";
+  openingTryAnotherSource.hidden = !state.showSources;
+  openingKeepWaiting.textContent = state.openingKeepWaitingLabel || "Keep waiting";
+  openingKeepWaiting.classList.toggle("secondary", !openingTryAnotherSource.hidden);
 
   return showOpening;
 };
@@ -2334,7 +2348,8 @@ const renderChrome = () => {
   root.classList.toggle("chrome-hidden", Boolean(showError || !state.controlsVisible));
   root.classList.toggle("source-visible", Boolean(!showError && !isPlaying && !state.isLoading && (state.streamTitle || state.providerName)));
   syncHiddenCursor();
-  const showOpening = renderOpeningOverlay(showError);
+  // The sources list lives in the content the opening screen hides, so that screen steps aside for it.
+  const showOpening = renderOpeningOverlay(showError || Boolean(activeModal && state.openingStallMessage));
   if (state.pauseOverlayEnabled || showError) renderPauseMetadataOverlay(showOpening || showError);
   syncParentalGuide(showOpening || showError);
 
@@ -3474,7 +3489,11 @@ const handleMediaKeyDown = event => {
   return true;
 };
 
+const isOpeningStallKey = event =>
+  Boolean((event.code === "Space" || event.key === "Enter") && event.target.closest && event.target.closest("#openingStallActions"));
+
 document.addEventListener("keyup", event => {
+  if (isOpeningStallKey(event)) return;
   const releasedMediaKey = mediaKeyName(event);
   if (releasedMediaKey && releasedMediaKey === mediaSeekKey) {
     mediaSeekKey = "";
@@ -3515,6 +3534,8 @@ document.addEventListener("keydown", event => {
     }
     return;
   }
+  // Enter and Space press the focused button of a slow start instead of toggling playback.
+  if (isOpeningStallKey(event)) return;
   // The sources list opened from the error panel still takes arrow keys; every other shortcut stays off.
   if (playbackErrorText() && !(activeModal === "sources" && event.code.startsWith("Arrow"))) return;
   const isMacFullscreenShortcut = event.code === "KeyF" && event.metaKey && event.ctrlKey && !event.altKey;

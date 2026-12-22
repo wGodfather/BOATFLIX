@@ -86,6 +86,19 @@ internal object LocalAccountDataCleaner {
         StreamContextStore.clear()
     }
 
+    /**
+     * Removes what is stored for one profile, so that a later profile with the same number starts
+     * empty. The profile must not be the active one: repositories would save its state again.
+     */
+    fun removeProfile(profileId: Int) {
+        try {
+            ensureTrackingProvidersRegistered()
+            TrackingProviderRegistry.removeStoredProfiles(listOf(profileId))
+        } finally {
+            PlatformLocalAccountDataCleaner.removeProfile(profileId)
+        }
+    }
+
     internal fun wipePlatformStorage(wipeStorage: () -> Unit = PlatformLocalAccountDataCleaner::wipe) {
         try {
             wipeStorage()
@@ -108,9 +121,24 @@ internal fun isProfileScopedStorageKey(key: String): Boolean {
 }
 
 /**
+ * Whether [key] belongs to exactly this profile: `<base>_<id>` ([ProfileScopedKey]), `profile.<id>`
+ * (MDBList on Android) or `scraper_code_<id>_<hash>` (plugin code on desktop).
+ */
+internal fun isStorageKeyOfProfile(key: String, profileId: Int): Boolean {
+    // Plugin settings are shared by all profiles and end in the scraper's own id, which can look like a profile number.
+    if (key.startsWith("settings_")) return false
+    return key.endsWith("_$profileId") ||
+        key == "profile.$profileId" ||
+        key.startsWith("scraper_code_${profileId}_")
+}
+
+/**
  * Removes account-scoped local data only (an explicit allow-list per platform). It must never touch
  * downloads, download records, logs, TorrServer data or device-level settings.
  */
 internal expect object PlatformLocalAccountDataCleaner {
     fun wipe()
+
+    /** Removes the stored data of one profile, and nothing of other profiles or of the device. */
+    fun removeProfile(profileId: Int)
 }

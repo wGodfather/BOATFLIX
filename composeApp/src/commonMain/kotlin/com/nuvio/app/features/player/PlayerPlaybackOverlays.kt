@@ -63,6 +63,7 @@ internal fun BoxScope.PlayerPlaybackOverlays(
     onDismissError: () -> Unit,
     onRetryAfterError: (() -> Unit)? = null,
     onTryAnotherSourceAfterError: (() -> Unit)? = null,
+    openingStall: OpeningStallPrompt? = null,
 ) {
     AnimatedVisibility(
         visible = playerControlsLocked && lockedOverlayVisible,
@@ -95,6 +96,7 @@ internal fun BoxScope.PlayerPlaybackOverlays(
             modifier = Modifier.fillMaxSize(),
             message = openingLoadingMessage,
             progress = p2pInitialLoadingProgress,
+            stall = openingStall,
         )
     }
 

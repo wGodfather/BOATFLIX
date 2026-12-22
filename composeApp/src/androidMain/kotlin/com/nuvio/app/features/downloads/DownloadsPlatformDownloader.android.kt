@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.takeWhile
 import java.io.File
 import java.net.URI
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal actual object DownloadsPlatformDownloader {
     private var appContext: Context? = null
@@ -44,12 +45,29 @@ internal actual object DownloadsPlatformDownloader {
     ): DownloadsTaskHandle {
         val scheduler = checkNotNull(downloadScheduler) { "Downloads are not initialized" }
         val transfer = scheduler.enqueue(request.item)
+        // The repository holds the next start of this download back until this attempt reports its
+        // end, so every attempt reports exactly once: from the observer, or from cancel().
+        val ended = AtomicBoolean()
+        fun reportEnd(current: AndroidDownloadTransfer?) {
+            if (!ended.compareAndSet(false, true)) return
+            // A removed entry or one of a newer generation says nothing about this attempt but that it is over.
+            val item = current?.takeIf { it.generation == transfer.generation }?.item
+            when {
+                item == null -> onPaused()
+                item.status == DownloadStatus.Completed -> onSuccess(checkNotNull(item.localFileUri), item.totalBytes)
+                item.status == DownloadStatus.Failed -> onFailure(item.errorMessage ?: "Download failed")
+                else -> onPaused()
+            }
+        }
         val observer = observerScope.launch {
             var lastSelection: TorrentDownloadSelection? = null
             scheduler.store.transfers.map { it[request.destinationFileName] }
                 .distinctUntilChanged()
                 .takeWhile { current ->
-                    if (current == null || current.generation != transfer.generation) return@takeWhile false
+                    if (current == null || current.generation != transfer.generation) {
+                        reportEnd(current)
+                        return@takeWhile false
+                    }
                     val item = current.item
                     item.selectedTorrentFilename?.let { filename ->
                         val selection = TorrentDownloadSelection(filename, item.selectedTorrentFileIndex ?: 0,
@@ -61,9 +79,7 @@ internal actual object DownloadsPlatformDownloader {
                     }
                     when (item.status) {
                         DownloadStatus.Downloading -> onProgress(item.downloadedBytes, item.totalBytes)
-                        DownloadStatus.Completed -> onSuccess(checkNotNull(item.localFileUri), item.totalBytes)
-                        DownloadStatus.Failed -> onFailure(item.errorMessage ?: "Download failed")
-                        DownloadStatus.Paused -> onPaused()
+                        DownloadStatus.Completed, DownloadStatus.Failed, DownloadStatus.Paused -> reportEnd(current)
                         // A waiting download is never handed to the scheduler.
                         DownloadStatus.Queued -> Unit
                     }
@@ -76,6 +92,8 @@ internal actual object DownloadsPlatformDownloader {
                 if (scheduler.store.get(request.destinationFileName)?.generation == transfer.generation) {
                     scheduler.pause(request.destinationFileName)
                 }
+                // The transfer may still unwind; the scheduler's lock keeps a new one off its files until then.
+                reportEnd(scheduler.store.get(request.destinationFileName))
             }
         }
     }
@@ -92,8 +110,12 @@ internal actual object DownloadsPlatformDownloader {
         return true
     }
 
-    // The scheduler removes partial files only after the transfer released them (see remove()).
-    actual fun removeLeftoverPartialFiles(currentItems: () -> List<DownloadItem>) = Unit
+    // The scheduler removes partial files only after the transfer released them (see remove()); what
+    // can be left over here are the torrent engine files of finished downloads.
+    actual fun removeLeftoverPartialFiles(currentItems: () -> List<DownloadItem>) {
+        val scheduler = downloadScheduler ?: return
+        observerScope.launch(Dispatchers.IO) { scheduler.removeFinishedTorrentDirectories() }
+    }
 
     actual fun resolveLocalFileUri(localFileUri: String?, destinationFileName: String): String? {
         localFileUri

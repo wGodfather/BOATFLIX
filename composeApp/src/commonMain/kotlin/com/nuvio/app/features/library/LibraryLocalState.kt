@@ -263,6 +263,44 @@ internal class LibraryLocalState {
         snapshotLocked()
     }
 
+    /** Merges backup items (see [libraryBackupChanges]); nothing local is removed. */
+    fun applyBackup(imported: Collection<LibraryItem>): LibraryBackupApplication = synchronized(lock) {
+        val changes = libraryBackupChanges(localByKey = itemsById, imported = imported)
+        val previous = changes.keys.associateWith { key ->
+            LibraryBackupPrevious(
+                item = itemsById[key],
+                pendingUpsertKey = pendingUpsertKeysByKey[key],
+                pendingDeleteKey = pendingDeleteKeysByKey[key],
+            )
+        }
+        changes.forEach { (key, item) ->
+            itemsById[key] = item
+            pendingUpsertKeysByKey[key] = item.toLibrarySyncKey()
+            pendingDeleteKeysByKey.remove(key)
+        }
+        if (changes.isNotEmpty()) {
+            revision += 1L
+            contentRevision += 1L
+        }
+        LibraryBackupApplication(snapshot = snapshotLocked(), applied = changes, previous = previous)
+    }
+
+    /** Takes back [applyBackup], except for items changed since then. */
+    fun undoBackup(application: LibraryBackupApplication): LibraryLocalSnapshot = synchronized(lock) {
+        if (isCurrentLocked(application.snapshot.token)) {
+            application.applied.forEach { (key, item) ->
+                if (itemsById[key] != item) return@forEach
+                val previous = application.previous.getValue(key)
+                itemsById.putOrRemove(key, previous.item)
+                pendingUpsertKeysByKey.putOrRemove(key, previous.pendingUpsertKey)
+                pendingDeleteKeysByKey.putOrRemove(key, previous.pendingDeleteKey)
+            }
+            revision += 1L
+            contentRevision += 1L
+        }
+        snapshotLocked()
+    }
+
     fun toggle(item: LibraryItem): LibraryLocalToggleResult = synchronized(lock) {
         val key = libraryItemKey(item.id, item.type)
         val removedItem = itemsById.remove(key)
@@ -389,6 +427,10 @@ internal class LibraryLocalState {
 
     private fun isContentCurrentLocked(snapshot: LibraryLocalSnapshot): Boolean =
         isCurrentLocked(snapshot.token) && contentRevision == snapshot.contentRevision
+}
+
+private fun <V : Any> MutableMap<String, V>.putOrRemove(key: String, value: V?) {
+    if (value == null) remove(key) else put(key, value)
 }
 
 private fun MutableMap<String, LibrarySyncKey>.filterToExistingItems(

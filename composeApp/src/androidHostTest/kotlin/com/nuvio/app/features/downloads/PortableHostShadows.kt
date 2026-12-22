@@ -1,6 +1,7 @@
 package com.nuvio.app.features.downloads
 
 import android.util.AtomicFile
+import androidx.core.content.FileProvider
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -23,6 +24,12 @@ class ReplacingRenameAtomicFile {
             runCatching { Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING) }
         }
     }
+}
+
+/** FileProvider keeps the folders of the first application it served, but every test has an application of its own. */
+internal fun forgetFileProviderRoots() {
+    val cache = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<*, *>
+    synchronized(cache) { cache.clear() }
 }
 
 /**

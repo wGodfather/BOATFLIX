@@ -1,0 +1,11 @@
+<resources>
+    <string name="settings_backup_data_export_description">Bu profilin ayarlarını, kitaplığını, izleme geçmişini, izlemeye devam et listesini, koleksiyonlarını, eklenti ve plugin adreslerini tek dosyaya kaydeder. Hesaplar, anahtarlar, indirilenler ve kişisel anahtar içerebilecek adresler dahil edilmez.</string>
+    <string name="settings_backup_data_import_description">Bu cihazda veya başka bir cihazda alınmış yedeği bu profile yükler. Kitaplık ve geçmiş, buradakilerin üzerine eklenir.</string>
+    <string name="settings_backup_data_restoring">Geri yükleniyor…</string>
+    <string name="settings_backup_data_confirm_body">Bu profildeki ayarlar yedekteki ayarlarla değiştirilir (oluşturulma: %1$s). Dosyadaki diğer her şey bu profile eklenir: hiçbir şey silinmez, aynı kayıttan yeni olan kalır. Dosyadaki eklentiler ve pluginler kurulur. Hesaplar ve anahtarlar olduğu gibi kalır.\n\nDosyadakiler:</string>
+    <string name="settings_backup_data_counts">Kitaplık: %1$d\nİzlenen: %2$d\nİzlemeye devam et ve ilerleme: %3$d\nKoleksiyon: %4$d\nEklenti: %5$d\nPlugin deposu: %6$d</string>
+    <string name="settings_backup_data_export_done">Yedek kaydedildi. Dosyada ayarlarınla birlikte şunlar var:</string>
+    <string name="settings_backup_data_import_done">Yedek geri yüklendi. Eklenen veya güncellenen:</string>
+    <string name="settings_backup_data_left_out_addresses">Kişisel anahtar içerebileceği için yedeğe alınmayan eklenti veya plugin adresi: %1$d. Bunları diğer cihazda kendin ekle.</string>
+    <string name="settings_backup_data_failed_addresses">Kurulamayan eklenti veya plugin: %1$d. Bağlantını kontrol edip aynı dosyayı yeniden geri yükle.</string>
+</resources>

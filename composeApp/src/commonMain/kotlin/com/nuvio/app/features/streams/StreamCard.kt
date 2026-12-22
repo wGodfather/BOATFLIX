@@ -46,6 +46,7 @@ import com.nuvio.app.features.downloads.matchesSource
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -239,6 +240,8 @@ internal fun StreamCard(
                 }
             }
 
+            DevicePlaybackNotice(stream)
+
             if (hasBadges && badgePlacement == StreamBadgePlacement.BOTTOM) {
                 Spacer(modifier = Modifier.height(5.dp))
                 StreamCardBadgeRow(
@@ -315,6 +318,23 @@ internal fun StreamCard(
             }
         }
     }
+}
+
+/** One line, only when this device is known to have no hardware decoder for the source. */
+@Composable
+private fun DevicePlaybackNotice(stream: StreamItem) {
+    val decoders by DeviceVideoDecoders.declared.collectAsState()
+    val notice = when (remember(stream, decoders) { stream.devicePlayback(decoders) }) {
+        DevicePlayback.Fine -> return
+        DevicePlayback.Software -> Res.string.streams_device_software_playback
+        DevicePlayback.MayStutter -> Res.string.streams_device_may_stutter
+    }
+    Text(
+        text = stringResource(notice),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 2.dp).testTag("source-device-playback"),
+    )
 }
 
 @Composable

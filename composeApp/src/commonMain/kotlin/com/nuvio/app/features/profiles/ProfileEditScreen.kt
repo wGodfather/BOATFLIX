@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
+import com.nuvio.app.core.sync.SyncManager
 import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.NuvioScreen
@@ -53,7 +54,10 @@ import com.nuvio.app.core.ui.themePalette
 import com.nuvio.app.features.membership.CosmeticEntitlement
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.membership.ProfileBackgroundRepository
+import com.nuvio.app.warmProfileBoundRepositories
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -345,10 +349,18 @@ fun ProfileEditScreen(
         isVisible = showDeleteConfirm,
         confirmText = stringResource(Res.string.action_delete),
         dismissText = stringResource(Res.string.action_cancel),
+        isDestructive = true,
         onConfirm = {
             showDeleteConfirm = false
             scope.launch {
+                val activeBefore = ProfileRepository.activeProfileId
                 currentProfile?.let { ProfileRepository.deleteProfile(it.profileIndex) }
+                // The profile that took over is already "active", so selecting it would not load it.
+                val activeAfter = ProfileRepository.activeProfileId
+                if (activeAfter != activeBefore) {
+                    warmProfileBoundRepositories()
+                    withContext(Dispatchers.Default) { SyncManager.pullAllForProfile(activeAfter) }
+                }
                 onBack()
             }
         },
