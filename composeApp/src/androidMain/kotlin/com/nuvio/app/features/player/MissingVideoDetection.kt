@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player
 
+import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -37,6 +38,32 @@ private fun deviceDecodesProfile(format: Format): Boolean = runCatching {
     MediaCodecUtil.getDecoderInfosSoftMatch(MediaCodecSelector.DEFAULT, format, false, false)
         .any { it.isFormatFunctionallySupported(format) }
 }.getOrDefault(true)
+
+/** The video track the decoder is given, if the stream has one. */
+internal fun Tracks.selectedVideoFormat(): Format? =
+    groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
+        ?.let { group -> (0 until group.length).firstOrNull(group::isTrackSelected)?.let(group::getTrackFormat) }
+
+/** What a decoder must handle to show [format]: the codec and its bit depth, e.g. "video/hevc 10-bit". */
+internal fun softwareVideoKey(format: Format): String {
+    val main10 = format.sampleMimeType == MimeTypes.VIDEO_H265 &&
+        format.codecs?.split('.')?.getOrNull(1)?.trimStart('A', 'B', 'C') == "2"
+    val bitDepth = format.colorInfo?.lumaBitdepth?.takeIf { it > 0 } ?: if (main10) 10 else 8
+    return "${format.sampleMimeType ?: "video"} $bitDepth-bit"
+}
+
+/**
+ * Video kinds the viewer reported as black on this device. A decoder that accepts a video and then shows black frames
+ * raises no error and misses no frame, so only the viewer can tell. Kept for the device: not in a profile, backup or sync.
+ */
+internal class SoftwareVideoMemory(context: Context) {
+    private val preferences =
+        context.applicationContext.getSharedPreferences("nuvio_software_video", Context.MODE_PRIVATE)
+
+    operator fun contains(kind: String): Boolean = preferences.getBoolean(kind, false)
+    fun add(kind: String) = preferences.edit().putBoolean(kind, true).apply()
+    fun remove(kind: String) = preferences.edit().remove(kind).apply()
+}
 
 /** The device's video decoder gave up on this stream, so another player must not hand the video to it again. */
 @OptIn(UnstableApi::class)

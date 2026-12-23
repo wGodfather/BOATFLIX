@@ -2,6 +2,7 @@ package com.nuvio.app.features.player
 
 import android.app.Application
 import androidx.media3.common.C
+import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -11,8 +12,11 @@ import androidx.media3.exoplayer.ExoPlaybackException
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.RuntimeEnvironment
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -75,6 +79,38 @@ class MissingVideoDetectionTest {
         assertTrue(failure(main10, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED).isVideoDecoderFailure())
         assertFalse(failure(aac, PlaybackException.ERROR_CODE_DECODING_FAILED).isVideoDecoderFailure())
         assertFalse(failure(main10, PlaybackException.ERROR_CODE_UNSPECIFIED).isVideoDecoderFailure())
+    }
+
+    @Test
+    fun aVideoKindIsItsCodecAndBitDepth() {
+        assertEquals("video/hevc 10-bit", softwareVideoKey(main10))
+        assertEquals("video/hevc 8-bit", softwareVideoKey(video(MimeTypes.VIDEO_H265, "hvc1.1.6.L120.90")))
+        assertEquals("video/avc 8-bit", softwareVideoKey(video(MimeTypes.VIDEO_H264, "avc1.640028")))
+        val tenBitAv1 = video(MimeTypes.VIDEO_AV1, "av01.0.08M.10").buildUpon()
+            .setColorInfo(ColorInfo.Builder().setLumaBitdepth(10).build()).build()
+        assertEquals("video/av01 10-bit", softwareVideoKey(tenBitAv1))
+    }
+
+    @Test
+    fun theSelectedVideoTrackIsTheOneTheDecoderGets() {
+        val eightBit = video(MimeTypes.VIDEO_H265, "hvc1.1.6.L120.90")
+        val tracks = Tracks(
+            listOf(group(eightBit, C.FORMAT_HANDLED, selected = false), group(main10, C.FORMAT_HANDLED, selected = true), audio),
+        )
+        assertEquals(main10, tracks.selectedVideoFormat())
+        assertNull(Tracks(listOf(audio)).selectedVideoFormat())
+    }
+
+    @Test
+    fun theViewersReportIsKeptForTheDeviceUntilItIsTakenBack() {
+        val context = RuntimeEnvironment.getApplication()
+        val memory = SoftwareVideoMemory(context)
+        assertFalse("video/hevc 10-bit" in memory)
+        memory.add("video/hevc 10-bit")
+        assertTrue("video/hevc 10-bit" in SoftwareVideoMemory(context))
+        assertFalse("video/hevc 8-bit" in memory)
+        memory.remove("video/hevc 10-bit")
+        assertFalse("video/hevc 10-bit" in SoftwareVideoMemory(context))
     }
 
     @Test

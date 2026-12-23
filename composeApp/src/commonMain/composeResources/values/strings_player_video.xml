@@ -1,3 +1,5 @@
 <resources>
     <string name="player_video_not_decodable">This device cannot show the picture of this video. Set Settings &gt; Playback &gt; Playback Engine to Auto, or choose another source.</string>
+    <string name="player_no_picture">No picture?</string>
+    <string name="player_use_device_decoder">Use device decoder</string>
 </resources>

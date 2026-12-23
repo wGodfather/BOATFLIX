@@ -40,6 +40,13 @@ interface PlayerEngineController {
     /** Engine details for the stats overlay; null when the engine reports none. Called on the main thread. */
     fun playbackStats(): PlayerEngineStats? = null
 
+    /**
+     * False while the device's own decoder shows the video and the viewer may move it to the app's software decoder,
+     * true once the viewer has done so and may take that back; null when there is no such choice.
+     */
+    val softwareVideo: Boolean? get() = null
+    fun setSoftwareVideo(software: Boolean) {}
+
     /** Optional barrier for platforms that must release native resources before their route is removed. */
     fun releaseBeforeNavigation(
         onReleased: () -> Unit,

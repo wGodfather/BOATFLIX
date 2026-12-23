@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Info
@@ -87,6 +88,11 @@ internal fun PlayerToolbar(
     }
 }
 
+/** Moves the video to the app's software decoder or back; see [PlayerEngineController.softwareVideo]. */
+internal class SoftwareVideoAction(val software: Boolean, val onClick: () -> Unit) {
+    val labelRes get() = if (software) Res.string.player_use_device_decoder else Res.string.player_no_picture
+}
+
 @Composable
 internal fun PlayerControlActions(
     playbackSnapshot: PlayerPlaybackSnapshot,
@@ -105,6 +111,7 @@ internal fun PlayerControlActions(
     onSleepTimerClick: (() -> Unit)?,
     onResizeModeClick: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
+    softwareVideoAction: SoftwareVideoAction?,
     onStatsClick: (() -> Unit)?,
     onOpenInExternalPlayer: (() -> Unit)?,
     onSubmitIntroClick: (() -> Unit)?,
@@ -162,6 +169,9 @@ internal fun PlayerControlActions(
                 stringResource(Res.string.player_action_video_settings), it,
                 icon = Icons.Rounded.Build,
             )
+        },
+        softwareVideoAction?.let {
+            PlayerControlAction(stringResource(it.labelRes), it.onClick, icon = Icons.Rounded.BrokenImage)
         },
         onSubmitIntroClick?.let {
             PlayerControlAction(

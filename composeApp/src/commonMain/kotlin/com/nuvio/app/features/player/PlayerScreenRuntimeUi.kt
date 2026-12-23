@@ -841,6 +841,9 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             } else {
                 null
             },
+            softwareVideoAction = playerController?.softwareVideo?.let { software ->
+                SoftwareVideoAction(software) { playerController?.setSoftwareVideo(!software) }
+            },
             onSourcesClick = if (activeVideoId != null) { { openSourcesPanel() } } else null,
             onEpisodesClick = if (isSeries) { { openEpisodesPanel() } } else null,
             onOpenInExternalPlayer = args.onOpenInExternalPlayer?.let {

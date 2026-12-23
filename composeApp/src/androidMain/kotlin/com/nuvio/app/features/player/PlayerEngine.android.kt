@@ -150,6 +150,15 @@ actual fun PlatformPlayerSurface(
     var playedInExoPlayer by remember(playerSourceKey, playerSettings.androidPlaybackEngine) {
         mutableStateOf<PlayerPlaybackSnapshot?>(null)
     }
+    val context = LocalContext.current
+    val softwareVideoMemory = remember(context) { SoftwareVideoMemory(context) }
+    // The video kind the viewer reported as black: from the software player the report can be taken back.
+    var reportedVideoKind by remember(playerSourceKey, playerSettings.androidPlaybackEngine) {
+        mutableStateOf<String?>(null)
+    }
+    var playedInSoftwareMs by remember(playerSourceKey, playerSettings.androidPlaybackEngine) {
+        mutableStateOf<Long?>(null)
+    }
 
     when (activeEngine) {
         ResolvedAndroidPlaybackEngine.ExoPlayer -> ExoPlayerSurface(
@@ -162,7 +171,7 @@ actual fun PlatformPlayerSurface(
             useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
             modifier = modifier,
             playWhenReady = playWhenReady,
-            initialPositionMs = initialPositionMs,
+            initialPositionMs = playedInSoftwareMs ?: initialPositionMs,
             initialPositionRequestKey = initialPositionRequestKey,
             resizeMode = resizeMode,
             useNativeController = useNativeController,
@@ -195,6 +204,17 @@ actual fun PlatformPlayerSurface(
                     onError(runBlocking { getString(Res.string.player_video_not_decodable) })
                 }
             },
+            onSoftwareVideoWanted = { kind ->
+                DiagLog.w(PLAYER_DIAGNOSTIC_TAG, "software video on the viewer's report: $kind")
+                softwareVideoMemory.add(kind)
+                reportedVideoKind = kind
+                initialPositionRequestKey?.let { key ->
+                    onInitialPositionHandled(key, playedInExoPlayer != null)
+                }
+                softwareVideoOnly = true
+                activeEngine = ResolvedAndroidPlaybackEngine.Libmpv
+                onError(null)
+            },
         )
         ResolvedAndroidPlaybackEngine.Libmpv -> {
             LaunchedEffect(initialPositionRequestKey) {
@@ -215,6 +235,15 @@ actual fun PlatformPlayerSurface(
                 videoOutput = if (softwareVideoOnly) AndroidLibmpvVideoOutput.Gpu else playerSettings.androidLibmpvVideoOutput,
                 hardwareDecodingEnabled = !softwareVideoOnly && playerSettings.androidLibmpvHardwareDecodingEnabled,
                 yuv420pEnabled = softwareVideoOnly || playerSettings.androidLibmpvYuv420pEnabled,
+                onDeviceVideoWanted = reportedVideoKind?.let { kind ->
+                    { positionMs ->
+                        DiagLog.i(PLAYER_DIAGNOSTIC_TAG, "the viewer took back the report: $kind")
+                        softwareVideoMemory.remove(kind)
+                        playedInSoftwareMs = positionMs
+                        softwareVideoOnly = false
+                        activeEngine = playerSettings.androidPlaybackEngine.initialAndroidEngine()
+                    }
+                },
                 onControllerReady = onControllerReady,
                 onSnapshot = onSnapshot,
                 onError = onError,
@@ -257,12 +286,16 @@ private fun ExoPlayerSurface(
     onPlayed: (PlayerPlaybackSnapshot) -> Unit,
     onError: (String?) -> Unit,
     onVideoMissing: (reason: String) -> Unit,
+    onSoftwareVideoWanted: (kind: String) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestOnSnapshot = rememberUpdatedState(onSnapshot)
     val latestOnError = rememberUpdatedState(onError)
     val latestOnVideoMissing = rememberUpdatedState(onVideoMissing)
+    val latestOnSoftwareVideoWanted = rememberUpdatedState(onSoftwareVideoWanted)
+    val softwareVideoMemory = remember(context) { SoftwareVideoMemory(context) }
+    val selectedVideoKind = remember { mutableStateOf<String?>(null) }
     val latestOnPlayed = rememberUpdatedState(onPlayed)
     val latestOnInitialPositionHandled = rememberUpdatedState(onInitialPositionHandled)
     val latestPlayWhenReady = rememberUpdatedState(playWhenReady)
@@ -747,6 +780,12 @@ private fun ExoPlayerSurface(
                     latestOnVideoMissing.value("the device has no decoder for this video")
                     return
                 }
+                selectedVideoKind.value = tracks.selectedVideoFormat()?.let(::softwareVideoKey)
+                selectedVideoKind.value?.takeIf { it in softwareVideoMemory }?.let { kind ->
+                    exoPlayer.stop()
+                    latestOnSoftwareVideoWanted.value(kind)
+                    return
+                }
                 // Only a selected video track updates the rate: the empty track lists seen while (re)preparing
                 // leave the display mode alone, so reloads and seeks do not switch modes.
                 tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }?.let { group ->
@@ -840,6 +879,14 @@ private fun ExoPlayerSurface(
     LaunchedEffect(exoPlayer) {
         onControllerReady(
             object : PlayerEngineController {
+                override val softwareVideo: Boolean? get() = selectedVideoKind.value?.let { false }
+
+                override fun setSoftwareVideo(software: Boolean) {
+                    val kind = selectedVideoKind.value?.takeIf { software } ?: return
+                    exoPlayer.stop()
+                    latestOnSoftwareVideoWanted.value(kind)
+                }
+
                 override fun play() {
                     exoPlayer.playWhenReady = true
                     exoPlayer.play()
@@ -1122,6 +1169,7 @@ private fun LibmpvPlayerSurface(
     videoOutput: AndroidLibmpvVideoOutput,
     hardwareDecodingEnabled: Boolean,
     yuv420pEnabled: Boolean,
+    onDeviceVideoWanted: ((positionMs: Long) -> Unit)?,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     onError: (String?) -> Unit,
@@ -1359,7 +1407,16 @@ private fun LibmpvPlayerSurface(
 
     LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders, externalSubtitles) {
         val view = playerViewRef ?: return@LaunchedEffect
-        onControllerReady(view.controller(context, nowPlayingController))
+        val controller = view.controller(context, nowPlayingController)
+        onControllerReady(
+            if (onDeviceVideoWanted == null) controller else object : PlayerEngineController by controller {
+                override val softwareVideo: Boolean get() = true
+
+                override fun setSoftwareVideo(software: Boolean) {
+                    if (!software) onDeviceVideoWanted(view.startingSnapshot().positionMs)
+                }
+            },
+        )
     }
 
     LaunchedEffect(playerViewRef) {
