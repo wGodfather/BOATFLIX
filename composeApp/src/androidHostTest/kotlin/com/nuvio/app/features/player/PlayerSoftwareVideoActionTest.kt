@@ -2,7 +2,8 @@ package com.nuvio.app.features.player
 
 import android.app.Application
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
@@ -23,24 +24,24 @@ class PlayerSoftwareVideoActionTest {
     fun aMissingPictureCanBeReportedFromTheControls() {
         var reports = 0
         showControls(SoftwareVideoAction(software = false) { reports += 1 })
-        compose.onNodeWithContentDescription("No picture?").performClick()
+        compose.onNodeWithText("No picture?").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, reports) }
-        compose.onNodeWithContentDescription("Use device decoder").assertDoesNotExist()
+        compose.onNodeWithText("Use device decoder").assertDoesNotExist()
     }
 
     @Test
     fun inTheSoftwarePlayerTheReportCanBeTakenBack() {
         var takenBack = 0
         showControls(SoftwareVideoAction(software = true) { takenBack += 1 }, useLegacyLayout = true)
-        compose.onNodeWithContentDescription("Use device decoder").performClick()
+        compose.onNodeWithText("Use device decoder").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, takenBack) }
     }
 
     @Test
     fun withoutAChoiceTheControlsOfferNeither() {
         showControls(null)
-        compose.onNodeWithContentDescription("No picture?").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Use device decoder").assertDoesNotExist()
+        compose.onNodeWithText("No picture?").assertDoesNotExist()
+        compose.onNodeWithText("Use device decoder").assertDoesNotExist()
     }
 
     private fun showControls(action: SoftwareVideoAction?, useLegacyLayout: Boolean = false) {

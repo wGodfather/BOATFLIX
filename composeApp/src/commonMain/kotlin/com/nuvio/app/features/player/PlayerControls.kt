@@ -28,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Forward10
@@ -71,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -197,7 +197,6 @@ internal fun PlayerControlsShell(
                     onParentalGuideAnimationComplete = onParentalGuideAnimationComplete,
                     onLockToggle = onLockToggle,
                     onVideoSettingsClick = onVideoSettingsClick,
-                    softwareVideoAction = softwareVideoAction,
                     onStatsClick = onStatsClick,
                     onOpenInExternalPlayer = onOpenInExternalPlayer,
                     onBack = onBack,
@@ -229,6 +228,17 @@ internal fun PlayerControlsShell(
                     onAnimationComplete = onParentalGuideAnimationComplete,
                     contentPadding = PaddingValues(horizontal = metrics.horizontalPadding, vertical = metrics.verticalPadding),
                     modifier = Modifier.align(Alignment.TopStart),
+                )
+            }
+
+            if (showPlaybackControls && !isLocked && softwareVideoAction != null) {
+                SoftwareVideoButton(
+                    action = softwareVideoAction,
+                    onInteraction = onInteraction,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .windowInsetsPadding(WindowInsets.safeContent.only(WindowInsetsSides.Top))
+                        .padding(end = metrics.horizontalPadding, top = metrics.verticalPadding / 4 + 64.dp),
                 )
             }
 
@@ -330,7 +340,6 @@ internal fun PlayerControlsShell(
                         onSleepTimerClick = onSleepTimerClick,
                         onResizeModeClick = onResizeModeClick,
                         onVideoSettingsClick = onVideoSettingsClick,
-                        softwareVideoAction = softwareVideoAction,
                         onStatsClick = onStatsClick,
                         onOpenInExternalPlayer = onOpenInExternalPlayer,
                         onSubmitIntroClick = onSubmitIntroClick,
@@ -340,6 +349,30 @@ internal fun PlayerControlsShell(
             }
         }
     }
+}
+
+/** Moves the video to the app's software decoder or back; see [PlayerEngineController.softwareVideo]. */
+internal class SoftwareVideoAction(val software: Boolean, val onClick: () -> Unit) {
+    val labelRes get() = if (software) Res.string.player_use_device_decoder else Res.string.player_no_picture
+}
+
+/** Spelled out and in sight with the controls: a viewer facing a black screen cannot be asked to know an icon. */
+@Composable
+private fun SoftwareVideoButton(action: SoftwareVideoAction, onInteraction: () -> Unit, modifier: Modifier = Modifier) {
+    Text(
+        text = stringResource(action.labelRes),
+        style = MaterialTheme.nuvioTypeScale.bodyMd,
+        color = Color.White,
+        maxLines = 1,
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF1E1E1E).copy(alpha = 0.85f))
+            .clickable(role = Role.Button) {
+                onInteraction()
+                action.onClick()
+            }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    )
 }
 
 @Composable
@@ -359,7 +392,6 @@ private fun PlayerHeader(
     onParentalGuideAnimationComplete: () -> Unit,
     onLockToggle: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
-    softwareVideoAction: SoftwareVideoAction?,
     onStatsClick: (() -> Unit)?,
     onOpenInExternalPlayer: (() -> Unit)?,
     onBack: () -> Unit,
@@ -500,15 +532,6 @@ private fun PlayerHeader(
                             buttonSize = metrics.headerIconSize + 16.dp,
                             iconSize = metrics.headerIconSize,
                             onClick = onVideoSettingsClick,
-                        )
-                    }
-                    if (softwareVideoAction != null) {
-                        PlayerHeaderIconButton(
-                            icon = Icons.Rounded.BrokenImage,
-                            contentDescription = stringResource(softwareVideoAction.labelRes),
-                            buttonSize = metrics.headerIconSize + 16.dp,
-                            iconSize = metrics.headerIconSize,
-                            onClick = softwareVideoAction.onClick,
                         )
                     }
                     NuvioBackButton(
