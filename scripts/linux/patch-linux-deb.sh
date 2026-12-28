@@ -51,6 +51,15 @@ fi
 nuvio_linux_ensure_startup_wm_class "$work_dir"
 nuvio_linux_ensure_uri_handler "$work_dir"
 
+# jpackage registers its own launcher from the install scripts, even with its shortcut option
+# off; next to the entry above the menu would show the application twice.
+rm -f "$work_dir/opt/boatflix/lib/boatflix-BOATFLIX.desktop"
+for script in postinst prerm; do
+    if [[ -f "$work_dir/DEBIAN/$script" ]]; then
+        sed -i '/^[[:space:]]*xdg-desktop-menu /d' "$work_dir/DEBIAN/$script"
+    fi
+done
+
 depends="$(dpkg-deb -f "$deb" Depends)"
 for dependency in "${NUVIO_LINUX_DEB_RUNTIME_DEPENDENCIES[@]}"; do
     if ! deb_relationship_has_package "$depends" "$dependency"; then

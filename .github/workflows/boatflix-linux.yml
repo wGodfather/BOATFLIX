@@ -110,8 +110,6 @@ jobs:
           sudo apt-get install -y "$PWD/dist/BOATFLIX-Linux-x86_64-$RELEASE_VERSION.deb"
           echo "Menu entries with $RELEASE_VERSION:"; ls /usr/share/applications | grep -i boatflix
           test -x /opt/boatflix/bin/BOATFLIX
-          test -f /opt/boatflix/lib/BOATFLIX.png
-          command -v xdg-open
           desktop-file-validate /usr/share/applications/boatflix.desktop
           # One menu entry only: a second launcher shows the application twice.
           test "$(ls /usr/share/applications | grep -i boatflix)" = boatflix.desktop

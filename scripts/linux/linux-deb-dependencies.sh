@@ -10,7 +10,6 @@ readonly -a NUVIO_LINUX_DEB_RUNTIME_DEPENDENCIES=(
     gstreamer1.0-plugins-good
     gstreamer1.0-libav
     glib-networking
-    xdg-utils
 )
 
 deb_relationship_package_count() {
