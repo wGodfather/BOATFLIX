@@ -44,7 +44,7 @@ dpkg-deb --root-owner-group -b "$package_root" "$fixture" >/dev/null
 "$verify_script" "$fixture"
 
 depends="$(dpkg-deb -f "$fixture" Depends)"
-for dependency in libmpv2 libwebkit2gtk-4.1-0 libxcomposite1 libxext6; do
+for dependency in libmpv2 libwebkit2gtk-4.1-0 libxcomposite1 libxext6 xdg-utils; do
     count="$(deb_relationship_package_count "$depends" "$dependency")"
     if [[ "$count" -ne 1 ]]; then
         echo "Expected one $dependency relationship after two patch passes; found $count." >&2
@@ -52,6 +52,23 @@ for dependency in libmpv2 libwebkit2gtk-4.1-0 libxcomposite1 libxext6; do
         exit 1
     fi
 done
+
+# jpackage's own shortcut is registered by the install script, next to the packaged one:
+# the menu then shows the application twice.
+twice_root="$work_dir/two launchers"
+dpkg-deb -R "$fixture" "$twice_root"
+cat > "$twice_root/DEBIAN/postinst" <<'POSTINST'
+#!/bin/sh
+set -e
+xdg-desktop-menu install /opt/boatflix/lib/boatflix-BOATFLIX.desktop
+POSTINST
+chmod 755 "$twice_root/DEBIAN/postinst"
+twice_fixture="$work_dir/two-launchers.deb"
+dpkg-deb --root-owner-group -b "$twice_root" "$twice_fixture" >/dev/null
+if "$verify_script" "$twice_fixture" >/dev/null 2>&1; then
+    echo "Verifier accepted a DEB whose install script registers a second launcher." >&2
+    exit 1
+fi
 
 non_root_fixture="$work_dir/non-root.deb"
 dpkg-deb -b "$package_root" "$non_root_fixture" >/dev/null 2>&1
