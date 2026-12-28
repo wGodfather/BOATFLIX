@@ -102,7 +102,13 @@ jobs:
         run: |
           # Headless CI lacks the menu directory that desktop installations provide.
           sudo mkdir -p /usr/share/desktop-directories
+          # 1.46 is the last release with Linux packages and shows two menu entries; installing over it must leave one.
+          curl -fsSL -o "$RUNNER_TEMP/boatflix-1.46.deb" https://github.com/wGodfather/BOATFLIX/releases/download/1.46/BOATFLIX-Linux-x86_64-1.46.deb
+          sudo apt-get install -y "$RUNNER_TEMP/boatflix-1.46.deb"
+          echo "Menu entries with 1.46:"; ls /usr/share/applications | grep -i boatflix
+          test "$(ls /usr/share/applications | grep -ic boatflix)" -eq 2
           sudo apt-get install -y "$PWD/dist/BOATFLIX-Linux-x86_64-$RELEASE_VERSION.deb"
+          echo "Menu entries with $RELEASE_VERSION:"; ls /usr/share/applications | grep -i boatflix
           test -x /opt/boatflix/bin/BOATFLIX
           test -f /opt/boatflix/lib/BOATFLIX.png
           command -v xdg-open
