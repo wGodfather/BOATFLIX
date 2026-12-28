@@ -70,6 +70,17 @@ jobs:
           echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  $tool" | sha256sum --check
           chmod +x "$tool"
           echo "APPIMAGETOOL=$tool" >> "$GITHUB_ENV"
+      - name: The two launchers of 1.46, before anything is built
+        run: |
+          sudo mkdir -p /usr/share/desktop-directories
+          curl -fsSL -o "$RUNNER_TEMP/boatflix-1.46.deb" https://github.com/wGodfather/BOATFLIX/releases/download/1.46/BOATFLIX-Linux-x86_64-1.46.deb
+          sudo apt-get install -y "$RUNNER_TEMP/boatflix-1.46.deb"
+          ls -ld /usr/share/applications /usr/local/share/applications || true
+          grep -nE 'XDG_DATA_DIRS|xdg_global_dir|-w ' "$(command -v xdg-desktop-menu)" || true
+          launchers=$(sudo find / -xdev -path '*/applications/*' -iname '*boatflix*.desktop' 2>/dev/null || true)
+          echo "Launchers with 1.46:"; echo "$launchers"
+          test "$(wc -l <<< "$launchers")" -eq 2
+          sudo apt-get remove -y boatflix
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -102,17 +113,15 @@ jobs:
         run: |
           # Headless CI lacks the menu directory that desktop installations provide.
           sudo mkdir -p /usr/share/desktop-directories
-          # 1.46 is the last release with Linux packages and shows two menu entries; installing over it must leave one.
-          curl -fsSL -o "$RUNNER_TEMP/boatflix-1.46.deb" https://github.com/wGodfather/BOATFLIX/releases/download/1.46/BOATFLIX-Linux-x86_64-1.46.deb
+          # Installing over 1.46, which has two launchers (see the step above), must leave one.
           sudo apt-get install -y "$RUNNER_TEMP/boatflix-1.46.deb"
-          echo "Menu entries with 1.46:"; ls /usr/share/applications | grep -i boatflix
-          test "$(ls /usr/share/applications | grep -ic boatflix)" -eq 2
           sudo apt-get install -y "$PWD/dist/BOATFLIX-Linux-x86_64-$RELEASE_VERSION.deb"
-          echo "Menu entries with $RELEASE_VERSION:"; ls /usr/share/applications | grep -i boatflix
           test -x /opt/boatflix/bin/BOATFLIX
           desktop-file-validate /usr/share/applications/boatflix.desktop
-          # One menu entry only: a second launcher shows the application twice.
-          test "$(ls /usr/share/applications | grep -i boatflix)" = boatflix.desktop
+          # One menu entry only: a second launcher, in any directory a menu reads, shows the application twice.
+          launchers=$(sudo find /usr/share /usr/local/share /root/.local/share "$HOME/.local/share" -path '*/applications/*' -iname '*boatflix*.desktop' 2>/dev/null || true)
+          echo "Launchers: $launchers"
+          test "$launchers" = /usr/share/applications/boatflix.desktop
           mkdir -p linux-qa
           xvfb-run -a bash .github/scripts/smoke-linux-package.sh linux-qa/deb /opt/boatflix/bin/BOATFLIX
           xvfb-run -a bash .github/scripts/smoke-linux-package.sh linux-qa/appimage "dist/BOATFLIX-Linux-x86_64-$RELEASE_VERSION.AppImage" --appimage-extract-and-run
