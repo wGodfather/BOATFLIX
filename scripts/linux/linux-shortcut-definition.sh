@@ -32,7 +32,7 @@ nuvio_linux_ensure_startup_wm_class() {
     fi
 }
 
-# The only launcher of the DEB and RPM: jpackage's own shortcut is off in composeApp/build.gradle.kts.
+# The only launcher of the DEB and RPM; patch-linux-deb.sh removes the one jpackage registers itself.
 nuvio_linux_write_desktop_entry() {
     if [[ $# -ne 1 ]]; then
         return 2

@@ -1447,9 +1447,7 @@ compose.desktop {
                 packageName = "boatflix"
                 iconFile.set(project.file("src/desktopMain/resources/icons/nuvio-app-icon-transparent.png"))
                 debMaintainer = "65197916+wGodfather@users.noreply.github.com"
-                // scripts/linux adds the launcher (URL handlers, window class); jpackage's own
-                // would be registered next to it and show the application twice in the menu.
-                shortcut = false
+                shortcut = true
                 menuGroup = "BOATFLIX"
                 appCategory = "AudioVideo"
             }
