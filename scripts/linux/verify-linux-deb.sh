@@ -60,6 +60,12 @@ if ! awk '{print $6}' "$contents_file" | grep -Eq '^\./usr/share/applications/.+
     exit 1
 fi
 
+# A launcher registered by the install script comes on top of the packaged one above.
+if dpkg-deb --info "$deb" postinst 2>/dev/null | grep 'xdg-desktop-menu install' >&2; then
+    echo "DEB registers a second desktop launcher in its postinst script." >&2
+    exit 1
+fi
+
 non_root_entry=""
 while read -r _mode owner_group _size _date _time path; do
     if [[ "$owner_group" != "root/root" && -z "$non_root_entry" ]]; then

@@ -32,7 +32,7 @@ nuvio_linux_ensure_startup_wm_class() {
     fi
 }
 
-# This apparently gets stripped during repackaging (that's done to patch the deps for deb/rpm) so we need to add the shortcut again.
+# The only launcher of the DEB and RPM: jpackage's own shortcut is off in composeApp/build.gradle.kts.
 nuvio_linux_write_desktop_entry() {
     if [[ $# -ne 1 ]]; then
         return 2

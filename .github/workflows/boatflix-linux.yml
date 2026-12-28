@@ -104,7 +104,11 @@ jobs:
           sudo mkdir -p /usr/share/desktop-directories
           sudo apt-get install -y "$PWD/dist/BOATFLIX-Linux-x86_64-$RELEASE_VERSION.deb"
           test -x /opt/boatflix/bin/BOATFLIX
+          test -f /opt/boatflix/lib/BOATFLIX.png
+          command -v xdg-open
           desktop-file-validate /usr/share/applications/boatflix.desktop
+          # One menu entry only: a second launcher shows the application twice.
+          test "$(ls /usr/share/applications | grep -i boatflix)" = boatflix.desktop
           mkdir -p linux-qa
           xvfb-run -a bash .github/scripts/smoke-linux-package.sh linux-qa/deb /opt/boatflix/bin/BOATFLIX
           xvfb-run -a bash .github/scripts/smoke-linux-package.sh linux-qa/appimage "dist/BOATFLIX-Linux-x86_64-$RELEASE_VERSION.AppImage" --appimage-extract-and-run
