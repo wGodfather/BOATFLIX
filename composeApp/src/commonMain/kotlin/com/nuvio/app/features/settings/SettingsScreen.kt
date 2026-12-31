@@ -1174,7 +1174,8 @@ private fun TabletSettingsScreen(
                                         showAccountSection = activeCategory == SettingsCategory.Account,
                                         showGeneralSection = activeCategory == SettingsCategory.General,
                                         showAboutSection = activeCategory == SettingsCategory.About,
-                                        showAttribution = false,
+                                        // On a TV the footer below would leave the list a row and a half.
+                                        showAttribution = TvMode.isTv,
                                         showAdvancedSection = activeCategory == SettingsCategory.Advanced,
                                         showSupportersContributorsPage = AppFeaturePolicy.supportersContributorsPageEnabled,
                                     )
@@ -1328,7 +1329,7 @@ private fun TabletSettingsScreen(
                     )
                 }
             }
-            if (page == SettingsPage.Root) {
+            if (page == SettingsPage.Root && !TvMode.isTv) {
                 SettingsAttribution(
                     isTablet = true,
                     modifier = Modifier.padding(bottom = 40.dp + LocalNuvioBottomNavigationOverlayPadding.current),

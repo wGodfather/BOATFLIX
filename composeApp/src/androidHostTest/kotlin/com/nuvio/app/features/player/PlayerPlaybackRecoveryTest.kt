@@ -100,4 +100,46 @@ class PlayerPlaybackRecoveryTest {
     fun liveStreamsDoNotResumeAtAStalePosition() {
         assertNull(retryStartPositionMs(90_000L, initialPositionMs = null, isLive = true))
     }
+
+    @Test
+    fun `network errors of the source are asked again and file errors are not`() {
+        listOf(
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+            PlaybackException.ERROR_CODE_TIMEOUT,
+        ).forEach { code -> assertEquals(true, isTransientSourceError(code), "code $code") }
+        listOf(
+            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+            PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
+            PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+        ).forEach { code -> assertEquals(false, isTransientSourceError(code), "code $code") }
+    }
+
+    @Test
+    fun `a torrent stream is asked again three times in a row and then the error is shown`() {
+        var state = SourceRetryState()
+        repeat(TORRENT_SOURCE_RETRY_LIMIT) { attempt ->
+            state = nextSourceRetry(state, positionMs = 600_000L)!!
+            assertEquals(attempt + 1, state.count)
+        }
+        assertNull(nextSourceRetry(state, positionMs = 600_000L))
+    }
+
+    @Test
+    fun `the retries count from zero again once the film played on`() {
+        var state = SourceRetryState()
+        repeat(TORRENT_SOURCE_RETRY_LIMIT) { state = nextSourceRetry(state, positionMs = 600_000L)!! }
+        // Not far enough beyond the last failure: still the same run.
+        assertNull(nextSourceRetry(state, positionMs = 600_000L + TORRENT_SOURCE_RETRY_RESET_MS))
+        assertEquals(
+            SourceRetryState(count = 1, lastPositionMs = 640_000L),
+            nextSourceRetry(state, positionMs = 640_000L),
+        )
+    }
 }

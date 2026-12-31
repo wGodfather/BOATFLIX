@@ -113,6 +113,7 @@ internal fun Modifier.posterCardClickable(
             interactionSource = interactionSource,
         )
         .then(posterModifier)
+        .tvFocusMemory()
         .combinedClickable(
             interactionSource = interactionSource,
             indication = if (!isDesktop && onPosterClickAnchor == null) LocalIndication.current else tvFocusIndicationOrNull(),

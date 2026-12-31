@@ -191,6 +191,8 @@ actual fun PlatformPlayerSurface(
                     onError(message)
                 }
             },
+            // The torrent itself stopped delivering: no other player can do better with the same stream.
+            onSourceUnavailable = { message -> onError(message) },
             onVideoMissing = { reason ->
                 DiagLog.w(PLAYER_DIAGNOSTIC_TAG, "no picture from ExoPlayer: $reason")
                 if (playerSettings.androidPlaybackEngine == AndroidPlaybackEngine.Auto) {
@@ -285,6 +287,7 @@ private fun ExoPlayerSurface(
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     onPlayed: (PlayerPlaybackSnapshot) -> Unit,
     onError: (String?) -> Unit,
+    onSourceUnavailable: (message: String) -> Unit,
     onVideoMissing: (reason: String) -> Unit,
     onSoftwareVideoWanted: (kind: String) -> Unit,
 ) {
@@ -292,6 +295,7 @@ private fun ExoPlayerSurface(
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestOnSnapshot = rememberUpdatedState(onSnapshot)
     val latestOnError = rememberUpdatedState(onError)
+    val latestOnSourceUnavailable = rememberUpdatedState(onSourceUnavailable)
     val latestOnVideoMissing = rememberUpdatedState(onVideoMissing)
     val latestOnSoftwareVideoWanted = rememberUpdatedState(onSoftwareVideoWanted)
     val softwareVideoMemory = remember(context) { SoftwareVideoMemory(context) }
@@ -340,6 +344,8 @@ private fun ExoPlayerSurface(
     var decoderPriorityOverride by remember(playerSourceKey) { mutableStateOf<Int?>(null) }
     var fallbackStartPositionMs by remember(playerSourceKey) { mutableStateOf<Long?>(null) }
     var sameDecoderRetryUsed by remember(playerSourceKey) { mutableStateOf(false) }
+    var sourceRetry by remember(playerSourceKey) { mutableStateOf(SourceRetryState()) }
+    val isTorrentStream = remember(sourceUrl) { isTorrentEngineStream(sourceUrl) }
     val effectiveDecoderPriority = decoderPriorityOverride ?: playerSettings.decoderPriority
 
     var resolvedMediaItem by remember(playerSourceKey, externalSubtitles) {
@@ -366,6 +372,20 @@ private fun ExoPlayerSurface(
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS)
             .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)
     }
+    // A torrent stream gets a second reader that keeps the engine downloading ahead of the player.
+    val readAhead = remember(sourceUrl, isTorrentStream) {
+        if (isTorrentStream) {
+            TorrentReadAhead(
+                streamUrl = sourceUrl,
+                metered = com.nuvio.app.features.p2p.isNetworkMetered(context),
+            )
+        } else {
+            null
+        }
+    }
+    DisposableEffect(readAhead) {
+        onDispose { readAhead?.close() }
+    }
     val dataSourceFactory = remember(
         context,
         sourceUrl,
@@ -373,8 +393,9 @@ private fun ExoPlayerSurface(
         sanitizedSourceResponseHeaders,
         useYoutubeChunkedPlayback,
         externalSubtitles,
+        readAhead,
     ) {
-        PlatformPlaybackDataSourceFactory.create(
+        val factory = PlatformPlaybackDataSourceFactory.create(
             context = context,
             defaultRequestHeaders = sanitizedSourceHeaders,
             defaultResponseHeaders = sanitizedSourceResponseHeaders,
@@ -382,6 +403,7 @@ private fun ExoPlayerSurface(
             useLongReadTimeout = isLoopbackPlaybackSource(sourceUrl),
             externalSubtitles = externalSubtitles,
         )
+        readAhead?.wrap(factory) ?: factory
     }
 
     fun ExoPlayer.setPlaybackMediaItem(videoMediaItem: MediaItem, startPositionMs: Long? = null) {
@@ -648,6 +670,29 @@ private fun ExoPlayerSurface(
                     return
                 }
             }
+            if (isTorrentStream && isTransientSourceError(error.errorCode)) {
+                // The torrent engine closes a request whose piece did not arrive in time. Ask again in this player:
+                // the other player would read the same stream, on a slower path and without this player's buffering.
+                val p2pState = com.nuvio.app.features.p2p.P2pStreamingEngine.state.value
+                val retry = nextSourceRetry(sourceRetry, exoPlayer.currentPosition.coerceAtLeast(0L))
+                    ?.takeIf { p2pState is com.nuvio.app.features.p2p.P2pStreamingState.Streaming }
+                if (retry != null) {
+                    sourceRetry = retry
+                    DiagLog.w(
+                        PLAYER_DIAGNOSTIC_TAG,
+                        "torrent stream read failed (${error.errorCodeName}); asking again, try ${retry.count}",
+                    )
+                    // prepare() after an error keeps the player's position.
+                    exoPlayer.prepare()
+                    latestOnError.value(null)
+                    return
+                }
+                latestOnSourceUnavailable.value(
+                    (p2pState as? com.nuvio.app.features.p2p.P2pStreamingState.Error)?.message
+                        ?: runBlocking { getString(Res.string.player_torrent_read_failed) },
+                )
+                return
+            }
             latestOnError.value(
                 runBlocking {
                     error.toUserMessage(Res.string.player_unable_to_play_stream)
@@ -726,6 +771,7 @@ private fun ExoPlayerSurface(
                 )
                 if (playbackState == Player.STATE_READY) {
                     fallbackStartPositionMs = null
+                    readAhead?.onDuration(exoPlayer.duration)
                     latestOnError.value(null)
                     exoPlayer.logCurrentTracks("STATE_READY")
                 }
@@ -1438,6 +1484,7 @@ private fun LibmpvPlayerSurface(
                 videoOutput = if (isLocalFileSource) AndroidLibmpvVideoOutput.Gpu else videoOutput,
                 hardwareDecodingEnabled = if (isLocalFileSource) false else hardwareDecodingEnabled,
                 yuv420pEnabled = yuv420pEnabled,
+                torrentStream = isLoopbackPlaybackSource(sourceUrl),
             ).apply {
                 layoutParams = android.view.ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                 keepScreenOn = false
@@ -1478,6 +1525,7 @@ private class NuvioLibmpvView(
     private val videoOutput: AndroidLibmpvVideoOutput,
     private val hardwareDecodingEnabled: Boolean,
     private val yuv420pEnabled: Boolean,
+    private val torrentStream: Boolean = false,
     attrs: AttributeSet? = null,
 ) : BaseMPVView(context, attrs) {
     private val mpvDispatcher = Executors.newSingleThreadExecutor { runnable ->
@@ -1512,6 +1560,14 @@ private class NuvioLibmpvView(
         mpv.setOptionString("demuxer-max-bytes", "${libmpvCacheBytes()}").logIfMpvError("demuxer-max-bytes")
         mpv.setOptionString("demuxer-max-back-bytes", "${libmpvCacheBytes()}").logIfMpvError("demuxer-max-back-bytes")
         mpv.setOptionString("vd-lavc-film-grain", "cpu")
+        if (torrentStream) {
+            // A torrent arrives in bursts. mpv resumes after one second of film by default, which turns a slow
+            // moment into a play/freeze loop: wait for several seconds, as the other player does.
+            mpv.setOptionString("cache", "yes").logIfMpvError("cache")
+            mpv.setOptionString("cache-pause", "yes").logIfMpvError("cache-pause")
+            mpv.setOptionString("cache-pause-initial", "yes").logIfMpvError("cache-pause-initial")
+            mpv.setOptionString("cache-pause-wait", "8").logIfMpvError("cache-pause-wait")
+        }
         mpv.setPropertyBoolean("keep-open", true)
         mpv.setPropertyBoolean("input-default-bindings", true)
         mpv.setPropertyBoolean("audio-fallback-to-null", true)
@@ -2597,6 +2653,12 @@ private fun diagnosticPlaybackSource(value: String): String = runCatching {
     }
     "scheme=${uri.scheme ?: "none"},host=$hostType,port=${uri.port},loopback=$isLoopback"
 }.getOrDefault("unparseable")
+
+/** True when [sourceUrl] is the stream the torrent engine is serving right now. */
+private fun isTorrentEngineStream(sourceUrl: String): Boolean =
+    isLoopbackPlaybackSource(sourceUrl) &&
+        (com.nuvio.app.features.p2p.P2pStreamingEngine.state.value as?
+            com.nuvio.app.features.p2p.P2pStreamingState.Streaming)?.localUrl == sourceUrl
 
 private fun isLoopbackPlaybackSource(value: String): Boolean = runCatching {
     when (Uri.parse(value).host.orEmpty().lowercase()) {

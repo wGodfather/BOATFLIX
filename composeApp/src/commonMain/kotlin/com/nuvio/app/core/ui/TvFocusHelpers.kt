@@ -18,8 +18,11 @@ import androidx.compose.ui.focus.focusRequester
 fun Modifier.tvInitialFocus(key: Any? = Unit): Modifier {
     if (!TvMode.isTv) return this
     val requester = remember { FocusRequester() }
+    val focusMemory = LocalTvFocusMemory.current
     LaunchedEffect(key) {
         withFrameNanos { } // wait until the element is laid out (dialog windows attach a frame later)
+        // A screen that came back puts the focus on the card that was opened; do not take it away from there.
+        if (focusMemory?.restorePending == true) return@LaunchedEffect
         runCatching { requester.requestFocus() }
     }
     return this.focusRequester(requester)

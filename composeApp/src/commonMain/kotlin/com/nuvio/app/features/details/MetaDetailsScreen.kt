@@ -59,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -1072,7 +1073,7 @@ fun MetaDetailsScreen(
                     } else {
                         colorScheme.background
                     }
-                    val dominantBackdropColor by animateColorAsState(
+                    val dominantBackdropColorState = animateColorAsState(
                         targetValue = dominantBackdropTargetColor,
                         animationSpec = tween(
                             durationMillis = 320,
@@ -1080,6 +1081,10 @@ fun MetaDetailsScreen(
                         ),
                         label = "detail_dominant_backdrop_color",
                     )
+                    // Only the full-screen background fades, and it reads the animated value while drawing. The
+                    // sections take the final colour: reading the animated value here recomposed the whole page
+                    // on every frame of the fade, right while the page was opening.
+                    val dominantBackdropColor = dominantBackdropTargetColor
 
                     Box(
                         modifier = Modifier
@@ -1111,7 +1116,7 @@ fun MetaDetailsScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .background(dominantBackdropColor),
+                                        .drawBehind { drawRect(dominantBackdropColorState.value) },
                                 )
                             }
                         }

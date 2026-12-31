@@ -50,3 +50,35 @@ internal fun decoderErrorAction(
  */
 internal fun retryStartPositionMs(lastKnownPositionMs: Long?, initialPositionMs: Long?, isLive: Boolean): Long? =
     lastKnownPositionMs?.takeIf { !isLive && it > 0L } ?: initialPositionMs?.takeIf { it > 0L }
+
+/** How often a torrent stream that stopped delivering is asked again in the same player before the error is shown. */
+internal const val TORRENT_SOURCE_RETRY_LIMIT = 3
+
+/** After this much film without a new failure the retries count from zero again. */
+internal const val TORRENT_SOURCE_RETRY_RESET_MS = 30_000L
+
+/**
+ * True for errors of reading the source over the network (connection lost or refused, timed out, bad status), as
+ * opposed to a problem with the file. The torrent engine closes a request whose piece did not arrive in time, so on
+ * a torrent stream these mean "ask again", not "this player cannot play the file".
+ */
+internal fun isTransientSourceError(errorCode: Int): Boolean = when (errorCode) {
+    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+    PlaybackException.ERROR_CODE_TIMEOUT -> true
+    else -> false
+}
+
+/** How many times in a row the source was asked again, and the position of the last failure. */
+internal data class SourceRetryState(val count: Int = 0, val lastPositionMs: Long = 0L)
+
+/**
+ * The bookkeeping after a failure at [positionMs], or null when the retries are used up and the error is shown.
+ * Failures count as one run until [TORRENT_SOURCE_RETRY_RESET_MS] of film played beyond the last one.
+ */
+internal fun nextSourceRetry(state: SourceRetryState, positionMs: Long): SourceRetryState? {
+    val count = if (positionMs > state.lastPositionMs + TORRENT_SOURCE_RETRY_RESET_MS) 0 else state.count
+    return if (count >= TORRENT_SOURCE_RETRY_LIMIT) null else SourceRetryState(count + 1, positionMs)
+}

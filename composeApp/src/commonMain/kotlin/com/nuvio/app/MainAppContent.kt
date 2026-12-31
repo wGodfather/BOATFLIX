@@ -1457,7 +1457,7 @@ internal fun MainAppContent(
                         onAddProfileRequested = onSwitchProfile,
                     )
                 }
-                entry<DetailRoute> { route ->
+                entry<DetailRoute>(metadata = detailScreenTransition()) { route ->
                     DetailsDestination(
                         route = route,
                         navController = navController,
@@ -1665,10 +1665,12 @@ internal fun MainAppContent(
                         { key ->
                             routeDisposalDecorator.register(
                                 key = key,
-                                entry = if (posterNavigationEnabled) {
-                                    posterNavigationEntry(key, provider(key), posterNavigation)
-                                } else {
-                                    provider(key)
+                                entry = tvFocusMemoryEntry(key, provider(key)).let { entry ->
+                                    if (posterNavigationEnabled) {
+                                        posterNavigationEntry(key, entry, posterNavigation)
+                                    } else {
+                                        entry
+                                    }
                                 },
                             )
                         }
@@ -2095,3 +2097,37 @@ internal fun MainAppContent(
             }
         }
 }
+
+/** How long the details page fades in and out on Android. */
+private const val DETAIL_SCREEN_FADE_MS = 220
+
+/**
+ * Android only: the library's own screen change is a 700 ms cross-fade, during which the list and the details page
+ * are both composed and drawn in every frame. A short fade keeps the change soft and frees the frames in which the
+ * details page loads its content. Desktop and iOS keep their own transitions.
+ */
+private fun detailScreenTransition(): Map<String, Any> =
+    if (isDesktop || isIos) {
+        emptyMap()
+    } else {
+        NavDisplay.transitionSpec {
+            fadeIn(animationSpec = tween(DETAIL_SCREEN_FADE_MS)) togetherWith
+                fadeOut(animationSpec = tween(DETAIL_SCREEN_FADE_MS))
+        } + NavDisplay.popTransitionSpec {
+            fadeIn(animationSpec = tween(DETAIL_SCREEN_FADE_MS)) togetherWith
+                fadeOut(animationSpec = tween(DETAIL_SCREEN_FADE_MS))
+        }
+    }
+
+/** TV: every screen remembers the card that had the remote focus, see [com.nuvio.app.core.ui.TvFocusMemoryHost]. */
+private fun tvFocusMemoryEntry(
+    key: NavKey,
+    entry: androidx.navigation3.runtime.NavEntry<NavKey>,
+): androidx.navigation3.runtime.NavEntry<NavKey> =
+    if (!com.nuvio.app.core.ui.TvMode.isTv) {
+        entry
+    } else {
+        androidx.navigation3.runtime.NavEntry(key = key, contentKey = entry.contentKey, metadata = entry.metadata) {
+            com.nuvio.app.core.ui.TvFocusMemoryHost { entry.Content() }
+        }
+    }

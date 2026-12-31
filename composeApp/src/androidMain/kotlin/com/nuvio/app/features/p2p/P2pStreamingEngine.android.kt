@@ -3,8 +3,12 @@ package com.nuvio.app.features.p2p
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import android.os.StatFs
+import com.nuvio.app.core.i18n.localizedP2pStorageRanOut
+import com.nuvio.app.core.i18n.localizedP2pStorageTooSmall
 import com.nuvio.app.core.i18n.localizedP2pUnknownTorrentError
 import com.nuvio.app.core.network.toUserMessage
+import com.nuvio.app.features.updater.formatFileSize
 import com.nuvio.engine.NuvioEngine
 import com.nuvio.engine.NuvioEngineConfig
 import com.nuvio.engine.NuvioEventType
@@ -35,6 +39,8 @@ import kotlinx.coroutines.withContext
 private const val TAG = "P2pStreamingEngine"
 private const val DIAGNOSTIC_TAG = "NuvioP2PDiag"
 private const val DIAGNOSTIC_SAMPLE_INTERVAL_MS = 1_000L
+private const val STORAGE_CHECK_INTERVAL_MS = 5_000L
+private const val STARTUP_STATS_PERIOD_MS = 30_000L
 
 /** How long the engine (DHT, sockets) stays up after the player closes, so the next play does not start cold. */
 internal const val ENGINE_GRACE_PERIOD_MS = 3 * 60_000L
@@ -272,6 +278,21 @@ actual object P2pStreamingEngine {
                     "stream=${diagnosticId(stream.id)} selectedFile=${stream.fileIndex} fileBytes=${stream.fileSize} " +
                     "url=${diagnosticLoopbackUrl(stream.url)}",
             )
+            phase.set("storage_check")
+            storageShortageFor(resolvedEngine, stream)?.let { shortage ->
+                Log.w(
+                    DIAGNOSTIC_TAG,
+                    "start request=$requestSequence phase=${phase.get()} short neededBytes=${shortage.neededBytes} " +
+                        "freeBytes=${shortage.freeBytes}",
+                )
+                // An IllegalStateException with a short text reaches the viewer as it is (see toUserMessage).
+                throw IllegalStateException(
+                    localizedP2pStorageTooSmall(
+                        needed = formatFileSize(shortage.neededBytes),
+                        free = formatFileSize(shortage.freeBytes),
+                    ),
+                )
+            }
             currentCoroutineContext().ensureActive()
             phase.set("attach_route")
             if (!attachStreamIfCurrent(generation, torrentId, stream.id)) {
@@ -663,6 +684,9 @@ actual object P2pStreamingEngine {
         statsJob?.cancel()
         statsJob = scope.launch {
             var nextDiagnosticSampleAtMs = 0L
+            var nextStorageCheckAtMs = 0L
+            val pollingStartedAtMs = SystemClock.elapsedRealtime()
+            val payloadDirectory = payloadDirectory(requireContext())
             while (isActive) {
                 if (!isCurrentGeneration(generation)) return@launch
                 val currentState = _state.value
@@ -746,11 +770,75 @@ actual object P2pStreamingEngine {
                             deliveredBytes = route?.deliveredBytes ?: latestState.deliveredBytes,
                         )
                     }
+                    if (nowMs >= nextStorageCheckAtMs) {
+                        nextStorageCheckAtMs = nowMs + STORAGE_CHECK_INTERVAL_MS
+                        val remainingBytes = (stream.fileSize - (route?.verifiedFileBytes ?: 0L)).coerceAtLeast(0L)
+                        val freeBytes = freeBytesAt(payloadDirectory)
+                        if (torrentStorageExhausted(remainingBytes = remainingBytes, freeBytes = freeBytes)) {
+                            Log.w(
+                                DIAGNOSTIC_TAG,
+                                "storage exhausted request=$requestSequence generation=$generation " +
+                                    "freeBytes=$freeBytes remainingBytes=$remainingBytes",
+                            )
+                            failStreamForStorage(generation, activeEngine, stream.id)
+                            return@launch
+                        }
+                    }
                 }
-                delay(250L)
+                // The opening screen shows these numbers while the stream starts; after that once a second is enough.
+                val startingUp = SystemClock.elapsedRealtime() - pollingStartedAtMs < STARTUP_STATS_PERIOD_MS
+                delay(if (startingUp) 250L else 1_000L)
             }
         }
     }
+
+    /**
+     * Storage is about to be full: the engine would stop downloading without telling anyone and the picture would
+     * freeze. Stop the stream and say why instead.
+     */
+    private suspend fun failStreamForStorage(generation: Long, activeEngine: NuvioEngine, streamId: String) {
+        val message = localizedP2pStorageRanOut()
+        val failed = synchronized(lifecycleLock) {
+            if (streamGeneration != generation) return@synchronized false
+            streamGeneration += 1
+            statsJob = null
+            _state.value = P2pStreamingState.Error(message)
+            true
+        }
+        if (failed) {
+            withContext(NonCancellable) { stopPreparedStream(activeEngine, streamId) }
+        }
+    }
+
+    /** What the stream's file still has to write against the free space of the engine's volume; null when it fits. */
+    private suspend fun storageShortageFor(activeEngine: NuvioEngine, stream: NuvioStream): TorrentStorageShortage? {
+        val directory = payloadDirectory(requireContext())
+        val storedBytes = try {
+            activeEngine.currentStreamStats(stream.id)?.verifiedFileBytes ?: 0L
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            0L
+        }
+        val shortage = torrentStorageShortage(stream.fileSize, storedBytes, freeBytesAt(directory)) ?: return null
+        // Films played earlier may still be on storage: let the engine drop what it does not protect, then look again.
+        try {
+            activeEngine.reclaimDiskCache(0L)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not reclaim the Nuvio Engine disk cache", error)
+            return shortage
+        }
+        return torrentStorageShortage(stream.fileSize, storedBytes, freeBytesAt(directory))
+    }
+
+    private fun payloadDirectory(context: Context): File = File(context.cacheDir, "nuvio-engine/payload")
+
+    /** Free bytes on the volume of [directory], or -1 when that cannot be read. */
+    private fun freeBytesAt(directory: File): Long = runCatching {
+        StatFs((directory.takeIf(File::isDirectory) ?: directory.parentFile ?: directory).path).availableBytes
+    }.getOrDefault(-1L)
 
     private fun updateCacheState(usedBytes: Long, protectedBytes: Long) {
         _cacheState.value = _cacheState.value.copy(

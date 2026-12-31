@@ -1,0 +1,5 @@
+<resources>
+    <string name="p2p_error_storage_too_small">Not enough free storage: this file needs %1$s and %2$s is free. Choose a smaller source.</string>
+    <string name="p2p_error_storage_ran_out">Storage is full, so playback was stopped. Free up space or choose a smaller source.</string>
+    <string name="player_torrent_read_failed">The torrent stopped delivering this file. Try again or choose another source.</string>
+</resources>

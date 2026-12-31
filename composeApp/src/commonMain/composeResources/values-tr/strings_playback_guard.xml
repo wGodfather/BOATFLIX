@@ -1,0 +1,5 @@
+<resources>
+    <string name="p2p_error_storage_too_small">Yeterli boş alan yok: bu dosya %1$s gerektiriyor, %2$s boş. Daha küçük bir kaynak seçin.</string>
+    <string name="p2p_error_storage_ran_out">Depolama alanı doldu, bu yüzden oynatma durduruldu. Yer açın veya daha küçük bir kaynak seçin.</string>
+    <string name="player_torrent_read_failed">Torrent bu dosyayı göndermeyi bıraktı. Yeniden deneyin veya başka bir kaynak seçin.</string>
+</resources>

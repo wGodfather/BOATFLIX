@@ -43,6 +43,8 @@ import nuvio.composeapp.generated.resources.media_movies
 import nuvio.composeapp.generated.resources.media_series
 import nuvio.composeapp.generated.resources.media_tv
 import nuvio.composeapp.generated.resources.p2p_error_unknown
+import nuvio.composeapp.generated.resources.p2p_error_storage_ran_out
+import nuvio.composeapp.generated.resources.p2p_error_storage_too_small
 import nuvio.composeapp.generated.resources.streams_size_unknown
 import nuvio.composeapp.generated.resources.streams_verified_marker
 import nuvio.composeapp.generated.resources.p2p_error_no_playable_video
@@ -169,6 +171,17 @@ fun localizedBadgeImportLimit(limit: Int): String =
 
 fun localizedP2pUnknownTorrentError(): String =
     resourceString("Unknown torrent error") { getString(Res.string.p2p_error_unknown) }
+
+/** [needed] and [free] are sizes already formatted for display, such as "58 GB". */
+fun localizedP2pStorageTooSmall(needed: String, free: String): String =
+    resourceString("Not enough free storage: this file needs $needed and $free is free. Choose a smaller source.") {
+        getString(Res.string.p2p_error_storage_too_small, needed, free)
+    }
+
+fun localizedP2pStorageRanOut(): String =
+    resourceString("Storage is full, so playback was stopped. Free up space or choose a smaller source.") {
+        getString(Res.string.p2p_error_storage_ran_out)
+    }
 
 fun localizedP2pNoPlayableVideo(): String =
     resourceString("No playable video file was found in the torrent.") { getString(Res.string.p2p_error_no_playable_video) }
