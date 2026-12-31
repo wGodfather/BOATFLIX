@@ -165,6 +165,7 @@ jobs:
           if [ -f dist/SHA256SUMS-Linux.txt.sig ]; then
             gh release upload "$RELEASE_VERSION" dist/SHA256SUMS-Linux.txt.sig --repo "$GITHUB_REPOSITORY"
           fi
+          gh release edit "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --title "BOATFLIX $RELEASE_VERSION — Windows, Linux ve Mobil"
 
   flatpak:
     needs: linux
