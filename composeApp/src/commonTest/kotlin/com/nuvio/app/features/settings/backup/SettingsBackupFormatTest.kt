@@ -3,6 +3,7 @@ package com.nuvio.app.features.settings.backup
 import com.nuvio.app.core.sync.encodeSyncBoolean
 import com.nuvio.app.core.sync.encodeSyncInt
 import com.nuvio.app.core.sync.encodeSyncString
+import com.nuvio.app.features.p2p.P2pSettingsUiState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -15,7 +16,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 class SettingsBackupFormatTest {
@@ -106,6 +109,8 @@ class SettingsBackupFormatTest {
             "notifications_settings",
             buildJsonObject { put("episode_release_alerts_enabled", true) },
         )
+        put("home_catalog_settings_payload", homeLayout)
+        put("p2p_settings", P2pSettingsUiState(p2pEnabled = true, enableUpload = false).toBackupPayload())
         put(
             "account",
             buildJsonObject {
@@ -115,6 +120,12 @@ class SettingsBackupFormatTest {
         )
         put("watch_history", buildJsonArray { add(JsonPrimitive("tt0137523")) })
     }
+
+    /** Catalog 2 is known by its address here, which holds a personal key. */
+    private val homeLayout = """{"heroEnabled":false,"items":[
+        {"key":"cinemeta:movie:top","customTitle":"Films","enabled":true,"order":0},
+        {"key":"https://addon.example/HOME-KEY-9/manifest.json:movie:top","enabled":false,"order":1},
+        {"key":"collection_c1","enabled":false,"order":2}]}"""
 
     private fun collectKeys(element: JsonElement, into: MutableList<String>) {
         when (element) {
@@ -156,7 +167,7 @@ class SettingsBackupFormatTest {
             "theme-token", "r-123", "PERSONAL-KEY-123", "anime-client", "introdb-key", "camel-case-key",
             "Bearer abc", "torbox-key", "premiumize-key", "rd-key", "alldebrid-key", "device-code",
             "tmdb-key", "mdblist-key", "mdblist-secret", "trakt-access", "trakt-refresh", "hunter2",
-            "someone@example.com", "tt0137523",
+            "someone@example.com", "tt0137523", "HOME-KEY-9",
         ).forEach { secret ->
             assertFalse(secret in file, "Backup contains $secret")
         }
@@ -184,6 +195,40 @@ class SettingsBackupFormatTest {
         assertEquals(JsonPrimitive("home,library"), settings["custom_poster_enabled_screens"])
         assertEquals(JsonPrimitive("""{"depth":"flat"}"""), settings["card_depth_style_settings_payload"])
         assertFalse("custom_poster_url_pattern" in settings)
+    }
+
+    @Test
+    fun theHomeLayoutKeepsItsCatalogsInTheFile() {
+        val settings = Json.parseToJsonElement(exportedFile()).jsonObject.getValue("settings").jsonObject
+        val layout = Json.parseToJsonElement(settings.getValue(HOME_LAYOUT_FEATURE_KEY).jsonPrimitive.content).jsonObject
+        assertEquals(JsonPrimitive(false), layout["heroEnabled"])
+        assertEquals(
+            listOf("cinemeta:movie:top", "collection_c1"),
+            layout.getValue("items").jsonArray.map { it.jsonObject.getValue("key").jsonPrimitive.content },
+        )
+    }
+
+    @Test
+    fun turningP2pOnIsNeverPartOfABackup() {
+        val settings = Json.parseToJsonElement(exportedFile()).jsonObject.getValue("settings").jsonObject
+        val p2p = settings.getValue(P2P_FEATURE_KEY).jsonObject
+        assertEquals(encodeSyncBoolean(false), p2p["enable_upload"])
+        assertTrue(p2p.keys.none { "p2p" in it }, p2p.keys.toString())
+    }
+
+    @Test
+    fun restoringAHomeLayoutKeepsCatalogsThatOnlyExistHere() {
+        val current = """{"heroEnabled":true,"items":[{"key":"a","order":0},{"key":"here","order":1}]}"""
+        val backup = """{"heroEnabled":false,"items":[{"key":"b","order":0},{"key":"a","order":1,"customTitle":"A"}]}"""
+        val merged = Json.parseToJsonElement(mergeHomeLayouts(current, backup)).jsonObject
+        assertEquals(JsonPrimitive(false), merged["heroEnabled"])
+        assertEquals(
+            listOf("b" to null, "a" to "A", "here" to null),
+            merged.getValue("items").jsonArray.map { item ->
+                item.jsonObject.getValue("key").jsonPrimitive.content to item.jsonObject["customTitle"]?.jsonPrimitive?.content
+            },
+        )
+        assertEquals(current, mergeHomeLayouts(current, backup = ""), "a file without a layout changes nothing")
     }
 
     @Test

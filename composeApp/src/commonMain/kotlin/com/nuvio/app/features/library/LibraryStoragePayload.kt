@@ -22,9 +22,13 @@ internal object LibraryStoragePayloadCodec {
     }
 
     fun decode(payload: String): StoredLibraryPayload =
+        decodeOrNull(payload) ?: StoredLibraryPayload()
+
+    /** Null when [payload] is damaged. */
+    fun decodeOrNull(payload: String): StoredLibraryPayload? =
         runCatching {
             json.decodeFromString<StoredLibraryPayload>(payload)
-        }.getOrDefault(StoredLibraryPayload())
+        }.getOrNull()
 
     fun encode(snapshot: LibraryLocalSnapshot): String =
         json.encodeToString(

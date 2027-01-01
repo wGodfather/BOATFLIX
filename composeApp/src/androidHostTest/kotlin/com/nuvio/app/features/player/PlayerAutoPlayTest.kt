@@ -3,9 +3,11 @@ package com.nuvio.app.features.player
 import android.app.Application
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.nuvio.app.core.i18n.localizedP2pUnknownTorrentError
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaDetailsUiState
 import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.p2p.P2pStreamingState
 import com.nuvio.app.features.player.skip.NextEpisodeThresholdMode
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
 import com.nuvio.app.features.streams.StreamItem
@@ -13,7 +15,11 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.v151_player_torrent_failed
+import org.jetbrains.compose.resources.getString
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -248,6 +254,65 @@ class PlayerAutoPlayTest {
             assertEquals(3, runtime.nextEpisodeInfo?.episode)
             assertTrue(runtime.nextEpisodeAutoPlaySearching)
         }
+    }
+
+    @Test
+    fun sourcesOfTheNextEpisodeAreLookedUpBeforeAutoPlayBegins() {
+        val runtime = startRuntime()
+        // 20 min episode: auto-play begins at 99 % (19:48), the search at 95 % (19:00).
+        compose.runOnIdle { runtime.updatePlaybackSnapshot(nearEnd.copy(positionMs = 1_130_000L)) }
+        compose.runOnIdle {
+            assertNull(runtime.nextEpisodeSearchedVideoId)
+            runtime.updatePlaybackSnapshot(nearEnd.copy(positionMs = 1_145_000L))
+        }
+        compose.runOnIdle {
+            assertEquals(episodes[1].id, runtime.nextEpisodeSearchedVideoId)
+            assertFalse(runtime.nextEpisodeAutoPlaySearching)
+            assertFalse(runtime.showNextEpisodeCard)
+        }
+        switchEpisode(runtime, 2)
+        compose.runOnIdle { assertNull(runtime.nextEpisodeSearchedVideoId) }
+    }
+
+    @Test
+    fun theEpisodesPanelKeepsItsOwnResults() {
+        val runtime = startRuntime()
+        compose.runOnIdle {
+            runtime.showEpisodesPanel = true
+            runtime.updatePlaybackSnapshot(nearEnd.copy(positionMs = 1_145_000L))
+        }
+        compose.runOnIdle { assertNull(runtime.nextEpisodeSearchedVideoId) }
+    }
+
+    @Test
+    fun anAutoPlayedNextEpisodeTriesItsNextSourceAfterAnError() {
+        val runtime = startRuntime()
+        val first = "https://example.com/episode-2-first.mp4"
+        val second = StreamItem(
+            name = "Second", url = "https://example.com/episode-2-second.mp4", addonName = "Test", addonId = "test",
+        )
+        PlayerAutoPlayFallbackStore.arm(first, listOf(second))
+        switchEpisode(runtime, 2, first)
+
+        compose.runOnIdle { runtime.errorMessage = "error" }
+
+        compose.waitUntil(timeoutMillis = 10_000L) { runtime.activeSourceUrl == second.url }
+        compose.runOnIdle {
+            assertEquals(2, runtime.activeEpisodeNumber)
+            assertNull(runtime.errorMessage)
+        }
+    }
+
+    @Test
+    fun aTorrentFailureWithoutAReasonSaysWhatToDo() {
+        val runtime = startRuntime()
+        compose.runOnIdle {
+            runtime.activeTorrentInfoHash = "0123456789abcdef0123456789abcdef01234567"
+            runtime.p2pStreamingState = P2pStreamingState.Error(localizedP2pUnknownTorrentError())
+        }
+        val expected = runBlocking { getString(Res.string.v151_player_torrent_failed) }
+        compose.waitUntil(timeoutMillis = 10_000L) { runtime.errorMessage != null }
+        compose.runOnIdle { assertEquals(expected, runtime.errorMessage) }
     }
 
     @Test

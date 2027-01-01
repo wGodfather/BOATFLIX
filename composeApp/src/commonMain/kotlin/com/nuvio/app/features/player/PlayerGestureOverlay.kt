@@ -59,10 +59,8 @@ internal fun PlayerGestureOverlay(
     horizontalSafePadding: Dp,
     horizontalPadding: Dp,
 ) {
-    val isSeek = currentFeedback?.icon == GestureFeedbackIcon.SeekForward ||
-        currentFeedback?.icon == GestureFeedbackIcon.SeekBackward
     AnimatedVisibility(
-        visible = currentFeedback != null && (useLegacyLayout || !isSeek),
+        visible = currentFeedback != null,
         enter = fadeIn(),
         exit = fadeOut(),
     ) {
@@ -168,7 +166,16 @@ private fun PlayerGestureFeedback(
                             .padding(top = 40.dp),
                     )
                 }
-                GestureFeedbackIcon.SeekForward, GestureFeedbackIcon.SeekBackward -> Unit
+                // The controls are usually hidden while seeking by gesture or remote: this is the only place
+                // that shows where the seek leads.
+                GestureFeedbackIcon.SeekForward, GestureFeedbackIcon.SeekBackward -> GestureFeedbackPill(
+                    feedback = feedback,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(WindowInsets.safeContent.only(WindowInsetsSides.Top))
+                        .padding(horizontal = horizontalSafePadding + horizontalPadding)
+                        .padding(top = 40.dp),
+                )
             }
         }
     }

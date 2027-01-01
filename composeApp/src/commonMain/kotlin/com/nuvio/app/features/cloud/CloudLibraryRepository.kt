@@ -6,6 +6,7 @@ import com.nuvio.app.features.debrid.DebridProviders
 import com.nuvio.app.features.debrid.DebridServiceCredential
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.supports
+import com.nuvio.app.features.streams.epochMs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -98,6 +99,7 @@ object CloudLibraryRepository {
     )
     private val _uiState = MutableStateFlow(CloudLibraryUiState())
     private var loadedConnectionKeys: List<CloudConnectionKey> = emptyList()
+    private var listedAtMs = 0L
     val uiState = _uiState.asStateFlow()
 
     fun ensureLoaded() {
@@ -132,6 +134,7 @@ object CloudLibraryRepository {
         scope.launch {
             val refreshed = store.refresh()
             loadedConnectionKeys = connectedCloudConnectionKeys()
+            listedAtMs = epochMs()
             _uiState.value = refreshed
         }
     }
@@ -201,7 +204,7 @@ object CloudLibraryRepository {
         if (!DebridSettingsRepository.snapshot().cloudLibraryEnabled) {
             return CloudLibraryPlaybackResult.Failed(getString(Res.string.cloud_library_playback_disabled))
         }
-        val result = store.resolvePlayback(item, file)
+        val result = store.resolvePlayback(item, file.withoutOldPlaybackUrl(listedAtMs = listedAtMs, nowMs = epochMs()))
         if (result is CloudLibraryPlaybackResult.Success) {
             rememberResolvedPlaybackUrl(item = item, file = file, url = result.url)
         }
@@ -219,6 +222,7 @@ object CloudLibraryRepository {
                 item = item,
                 file = file,
                 url = url,
+                nowMs = epochMs(),
             )
         }
     }
@@ -248,6 +252,7 @@ object CloudLibraryRepository {
         }
         val refreshed = store.refresh()
         loadedConnectionKeys = connectedCloudConnectionKeys()
+        listedAtMs = epochMs()
         _uiState.value = refreshed
         return refreshed
     }
@@ -283,10 +288,21 @@ internal fun CloudLibraryUiState.findPlaybackTargetForProgress(
     return CloudLibraryPlaybackTarget(item = singleItem, file = singleFile)
 }
 
+/** Download links of a cloud service expire, so an older one is asked for again instead of being played. */
+internal const val CLOUD_PLAYBACK_URL_MAX_AGE_MS = 15L * 60L * 1000L
+
+/** This file without a link that is too old to trust. Without a file id there is nothing to ask with: the link stays. */
+internal fun CloudLibraryFile.withoutOldPlaybackUrl(listedAtMs: Long, nowMs: Long): CloudLibraryFile {
+    if (playbackUrl == null || id.isNullOrBlank()) return this
+    val age = nowMs - (playbackUrlAtMs ?: listedAtMs)
+    return if (age in 0..CLOUD_PLAYBACK_URL_MAX_AGE_MS) this else copy(playbackUrl = null, playbackUrlAtMs = null)
+}
+
 internal fun CloudLibraryUiState.withResolvedPlaybackUrl(
     item: CloudLibraryItem,
     file: CloudLibraryFile,
     url: String,
+    nowMs: Long? = null,
 ): CloudLibraryUiState {
     val normalizedUrl = url.trim().takeIf { it.isNotBlank() } ?: return this
     val targetItemKey = item.stableKey
@@ -301,7 +317,9 @@ internal fun CloudLibraryUiState.withResolvedPlaybackUrl(
                     candidateFile
                 } else {
                     didUpdate = true
-                    candidateFile.copy(playbackUrl = normalizedUrl)
+                    // Playing the same link again does not make it younger.
+                    if (candidateFile.playbackUrl == normalizedUrl) candidateFile
+                    else candidateFile.copy(playbackUrl = normalizedUrl, playbackUrlAtMs = nowMs)
                 }
             }
             candidateItem.copy(files = updatedFiles)

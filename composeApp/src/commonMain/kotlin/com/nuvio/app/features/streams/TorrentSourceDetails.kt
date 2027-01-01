@@ -90,6 +90,13 @@ private val releaseLanguageRegex: Regex by lazy {
     Regex("(?i)(?<![\\p{L}\\p{N}])($tokens)(?:[ ._-]*(dub(?:bed)?|dublaj|audio|ses|sub(?:s|bed|titles?)?|altyaz[ıi](?:l[ıi])?|srt))?(?![\\p{L}\\p{N}])")
 }
 
+private val languageByCode: Map<String, String> by lazy { languageTokens.flatMap { lang -> lang.codes.map { it to lang.code } }.toMap() }
+private val languageByWord: Map<String, String> by lazy {
+    languageTokens.flatMap { lang -> lang.words.map { it.lowercase() to lang.code } }.toMap()
+}
+private val bareTurkishDub = Regex("(?i)(?<![\\p{L}])dublaj(?![\\p{L}])")
+private val bareTurkishSubtitles = Regex("(?i)(?<![\\p{L}])altyaz[ıi](?:l[ıi])?(?![\\p{L}])")
+
 /**
  * Guesses audio and subtitle languages from release-name tokens ("TR Dublaj", "English French German",
  * "MULTi", a Cyrillic title). Returns ISO 639-2 codes in order of appearance; an English WEB-DL
@@ -99,14 +106,12 @@ fun inferLanguagesFromTitle(name: String, title: String?): Pair<List<String>, Li
     val text = listOfNotNull(name, title).joinToString(" ")
     val audio = LinkedHashSet<String>()
     val subtitles = LinkedHashSet<String>()
-    val codesByToken = languageTokens.flatMap { lang -> lang.codes.map { it to lang.code } }.toMap()
-    val wordsByToken = languageTokens.flatMap { lang -> lang.words.map { it.lowercase() to lang.code } }.toMap()
     val leftovers = StringBuilder(text)
     for (match in releaseLanguageRegex.findAll(text)) {
         val token = match.groupValues[1]
         val marker = match.groupValues[2].lowercase()
-        val code = codesByToken[token.uppercase()]?.takeIf { token == token.uppercase() }
-            ?: wordsByToken[token.lowercase()] ?: continue
+        val code = languageByCode[token.uppercase()]?.takeIf { token == token.uppercase() }
+            ?: languageByWord[token.lowercase()] ?: continue
         if (token.uppercase() == "TR" && marker.isEmpty()) continue
         val isSubtitle = marker.startsWith("sub") || marker.startsWith("altyaz") || marker == "srt"
         if (isSubtitle) subtitles += code else audio += code
@@ -114,8 +119,8 @@ fun inferLanguagesFromTitle(name: String, title: String?): Pair<List<String>, Li
     }
     val rest = leftovers.toString()
     // Turkish trackers often write the bare marker: "Dublaj" is a Turkish dub, "Altyazılı" Turkish subtitles.
-    if (Regex("(?i)(?<![\\p{L}])dublaj(?![\\p{L}])").containsMatchIn(rest)) audio += "tur"
-    if (Regex("(?i)(?<![\\p{L}])altyaz[ıi](?:l[ıi])?(?![\\p{L}])").containsMatchIn(rest)) subtitles += "tur"
+    if (bareTurkishDub.containsMatchIn(rest)) audio += "tur"
+    if (bareTurkishSubtitles.containsMatchIn(rest)) subtitles += "tur"
     if (text.any { it in 'Ѐ'..'ӿ' }) audio += "rus"
     return audio.toList() to subtitles.toList()
 }

@@ -15,6 +15,7 @@ import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
+import com.nuvio.app.isDesktop
 import kotlinx.coroutines.launch
 
 internal fun PlayerScreenRuntime.resolveDebridForPlayer(
@@ -157,11 +158,37 @@ internal fun PlayerScreenRuntime.saveP2pStreamForReuse(
     )
 }
 
+/** The same torrent request as the open one: stopping it would be final, because equal values do not start it again. */
+private fun PlayerScreenRuntime.isOpenP2pStream(stream: StreamItem): Boolean =
+    activeTorrentInfoHash != null &&
+        activeTorrentInfoHash == stream.p2pInfoHash &&
+        activeTorrentFileIdx == stream.p2pFileIdx &&
+        activeTorrentFilename == stream.behaviorHints.filename &&
+        activeTorrentTrackers == stream.p2pTrackers
+
+private fun PlayerScreenRuntime.isOpenEpisode(episode: MetaVideo): Boolean =
+    activeVideoId == episode.id && activeSeasonNumber == episode.season && activeEpisodeNumber == episode.episode
+
+/** The viewer picked the source that is already open: it keeps playing, and after an error it is tried again. */
+private fun PlayerScreenRuntime.keepOpenSource() {
+    showSourcesPanel = false
+    showEpisodesPanel = false
+    episodeStreamsPanelState = EpisodeStreamsPanelState()
+    controlsVisible = !playerControlsLocked
+    PlayerStreamsRepository.pauseSearchForPlayback()
+    nextEpisodeSearchedVideoId = null
+    if (errorMessage != null && canRetryAfterPlaybackError) retryAfterPlaybackError()
+}
+
 internal fun PlayerScreenRuntime.switchToP2pSourceStream(stream: StreamItem) {
     val infoHash = stream.p2pInfoHash ?: return
     if (!P2pSettingsRepository.isVisible) return
     if (!P2pSettingsRepository.uiState.value.p2pEnabled) {
         pendingP2pSwitch = PendingPlayerP2pSwitch(stream = stream, episode = null, isAutoPlay = false)
+        return
+    }
+    if (isOpenP2pStream(stream)) {
+        keepOpenSource()
         return
     }
     val currentPositionMs = positionForSourceSwitch()
@@ -205,6 +232,10 @@ internal fun PlayerScreenRuntime.switchToP2pEpisodeStream(
     if (!P2pSettingsRepository.isVisible) return
     if (!P2pSettingsRepository.uiState.value.p2pEnabled) {
         pendingP2pSwitch = PendingPlayerP2pSwitch(stream = stream, episode = episode, isAutoPlay = isAutoPlay)
+        return
+    }
+    if (isOpenP2pStream(stream) && isOpenEpisode(episode)) {
+        keepOpenSource()
         return
     }
     resetEpisodePanelAndNextEpisodeState()
@@ -261,6 +292,7 @@ internal fun PlayerScreenRuntime.switchToSource(stream: StreamItem) {
     val sourceIdentityKey = stream.playerSourceIdentityKey()
     if (url == activeSourceUrl) {
         activeSourceIdentityKey = sourceIdentityKey ?: activeSourceIdentityKey
+        keepOpenSource()
         return
     }
     val currentPositionMs = positionForSourceSwitch()
@@ -313,6 +345,10 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(stream: StreamItem, episo
     }
     if (openExternalSourceUrl(stream)) return
     val url = stream.playableDirectUrl ?: return
+    if (url == activeSourceUrl && isOpenEpisode(episode)) {
+        keepOpenSource()
+        return
+    }
     resetEpisodePanelAndNextEpisodeState()
     flushWatchProgress()
     stopActiveP2pStream()
@@ -331,7 +367,7 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(stream: StreamItem, episo
 }
 
 internal fun PlayerScreenRuntime.switchToDownloadedEpisode(downloadItem: DownloadItem, episode: MetaVideo) {
-    val localFileUri = DownloadsRepository.playableLocalFileUri(downloadItem) ?: return
+    val localFileUri = DownloadsRepository.playableLocalFileUriOrExplain(downloadItem) ?: return
     resetEpisodePanelAndNextEpisodeState()
     flushWatchProgress()
     stopActiveP2pStream()
@@ -404,11 +440,18 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
         contentType = contentType,
         settings = playerSettingsUiState,
         currentStreamBingeGroup = currentStreamBingeGroup,
+        automatic = automatic,
         onDownloadedEpisodeSelected = { item, episode ->
             if (isCurrentRequest()) switchToDownloadedEpisode(item, episode)
         },
-        onEpisodeStreamSelected = { stream, episode ->
-            if (isCurrentRequest()) switchToEpisodeStream(stream, episode)
+        onEpisodeStreamSelected = { stream, episode, otherSources ->
+            if (isCurrentRequest()) {
+                // Like the first auto-played source: if it fails before it plays, the next best one is tried.
+                if (automatic) {
+                    autoPlayFallbackSourceUrl(stream)?.let { url -> PlayerAutoPlayFallbackStore.arm(url, otherSources) }
+                }
+                switchToEpisodeStream(stream, episode)
+            }
         },
         onManualSelectionRequired = { nextVideo ->
             if (isCurrentRequest()) {
@@ -475,6 +518,7 @@ internal fun PlayerScreenRuntime.handlePlaybackError(message: String?) {
     if (message != null && tryRefreshCredentialedSourceAfterError(message)) return
     errorMessage = message
     if (message != null) {
+        cancelRemoteSeek()
         scrubbingPositionMs = null
         controlsVisible = !playerControlsLocked
         removeFailedStreamFromCache()
@@ -488,8 +532,12 @@ internal fun PlayerScreenRuntime.retryAfterPlaybackError() {
     val controller = playerController
     errorMessage = null
     controlsVisible = !playerControlsLocked
+    // Desktop: the new native player starts with the tracks the file prefers. The viewer's choices are stored; they are
+    // applied again once it has loaded.
+    if (isDesktop) resetTrackSelectionState()
     if (controller != null) {
         shouldPlay = true
+        if (isDesktop) playbackSnapshot = playbackSnapshot.copy(isLoading = true)
         controller.retry()
         return
     }

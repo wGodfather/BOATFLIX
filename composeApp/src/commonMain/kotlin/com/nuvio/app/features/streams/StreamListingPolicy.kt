@@ -1,5 +1,6 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.features.debrid.DebridStreamPresentation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -45,14 +46,7 @@ internal object StreamListingPolicy {
     const val minimumTorrentBytes = 1_073_741_824L
     const val minimumWidth = 1920
 
-    fun seedCount(stream: StreamItem): Int? {
-        stream.seeders?.let { return it.takeIf { count -> count >= 0 } }
-        // These providers use the Torrentio seed label. Never interpret arbitrary peer/viewer counts.
-        val provider = "${stream.addonName} ${stream.sourceName.orEmpty()}".lowercase().replace(".", "")
-        if (listOf("boat", "torrentio", "torrentsdb").none { it in provider }) return null
-        return Regex("👤\\s*([0-9]+)").find(listOfNotNull(stream.name, stream.title, stream.description).joinToString(" "))
-            ?.groupValues?.get(1)?.toIntOrNull()
-    }
+    fun seedCount(stream: StreamItem): Int? = stream.facts.seedCount
 
     /** Why a source is skipped before the (expensive) verification; null when it may be verified. */
     fun rejectionBeforeVerification(
@@ -91,13 +85,26 @@ internal object StreamListingPolicy {
     fun isVisible(stream: StreamItem): Boolean = rejectionAfterVerification(stream) == null
 }
 
+internal fun StreamItem.statedSeedCount(): Int? {
+    seeders?.let { return it.takeIf { count -> count >= 0 } }
+    // These providers use the Torrentio seed label. Never interpret arbitrary peer/viewer counts.
+    val provider = "$addonName ${sourceName.orEmpty()}".lowercase().replace(".", "")
+    if (listOf("boat", "torrentio", "torrentsdb").none { it in provider }) return null
+    return seedLabel.find(listOfNotNull(name, title, description).joinToString(" "))
+        ?.groupValues?.get(1)?.toIntOrNull()
+}
+
+private val seedLabel = Regex("👤\\s*([0-9]+)")
+
 /** Why the listing policy kept a provider source off the list. */
 enum class StreamFilterReason {
     TooFewSeeders,
     BelowFullHd,
     TooSmall,
     NotTorrent,
-    FailedVerification;
+    FailedVerification,
+    /** A torrent the linked debrid service does not have ready. */
+    NotCached;
 
     /** The quality thresholds; "Show anyway" may override them, see [FilteredStream.isRevealable]. */
     val isQualityThreshold: Boolean
@@ -139,16 +146,24 @@ data class FilteredStream(
     val verificationFailure: StreamVerificationFailure? = null,
 ) {
     /**
-     * "Show anyway" may list it: a quality threshold removed it, or it is a torrent the verifier could not confirm
-     * (time limit, file names it could not read). A non-torrent source and one measured as wrong stay hidden.
+     * "Show anyway" may list it: a quality threshold removed it, it is a torrent the verifier could not confirm
+     * (time limit, file names it could not read), or one the debrid service does not have ready, which can still be
+     * played over the torrent network. A non-torrent source and one measured as wrong stay hidden.
      */
     val isRevealable: Boolean
-        get() = reason.isQualityThreshold || (reason == StreamFilterReason.FailedVerification &&
+        get() = reason.isQualityThreshold || reason == StreamFilterReason.NotCached ||
+            (reason == StreamFilterReason.FailedVerification &&
             stream.isTorrentStream && verificationFailure?.isUnconfirmed == true)
 }
 
 internal fun List<FilteredStream>.countsByReason(): Map<StreamFilterReason, Int> =
     groupingBy { it.reason }.eachCount()
+
+/** The sources of [this] addon group that the debrid presentation is about to remove, so the screen can account for them. */
+internal fun AddonStreamGroup.uncachedDebridStreams(): List<FilteredStream> = with(DebridStreamPresentation) {
+    streams.filter { it.isUncachedDebridStream }
+        .map { FilteredStream(it, StreamFilterReason.NotCached, needsVerification = false) }
+}
 
 /** How many sources "Show anyway" can list, see [FilteredStream.isRevealable]. */
 internal fun List<FilteredStream>.qualityThresholdCount(): Int =

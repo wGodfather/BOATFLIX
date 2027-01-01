@@ -14,6 +14,8 @@ data class StreamRanking(
     val preferredLanguage: String? = null,
     /** This device's video decoders, read when sorting since the answer may come after the request; null: not considered. */
     val deviceDecoders: StateFlow<List<DeclaredVideoDecoder>?>? = null,
+    /** The release group ([StreamBehaviorHints.bingeGroup]) this show was last watched in; null when none is known. */
+    val lastReleaseGroup: String? = null,
 )
 
 /** Everything the source order compares, computed once per source. Higher is better in every field. */
@@ -24,6 +26,8 @@ internal data class StreamRankKey(
     /** False in the lowest seeder health bucket. */
     val healthy: Boolean,
     val resolutionTier: Int,
+    /** True for the release the show was last watched in, see [isSameReleaseAs]. */
+    val sameRelease: Boolean,
     val seederHealth: Int,
     val languageMatch: Int,
     /** False when this device is known to have no hardware decoder for the source, see [devicePlayback]. */
@@ -35,7 +39,8 @@ internal data class StreamRankKey(
 )
 
 /**
- * Best first: not a cam release, torrent, not poorly seeded, resolution tier, seeder health bucket, preferred
+ * Best first: not a cam release, torrent, not poorly seeded, resolution tier, the release the show was last watched
+ * in, seeder health bucket, preferred
  * language, played in hardware by this device, estimated bitrate up to the comfortable ceiling, seeders, release
  * quality. A poorly seeded source (the lowest health bucket) is below every healthy one, also one of a lower
  * resolution tier; between healthy sources the resolution tier decides first, and a well-seeded source beats a larger
@@ -47,6 +52,7 @@ internal val streamRankOrder: Comparator<StreamRankKey> =
         .thenByDescending { it.torrent }
         .thenByDescending { it.healthy }
         .thenByDescending { it.resolutionTier }
+        .thenByDescending { it.sameRelease }
         .thenByDescending { it.seederHealth }
         .thenByDescending { it.languageMatch }
         .thenByDescending { it.hardwarePlayback }
@@ -64,6 +70,7 @@ internal fun StreamItem.rankKey(ranking: StreamRanking): StreamRankKey {
         // Only a swarm known to be poor sinks: a source that states no seed count is not judged.
         healthy = seeders == null || seederHealth > 0,
         resolutionTier = resolutionTier(displayResolution()),
+        sameRelease = isSameReleaseAs(ranking.lastReleaseGroup),
         seederHealth = seederHealth,
         languageMatch = languageMatch(ranking.preferredLanguage),
         hardwarePlayback = devicePlayback(ranking.deviceDecoders?.value) == DevicePlayback.Fine,
@@ -123,13 +130,17 @@ internal fun StreamItem.estimatedBitrate(runtimeMinutes: Int?): Double {
     return size / (verifiedMedia?.durationSeconds?.takeIf { it > 0 } ?: runtimeSeconds)
 }
 
+/** Whether the provider puts this source in the release group [group], as it does for the episodes of one release. */
+internal fun StreamItem.isSameReleaseAs(group: String?): Boolean =
+    !group.isNullOrBlank() && behaviorHints.bingeGroup == group
+
 /**
  * 2: the source carries audio in [language], 1: only a subtitle in it, 0: neither, or its languages are unknown.
  * Unknown is never a penalty: it ranks exactly where it did before languages were compared.
  */
 internal fun StreamItem.languageMatch(language: String?): Int {
     if (language == null) return 0
-    val languages = sourceLanguages(this, torrentSourceDetails)
+    val languages = facts.languages
     return when {
         languages?.audio.orEmpty().any { normalizeLanguageCode(it) == language } -> 2
         languages?.subtitles.orEmpty().any { normalizeLanguageCode(it) == language } ||

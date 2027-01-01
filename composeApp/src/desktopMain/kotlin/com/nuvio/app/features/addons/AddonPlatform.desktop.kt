@@ -60,7 +60,7 @@ internal actual object AddonStorage {
 
 private val desktopHttpClient = OkHttpClient.Builder()
     .dns(DesktopIPv4FirstDns())
-    .connectTimeout(60, TimeUnit.SECONDS)
+    .connectTimeout(15, TimeUnit.SECONDS)
     .readTimeout(60, TimeUnit.SECONDS)
     .writeTimeout(60, TimeUnit.SECONDS)
     .followRedirects(true)
@@ -168,7 +168,7 @@ private suspend fun executeTextRequest(
     body: String = "",
 ): String = withContext(Dispatchers.IO) {
     val request = buildDesktopRequest(method, url, headers, body)
-    desktopHttpClient.newCall(request).execute().use { response ->
+    desktopHttpClient.newCall(request).executeCancellable { response ->
         val payload = readResponseBody(response.body)
         if (!response.isSuccessful) {
             error(runBlocking { getString(Res.string.network_request_failed_http, response.code) })
@@ -179,6 +179,22 @@ private suspend fun executeTextRequest(
         payload
     }
 }
+
+/**
+ * [Call.execute], except that cancelling the coroutine (a time limit of the caller, a closed screen)
+ * closes the connection at once instead of after the client's own time limits. Not [Call.enqueue]:
+ * that runs at most five calls per host at the same time.
+ */
+private suspend fun <T> Call.executeCancellable(onResponse: (Response) -> T): T =
+    suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { cancel() }
+        try {
+            continuation.resume(execute().use(onResponse))
+        } catch (error: Throwable) {
+            // Ignored when the coroutine was cancelled, which is what closed the connection then.
+            continuation.resumeWithException(error)
+        }
+    }
 
 private fun buildDesktopRequest(
     method: String,
@@ -261,9 +277,14 @@ private fun readResponseBodyLimited(body: ResponseBody?, maxBytes: Int): String 
     return if (readResult.truncated) decoded + truncationSuffix else decoded
 }
 
+/** A text answer is read as a whole, so its unpacked size needs a limit; cut JSON would be of no use. */
+private const val MaxTextResponseBytes = 32 * 1024 * 1024
+
 private fun readResponseBody(body: ResponseBody?): String {
     if (body == null) return ""
-    val bytes = body.bytes()
+    val answer = body.byteStream().use { stream -> readAtMostBytes(stream, MaxTextResponseBytes) }
+    if (answer.truncated) throw IOException("The answer is larger than ${MaxTextResponseBytes / (1024 * 1024)} MB")
+    val bytes = answer.bytes
     return runCatching {
         val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
         String(bytes, charset)

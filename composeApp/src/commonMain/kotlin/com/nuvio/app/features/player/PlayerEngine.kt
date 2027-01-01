@@ -230,6 +230,8 @@ data class PlayerControlsState(
     val showExternalPlayer: Boolean = false,
     val durationMs: Long = 0L,
     val positionMs: Long = 0L,
+    /** Ready to show next to the running time, such as "Ends at 23:41"; empty while the end is not known. */
+    val endTimeLabel: String = "",
     val sourceIsLoading: Boolean = false,
     val sourceFilters: List<PlayerControlFilterItem> = emptyList(),
     val sourceItems: List<PlayerControlSourceItem> = emptyList(),

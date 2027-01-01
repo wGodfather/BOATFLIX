@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.isDesktop
 import com.nuvio.app.core.ui.floatingNavigationGlowSupported
 import com.nuvio.app.core.ui.AppTheme
+import com.nuvio.app.core.ui.InterfaceScale
 import com.nuvio.app.isIos
 import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
 import com.nuvio.app.core.ui.NuvioBottomSheetDivider
@@ -159,12 +160,10 @@ internal fun LazyListScope.appearanceSettingsContent(
                     SettingsNavigationRow(
                         title = stringResource(Res.string.settings_appearance_desktop_navigation),
                         description = desktopNavDescription,
+                        // A narrow window always has the top bar.
+                        enabled = isTablet,
                         isTablet = isTablet,
-                        onClick = {
-                            if (isTablet) {
-                                showDesktopNavigationSheet = true
-                            }
-                        },
+                        onClick = { showDesktopNavigationSheet = true },
                     )
                 }
                 if (!isIos) {
@@ -184,6 +183,10 @@ internal fun LazyListScope.appearanceSettingsContent(
                         isTablet = isTablet,
                         onClick = { showNavBarStyleSheet = true },
                     )
+                }
+                if (InterfaceScale.isSupported) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    InterfaceScaleRow(isTablet = isTablet)
                 }
                 if (isDesktop) {
                     SettingsGroupDivider(isTablet = isTablet)

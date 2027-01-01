@@ -33,5 +33,21 @@ internal object DesktopDiagnosticsLog {
         }
     }
 
+    internal fun sizeBytes(directory: File): Long = logFiles(directory).sumOf { it.length() }
+
+    /** Deletes the logs in [directory]; false when a file kept its lines. New lines start new files. */
+    internal fun clear(directory: File): Boolean = synchronized(lock) {
+        logFiles(directory).map { file ->
+            // Windows: a file another process holds open cannot be deleted, but it can be emptied.
+            file.delete() || runCatching { file.writeText("") }.isSuccess
+        }.all { it }
+    }
+
+    /** Only files this object writes: `<name>.log` and `<name>.log.1` directly in [directory], never links. */
+    private fun logFiles(directory: File): List<File> = directory.listFiles().orEmpty().filter { file ->
+        LOG_FILE_NAME.matches(file.name) && file.isFile && !Files.isSymbolicLink(file.toPath())
+    }
+
+    private val LOG_FILE_NAME = Regex("""[\w-]+\.log(\.1)?""")
     private const val MAX_BYTES = 5L * 1024 * 1024
 }

@@ -5,6 +5,7 @@ import com.nuvio.app.features.p2p.VerifiedTorrentFile
 import kotlinx.coroutines.*
 import java.net.InetSocketAddress
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.*
 
@@ -51,6 +52,37 @@ class DesktopStreamSourceVerifierTest {
         assertEquals(2, selectVerifiedTorrentFile(files, stream, context)?.id)
         assertNull(selectVerifiedTorrentFile(files, stream, context.copy(season = 2, episode = 7)))
         assertEquals(2, selectVerifiedTorrentFile(files, stream, context.copy(season = 2, episode = 3, absoluteEpisode = 7))?.id)
+    }
+
+    @Test fun `a failed title lookup is asked again instead of being kept`() = runBlocking {
+        val baseUrl = StreamSourceVerifier.metadataBaseUrl
+        val pauseMs = StreamSourceVerifier.failedLookupPauseMs
+        withServer { server, url ->
+            val requests = AtomicInteger()
+            server.createContext("/meta/series/tt7654321.json") { exchange ->
+                if (requests.incrementAndGet() == 1) exchange.sendResponseHeaders(503, -1) else {
+                    val bytes = """{"meta":{"name":"Example Show"}}""".toByteArray()
+                    exchange.sendResponseHeaders(200, bytes.size.toLong())
+                    exchange.responseBody.use { it.write(bytes) }
+                }
+                exchange.close()
+            }
+            try {
+                StreamSourceVerifier.metadataBaseUrl = url
+                // Neither a film nor a series, so that no other title service is asked.
+                val context = StreamVerificationContext("channel", "tt7654321:1:2", emptyList(), season = 1, episode = 2)
+                assertEquals(emptyList(), StreamSourceVerifier.prepareContext(context).titles)
+                assertEquals(emptyList(), StreamSourceVerifier.prepareContext(context).titles)
+                assertEquals(1, requests.get()) // Not waited for again right away.
+                StreamSourceVerifier.failedLookupPauseMs = 0L
+                assertEquals(listOf("Example Show"), StreamSourceVerifier.prepareContext(context).titles)
+                assertEquals(listOf("Example Show"), StreamSourceVerifier.prepareContext(context).titles)
+                assertEquals(2, requests.get()) // A successful lookup is kept.
+            } finally {
+                StreamSourceVerifier.metadataBaseUrl = baseUrl
+                StreamSourceVerifier.failedLookupPauseMs = pauseMs
+            }
+        }
     }
 
     @Test fun `running episode number adds up the earlier regular seasons`() {

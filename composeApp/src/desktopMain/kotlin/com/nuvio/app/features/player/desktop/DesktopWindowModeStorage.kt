@@ -1,6 +1,9 @@
 package com.nuvio.app.features.player.desktop
 
 import com.nuvio.app.core.storage.DesktopStorage
+import java.awt.GraphicsEnvironment
+import java.awt.Rectangle
+import java.awt.Toolkit
 
 /**
  * Persists desktop window mode/geometry across launches:
@@ -54,6 +57,55 @@ internal object DesktopWindowModeStorage {
         store.putFloat(WindowWidthKey, geometry.width)
         store.putFloat(WindowHeightKey, geometry.height)
     }
+}
+
+private const val ReachableTitleBarWidth = 120
+private const val TitleBarHeight = 40
+private const val ReachableTitleBarHeight = 20
+
+/** The screens without their taskbars, the primary one first; empty when they cannot be read. */
+internal fun desktopScreenAreas(): List<Rectangle> = runCatching {
+    val environment = GraphicsEnvironment.getLocalGraphicsEnvironment()
+    val primary = environment.defaultScreenDevice
+    (listOf(primary) + environment.screenDevices.filter { it != primary }).map { device ->
+        val configuration = device.defaultConfiguration
+        val insets = Toolkit.getDefaultToolkit().getScreenInsets(configuration)
+        configuration.bounds.let { screen ->
+            Rectangle(
+                screen.x + insets.left,
+                screen.y + insets.top,
+                screen.width - insets.left - insets.right,
+                screen.height - insets.top - insets.bottom,
+            )
+        }
+    }
+}.getOrDefault(emptyList())
+
+/**
+ * [saved] while enough of its title bar lies on one of [screens] to drag the window. Otherwise, for example
+ * after a monitor was unplugged, a window of at most the same size in the middle of the screen it mostly
+ * lies on, or of the first one.
+ */
+internal fun visibleWindowGeometry(saved: DesktopWindowGeometry, screens: List<Rectangle>): DesktopWindowGeometry {
+    val window = Rectangle(saved.x.toInt(), saved.y.toInt(), saved.width.toInt(), saved.height.toInt())
+    val titleBar = Rectangle(window.x, window.y, window.width, TitleBarHeight)
+    val reachable = screens.any { screen ->
+        val visible = screen.intersection(titleBar)
+        visible.width >= ReachableTitleBarWidth && visible.height >= ReachableTitleBarHeight
+    }
+    if (reachable) return saved
+    val screen = screens.maxByOrNull { screen ->
+        val visible = screen.intersection(window)
+        visible.width.coerceAtLeast(0).toLong() * visible.height.coerceAtLeast(0)
+    } ?: return saved
+    val width = minOf(saved.width, screen.width.toFloat())
+    val height = minOf(saved.height, screen.height.toFloat())
+    return DesktopWindowGeometry(
+        x = screen.x + (screen.width - width) / 2,
+        y = screen.y + (screen.height - height) / 2,
+        width = width,
+        height = height,
+    )
 }
 
 /**

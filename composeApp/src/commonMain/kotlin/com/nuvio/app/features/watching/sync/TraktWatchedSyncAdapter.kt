@@ -81,6 +81,9 @@ object TraktWatchedSyncAdapter : TrackingWatchedProvider {
         pageSize: Int,
     ): List<WatchedItem> {
         val headers = TraktAuthRepository.authorizedHeaders() ?: run {
+            // Still signed in, but the expired token could not be refreshed (offline, Trakt down): an
+            // empty list would replace the whole stored history.
+            requireTraktSignedOut(TraktAuthRepository.isAuthenticated.value)
             setExtraWatchedKeys(profileId, emptySet())
             return emptyList()
         }
@@ -714,6 +717,11 @@ object TraktWatchedSyncAdapter : TrackingWatchedProvider {
     private fun isLeapYear(y: Int): Boolean = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
     private fun Int.pad2(): String = if (this < 10) "0$this" else "$this"
     private fun Int.pad4(): String = "$this".padStart(4, '0')
+}
+
+/** Missing request headers mean "no history" only without an account; otherwise the pull has failed. */
+internal fun requireTraktSignedOut(isAuthenticated: Boolean) {
+    check(!isAuthenticated) { "Trakt token could not be refreshed" }
 }
 
 internal fun WatchedItem.shouldSyncToTraktHistory(): Boolean {

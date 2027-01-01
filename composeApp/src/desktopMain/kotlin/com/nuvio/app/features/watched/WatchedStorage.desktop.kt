@@ -9,6 +9,11 @@ actual object WatchedStorage {
         store.getString("watched_$profileId")
 
     actual fun savePayload(profileId: Int, payload: String) {
-        store.putString("watched_$profileId", payload)
+        store.putStringOrThrow("watched_$profileId", payload)
+    }
+
+    actual fun keepDamagedPayload(profileId: Int, payload: String) {
+        val key = "watched_damaged_$profileId"
+        if (!store.contains(key)) store.putString(key, payload)
     }
 }

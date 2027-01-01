@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -90,11 +91,21 @@ fun TmdbEntityBrowseScreen(
     sourceType: String,
     onBack: () -> Unit,
     onOpenMeta: (MetaPreview) -> Unit,
+    onPosterLongClick: ((MetaPreview) -> Unit)? = null,
+    loadEntity: suspend () -> TmdbEntityBrowseData? = {
+        TmdbMetadataService.fetchEntityBrowse(
+            entityKind = entityKind,
+            entityId = entityId,
+            sourceType = sourceType,
+            fallbackName = entityName,
+        )
+    },
     modifier: Modifier = Modifier,
 ) {
     var uiState by remember(entityKind, entityId) {
         mutableStateOf<EntityBrowseUiState>(EntityBrowseUiState.Loading)
     }
+    var loadAttempt by remember(entityKind, entityId) { mutableIntStateOf(0) }
     val watchedUiState by remember {
         WatchedRepository.ensureLoaded()
         WatchedRepository.uiState
@@ -103,14 +114,9 @@ fun TmdbEntityBrowseScreen(
     val loadFailedMessage = stringResource(Res.string.details_browse_load_failed, entityName)
     val contentFocus = remember { FocusRequester() }
 
-    LaunchedEffect(entityKind, entityId) {
+    LaunchedEffect(entityKind, entityId, loadAttempt) {
         uiState = EntityBrowseUiState.Loading
-        val data = TmdbMetadataService.fetchEntityBrowse(
-            entityKind = entityKind,
-            entityId = entityId,
-            sourceType = sourceType,
-            fallbackName = entityName,
-        )
+        val data = loadEntity()
         uiState = if (data != null) {
             val pattern = com.nuvio.app.core.poster.CustomPosterUrlRepository.let { repo ->
                 repo.ensureLoaded()
@@ -131,7 +137,7 @@ fun TmdbEntityBrowseScreen(
                 is EntityBrowseUiState.Loading -> EntityBrowseSkeleton()
                 is EntityBrowseUiState.Error -> EntityBrowseError(
                     message = state.message,
-                    onRetry = { uiState = EntityBrowseUiState.Loading },
+                    onRetry = { loadAttempt++ },
                 )
                 is EntityBrowseUiState.Success -> EntityBrowseContent(
                     data = state.data,
@@ -139,6 +145,7 @@ fun TmdbEntityBrowseScreen(
                     watchedKeys = watchedUiState.watchedKeys,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     onOpenMeta = onOpenMeta,
+                    onPosterLongClick = onPosterLongClick,
                     scrollFocusRequester = contentFocus,
                 )
             }
@@ -188,6 +195,7 @@ private fun EntityBrowseContent(
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String>,
     onOpenMeta: (MetaPreview) -> Unit,
+    onPosterLongClick: ((MetaPreview) -> Unit)?,
     scrollFocusRequester: FocusRequester,
 ) {
     val backgroundUrl = remember(data.rails, sourceType) {
@@ -232,6 +240,7 @@ private fun EntityBrowseContent(
                     watchedKeys = watchedKeys,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     onOpenMeta = onOpenMeta,
+                    onPosterLongClick = onPosterLongClick,
                     contentFocusRequester = scrollFocusRequester,
                 )
             } else if (data.rails.isEmpty()) {
@@ -271,6 +280,7 @@ private fun EntityBrowseContent(
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                 headerHorizontalPadding = 20.dp,
                                 onPosterClick = onOpenMeta,
+                                onPosterLongClick = onPosterLongClick,
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                         }
@@ -296,6 +306,7 @@ private fun WideEntityBrowseContent(
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String>,
     onOpenMeta: (MetaPreview) -> Unit,
+    onPosterLongClick: ((MetaPreview) -> Unit)?,
     contentFocusRequester: FocusRequester,
 ) {
     Row(
@@ -355,6 +366,7 @@ private fun WideEntityBrowseContent(
                             fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                             headerHorizontalPadding = 0.dp,
                             onPosterClick = onOpenMeta,
+                            onPosterLongClick = onPosterLongClick,
                         )
                     }
                 }

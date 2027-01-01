@@ -1,6 +1,7 @@
 package com.nuvio.app.features.downloads
 
 import android.content.Context
+import com.nuvio.app.core.i18n.localizedDownloadIncompleteSize
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.buildNuvioEngineConfig
 import com.nuvio.app.features.p2p.buildP2pMagnetUri
@@ -110,6 +111,8 @@ internal suspend fun transferAndroidTorrentDownload(
             directory = directory,
             validator = validator,
             client = client,
+            // The engine keeps its own copy of every piece until the download has finished.
+            storedCopies = 2,
             onHeaders = { total, responseValidator ->
                 if (total != null && route.fileSize > 0L && total != route.fileSize) {
                     throw IOException("Torrent response size does not match the selected file")
@@ -117,11 +120,11 @@ internal suspend fun transferAndroidTorrentDownload(
                 onHeaders(total ?: route.fileSize.takeIf { it > 0L }, responseValidator)
             },
             onProgress = { bytes, total ->
-                check(route.fileSize <= 0 || bytes <= route.fileSize) { "Torrent response exceeds the selected file" }
+                check(route.fileSize <= 0 || bytes <= route.fileSize) { localizedDownloadIncompleteSize() }
                 onProgress(bytes, total ?: route.fileSize.takeIf { it > 0 })
             },
         ).also { file ->
-            check(route.fileSize <= 0 || file.length() == route.fileSize) { "Selected torrent file is incomplete" }
+            check(route.fileSize <= 0 || file.length() == route.fileSize) { localizedDownloadIncompleteSize() }
         }
     } finally {
         withContext(NonCancellable + Dispatchers.IO) { session.close() }

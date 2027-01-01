@@ -47,6 +47,8 @@ internal class NuvioNavigator(
         if (onExternalNavigate != null) {
             onExternalNavigate.invoke(route, resolvedOptions.launchSingleTop)
         } else {
+            // A double click must not open the same page twice: Back would then seem to do nothing.
+            if (currentRoute == route) return
             onLocalNavigate?.invoke(currentRoute, route)
             backStack.add(route)
         }

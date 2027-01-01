@@ -73,6 +73,18 @@ internal class DiagnosticsFileLog(
         }
     }
 
+    fun sizeBytes(): Long = synchronized(fileLock) { current.length() + previous.length() }
+
+    /** Deletes both generations, including lines still queued; false when a file could not be deleted. */
+    fun clear(): Boolean {
+        flush()
+        return synchronized(fileLock) {
+            current.delete()
+            previous.delete()
+            !current.exists() && !previous.exists()
+        }
+    }
+
     private fun flush() {
         try {
             while (true) {

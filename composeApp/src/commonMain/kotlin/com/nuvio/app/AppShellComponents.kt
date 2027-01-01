@@ -249,7 +249,6 @@ internal fun AppTabHost(
                     HomeScreen(
                         modifier = Modifier.fillMaxSize(),
                         topChromePadding = state.topChromePadding,
-                        animateCollectionGifs = state.tabsRouteActiveState.value && selectedTab == AppScreenTab.Home,
                         scrollToTopRequests = requests.homeScrollToTopRequests,
                         onCatalogClick = actions.onCatalogClick,
                         onPosterClick = actions.onPosterClick,
@@ -300,7 +299,6 @@ internal fun AppTabHost(
                     rootActionRequests = requests.settingsRootActionRequests,
                     requestedPageName = state.requestedSettingsPageName,
                     onRequestedPageConsumed = actions.onRequestedSettingsPageConsumed,
-                    rootActionsEnabled = state.tabsRouteActiveState.value,
                     isSelectedTab = selectedTab == AppScreenTab.Settings,
                     onNavigatePage = actions.onSettingsPageClick,
                     onSwitchProfile = actions.onSwitchProfile,

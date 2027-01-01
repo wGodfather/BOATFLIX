@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback_check_title">Oynatma testi</string>
+    <string name="playback_check_description">Hiçbir şey oynamıyorsa bunu çalıştırın: torrent motorunu, interneti, torrent ağını ve boş alanı denetler. Torrent sunucularına bağlanır; IP adresiniz onlara görünür.</string>
+    <string name="playback_check_description_no_engine">Hiçbir şey oynamıyorsa bunu çalıştırın: interneti, torrent ağını ve boş alanı denetler. Torrent sunucularına bağlanır; IP adresiniz onlara görünür.</string>
+    <string name="playback_check_running">Denetleniyor…</string>
+    <string name="playback_check_running_item">%1$s: denetleniyor…</string>
+    <string name="playback_check_running_engine">Torrent motoru denetleniyor… Bir dakika sürebilir.</string>
+    <string name="playback_check_engine">Torrent motoru</string>
+    <string name="playback_check_engine_ok">Çalışıyor ve yanıt veriyor.</string>
+    <string name="playback_check_engine_slow">Çalışıyor ama geç açılıyor; filmler de bu yüzden geç başlar. Ağınız, motorun yaptığı adres sorgularını engelliyor olabilir. Modem, VPN veya DNS ayarlarınızı kontrol edin.</string>
+    <string name="playback_check_engine_failed">Başlatılamadı. En sık nedeni, antivirüsün motoru engellemesi veya silmesidir. Antivirüsün karantinasında TorrServer varsa geri yükleyip izin verin, sonra uygulamayı yeniden açın.</string>
+    <string name="playback_check_internet">İnternet</string>
+    <string name="playback_check_internet_ok">Bağlantı çalışıyor.</string>
+    <string name="playback_check_internet_failed">Film bilgilerinin geldiği sunucuya ulaşılamıyor. Bağlantınızı, VPN'inizi ve güvenlik duvarınızı kontrol edin.</string>
+    <string name="playback_check_network">Torrent ağı</string>
+    <string name="playback_check_network_ok">Torrent ağı yanıt veriyor.</string>
+    <string name="playback_check_network_failed">Torrent ağından yanıt gelmiyor. Modeminiz, güvenlik duvarınız, VPN'iniz veya internet sağlayıcınız torrenti engelliyor olabilir. Bir de telefonunuzun internetini paylaşarak deneyin: o zaman çalışıyorsa sorun ev internetinizdedir.</string>
+    <string name="playback_check_storage">Boş alan</string>
+    <string name="playback_check_storage_ok">Yeterli yer var.</string>
+    <string name="playback_check_storage_low">Az yer kaldı. Büyük filmler başlamayabilir veya yarıda kesilebilir.</string>
+    <string name="playback_check_storage_failed">Boş alan okunamadı.</string>
+</resources>

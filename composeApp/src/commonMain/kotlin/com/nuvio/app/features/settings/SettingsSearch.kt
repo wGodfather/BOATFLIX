@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTokens
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.tvTextField
 import com.nuvio.app.isDesktop
@@ -453,6 +454,18 @@ internal fun settingsSearchEntries(
             icon = Icons.Rounded.Tune,
         )
     }
+    if (com.nuvio.app.core.diagnostics.PlaybackCheck.probe != null) {
+        addRow(
+            page = SettingsPage.Advanced,
+            key = "playback-check",
+            title = stringResource(Res.string.playback_check_title),
+            description = stringResource(com.nuvio.app.core.diagnostics.playbackCheckDescription),
+            pageLabel = advancedPage,
+            section = stringResource(Res.string.settings_advanced_section_logs),
+            category = advancedCategory,
+            icon = Icons.Rounded.Tune,
+        )
+    }
     if (com.nuvio.app.core.diagnostics.DiagnosticsExport.isSupported) {
         addRow(
             page = SettingsPage.Advanced,
@@ -684,6 +697,8 @@ internal fun settingsSearchEntries(
                         stringResource(Res.string.settings_playback_legacy_layout_description),
                     ),
                 )
+            }
+            if (!isDesktop && !TvMode.isTv) {
                 add(
                     PlaybackSearchRow(
                         "hold-to-speed",
@@ -1086,6 +1101,7 @@ internal fun settingsSearchEntries(
             icon = Icons.Rounded.Link,
         )
     }
+    additionalSettingsSearchRows().forEach { entries += it.toEntry() }
 
     return entries
 }

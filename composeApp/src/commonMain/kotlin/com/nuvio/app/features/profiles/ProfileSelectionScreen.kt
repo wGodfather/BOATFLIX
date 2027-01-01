@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.isDesktop
+import com.nuvio.app.core.auth.AuthRepository
+import com.nuvio.app.core.auth.isAnonymous
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.NuvioToastHost
@@ -76,6 +78,7 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.core.ui.tvFocusIndicationOrNull
 import com.nuvio.app.core.ui.tvFocusDown
+import com.nuvio.app.core.ui.tvInitialFocus
 
 @Composable
 fun ProfileSelectionScreen(
@@ -91,6 +94,8 @@ fun ProfileSelectionScreen(
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var pinDialogProfile by remember { mutableStateOf<NuvioProfile?>(null) }
+    var forgottenPinProfile by remember { mutableStateOf<NuvioProfile?>(null) }
+    val authState by AuthRepository.state.collectAsStateWithLifecycle()
     var isEditMode by remember { mutableStateOf(false) }
     var hoveredProfileIndex by remember { mutableStateOf<Int?>(null) }
     val contentFocus = remember { FocusRequester() }
@@ -212,7 +217,12 @@ fun ProfileSelectionScreen(
                 Spacer(modifier = Modifier.height(if (isTabletLayout) 28.dp else 48.dp))
 
                 val profiles = profileState.profiles
-                val items = profiles.size + if (isEditMode && profiles.size < MAX_PROFILES) 1 else 0
+                val showAddProfile = showsAddProfileCard(profiles.size, isEditMode, profileState.isLoaded)
+                val items = profiles.size + if (showAddProfile) 1 else 0
+                // TV: the remote starts on the profile used last, or on "Add Profile" when there is none yet.
+                val initialFocusIndex = profiles
+                    .indexOfFirst { it.profileIndex == profileState.activeProfile?.profileIndex }
+                    .coerceAtLeast(0)
 
                 if (isTabletLayout) {
                     Box(
@@ -233,6 +243,7 @@ fun ProfileSelectionScreen(
                                         isEditMode = isEditMode,
                                         animDelay = currentIndex * 80,
                                         enabled = interactionEnabled,
+                                        initialFocus = currentIndex == initialFocusIndex,
                                         onHoverChange = { isHovered -> updateHoveredProfile(profile, isHovered) },
                                         onClick = {
                                             onProfileClick(profile)
@@ -242,6 +253,7 @@ fun ProfileSelectionScreen(
                                     AddProfileCard(
                                         animDelay = currentIndex * 80,
                                         enabled = interactionEnabled,
+                                        initialFocus = profiles.isEmpty(),
                                         onClick = onAddProfile,
                                     )
                                 }
@@ -270,6 +282,7 @@ fun ProfileSelectionScreen(
                                                 isEditMode = isEditMode,
                                                 animDelay = currentIndex * 80,
                                                 enabled = interactionEnabled,
+                                                initialFocus = currentIndex == initialFocusIndex,
                                                 onHoverChange = { isHovered -> updateHoveredProfile(profile, isHovered) },
                                                 onClick = {
                                                     onProfileClick(profile)
@@ -279,6 +292,7 @@ fun ProfileSelectionScreen(
                                             AddProfileCard(
                                                 animDelay = currentIndex * 80,
                                                 enabled = interactionEnabled,
+                                                initialFocus = profiles.isEmpty(),
                                                 onClick = onAddProfile,
                                             )
                                         }
@@ -296,34 +310,36 @@ fun ProfileSelectionScreen(
 
                 Spacer(modifier = Modifier.height(if (isTabletLayout) 28.dp else 48.dp))
 
-                Box(
-                    modifier = Modifier
-                        .graphicsLayer { alpha = manageAlpha.value }
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(
-                            if (isEditMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                            else Color.Transparent,
+                if (profiles.isNotEmpty() || isEditMode) {
+                    Box(
+                        modifier = Modifier
+                            .graphicsLayer { alpha = manageAlpha.value }
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(
+                                if (isEditMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                else Color.Transparent,
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (isEditMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                                shape = RoundedCornerShape(24.dp),
+                            )
+                            .clickable(enabled = interactionEnabled) { isEditMode = !isEditMode }
+                            .padding(horizontal = 24.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = if (isEditMode) {
+                                stringResource(Res.string.action_done)
+                            } else {
+                                stringResource(Res.string.profile_manage_profiles)
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (isEditMode) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
                         )
-                        .border(
-                            width = 1.dp,
-                            color = if (isEditMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
-                            shape = RoundedCornerShape(24.dp),
-                        )
-                        .clickable(enabled = interactionEnabled) { isEditMode = !isEditMode }
-                        .padding(horizontal = 24.dp, vertical = 10.dp),
-                ) {
-                    Text(
-                        text = if (isEditMode) {
-                            stringResource(Res.string.action_done)
-                        } else {
-                            stringResource(Res.string.profile_manage_profiles)
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (isEditMode) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(if (isTabletLayout) 0.dp else 32.dp))
@@ -354,9 +370,25 @@ fun ProfileSelectionScreen(
                 }
             },
             onDismiss = { pinDialogProfile = null },
+            onForgotPin = if (authState.isAnonymous) {
+                {
+                    pinDialogProfile = null
+                    forgottenPinProfile = profile
+                }
+            } else {
+                null
+            },
         )
     }
+
+    forgottenPinProfile?.let { profile ->
+        ForgotPinDialog(profile = profile, onDismiss = { forgottenPinProfile = null })
+    }
 }
+
+/** With no profile yet, adding one is the only thing to do here; otherwise the card belongs to "Manage Profiles". */
+internal fun showsAddProfileCard(profileCount: Int, isEditMode: Boolean, isLoaded: Boolean): Boolean =
+    profileCount < MAX_PROFILES && (isEditMode || (profileCount == 0 && isLoaded))
 
 @Composable
 private fun ProfileAvatarCard(
@@ -364,6 +396,7 @@ private fun ProfileAvatarCard(
     isEditMode: Boolean,
     animDelay: Int,
     enabled: Boolean,
+    initialFocus: Boolean,
     onHoverChange: (Boolean) -> Unit,
     onClick: () -> Unit,
 ) {
@@ -427,6 +460,7 @@ private fun ProfileAvatarCard(
                     Modifier
                 },
             )
+            .then(if (initialFocus) Modifier.tvInitialFocus() else Modifier)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
@@ -549,6 +583,7 @@ private fun ProfileAvatarCard(
 private fun AddProfileCard(
     animDelay: Int,
     enabled: Boolean,
+    initialFocus: Boolean,
     onClick: () -> Unit,
 ) {
     val animAlpha = remember { Animatable(0f) }
@@ -577,6 +612,7 @@ private fun AddProfileCard(
                 translationY = animOffset.value
             }
             .clip(RoundedCornerShape(20.dp))
+            .then(if (initialFocus) Modifier.tvInitialFocus() else Modifier)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,

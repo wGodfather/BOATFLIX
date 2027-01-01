@@ -1,0 +1,17 @@
+<resources>
+    <string name="v151_sources_debrid_unauthorized">%1$s refused the request. Connect the account again in Settings.</string>
+    <string name="v151_sources_debrid_limit">The usage limit of %1$s is reached. Wait a while and try again.</string>
+    <string name="v151_sources_debrid_not_cached">This source is not ready on %1$s.</string>
+    <string name="v151_sources_debrid_file_missing">The video was not found in this source.</string>
+    <string name="v151_sources_torrent_instead_title">Play over the torrent network?</string>
+    <string name="v151_sources_torrent_instead_message">%1$s\n\nThis source can also be played directly over the torrent network. Other people in the network can then see your IP address.</string>
+    <string name="v151_sources_torrent_instead_confirm">Play</string>
+    <string name="v151_sources_filtered_not_cached">Not ready on the debrid service: %1$d</string>
+    <plurals name="v151_sources_hidden">
+        <item quantity="one">%1$d source is hidden</item>
+        <item quantity="other">%1$d sources are hidden</item>
+    </plurals>
+    <string name="v151_sources_hidden_section">Hidden sources</string>
+    <string name="v151_sources_non_torrent_hint">It stays on afterwards. You can change it under Settings, Streams.</string>
+    <string name="v151_sources_same_release">Same release as last time</string>
+</resources>

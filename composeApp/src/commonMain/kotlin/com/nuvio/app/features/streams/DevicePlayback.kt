@@ -13,7 +13,9 @@ enum class StreamVideoCodec { H264, H265, AV1, VP9 }
 internal data class StreamVideoFormat(val codec: StreamVideoCodec, val tenBit: Boolean, val width: Int)
 
 /** Null when the source states no codec, or several: without one there is nothing to ask the device about. */
-internal fun StreamItem.videoFormat(): StreamVideoFormat? {
+internal fun StreamItem.videoFormat(): StreamVideoFormat? = facts.videoFormat
+
+internal fun StreamItem.statedVideoFormat(): StreamVideoFormat? {
     val parsed = clientResolve?.stream?.raw?.parsed
     val text = (listOf(behaviorHints.filename, name, title, description, parsed?.codec, parsed?.bitDepth) + parsed?.hdr.orEmpty())
         .filterNotNull().joinToString(" ")

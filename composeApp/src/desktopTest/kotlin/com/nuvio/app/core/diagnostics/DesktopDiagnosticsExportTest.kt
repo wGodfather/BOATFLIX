@@ -75,6 +75,20 @@ class DesktopDiagnosticsExportTest {
     }
 
     @Test
+    fun the_engine_file_is_described_or_reported_missing() {
+        val bin = java.nio.file.Files.createTempDirectory("diagnostics-engine").toFile()
+        try {
+            assertEquals("missing", engineFileInfo(File(bin, "never-created")))
+            assertEquals("missing", engineFileInfo(bin))
+            val engine = File(bin, "windows-amd64/TorrServer.exe").apply { parentFile.mkdirs(); writeBytes(ByteArray(2048)) }
+            engine.setLastModified(1_800_000_000_000L)
+            assertEquals("windows-amd64/TorrServer.exe 2048 bytes 2027-01-15T08:00:00Z", engineFileInfo(bin))
+        } finally {
+            bin.deleteRecursively()
+        }
+    }
+
+    @Test
     fun the_suggested_file_name_is_a_dated_zip() {
         assertEquals(
             "boatflix-diagnostics-20261206-150405.zip",

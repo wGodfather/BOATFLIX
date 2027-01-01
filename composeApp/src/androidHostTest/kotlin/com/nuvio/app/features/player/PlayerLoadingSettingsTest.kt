@@ -50,6 +50,17 @@ class PlayerLoadingSettingsTest {
     }
 
     @Test
+    fun restoringTheSettingsKeepsAllowedAddonsAndPluginsApart() {
+        PlayerSettingsStorage.saveStreamAutoPlaySelectedAddons(setOf("addon"))
+        PlayerSettingsStorage.saveStreamAutoPlaySelectedPlugins(setOf("plugin"))
+
+        PlayerSettingsStorage.replaceFromSyncPayload(PlayerSettingsStorage.exportToSyncPayload())
+
+        assertEquals(setOf("addon"), PlayerSettingsStorage.loadStreamAutoPlaySelectedAddons())
+        assertEquals(setOf("plugin"), PlayerSettingsStorage.loadStreamAutoPlaySelectedPlugins())
+    }
+
+    @Test
     fun olderSyncedSettingsRestoreTheDefaultOnlyForTheActiveProfile() {
         val preferences = RuntimeEnvironment.getApplication()
             .getSharedPreferences("nuvio_player_settings", Context.MODE_PRIVATE)

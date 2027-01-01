@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v151_set_plugin_settings_title">%1$s ayarları</string>
+    <string name="v151_set_plugin_settings">Sağlayıcı ayarları</string>
+    <string name="v151_set_select_option">Seçin…</string>
+    <string name="v151_set_libmpv_gpu_next_description">Görüntüyü daha kaliteli işleyen yeni işleyici.</string>
+    <string name="v151_set_libmpv_gpu_description">GPU next ile görüntü sorunu yaşayan cihazlar için.</string>
+    <string name="v151_set_link_failed">Bu cihaz sayfayı açamadı. Adres: %1$s</string>
+    <string name="v151_set_home_reset_title">Ana sayfa düzeni sıfırlansın mı?</string>
+    <string name="v151_set_home_reset_message">Kataloglarınızın sırası, adları, görünürlüğü ve öne çıkan kaynakları varsayılana döner. Bu işlem geri alınamaz.</string>
+    <string name="v151_set_pin_repeat">Yeni PIN'i bir daha girin</string>
+    <string name="v151_set_pin_mismatch">Girdiğiniz iki PIN aynı değildi. Yeni bir PIN girin.</string>
+    <string name="v151_set_pin_local_note">PIN yalnızca bu cihazda saklanır. Unutursanız profil ancak verileri silinerek yeniden açılabilir.</string>
+    <string name="v151_set_pin_forgot_title">PIN'i mi unuttunuz?</string>
+    <string name="v151_set_pin_forgot_profile">"%1$s" profilinin PIN'i görülemez ve sıfırlanamaz. Bu profili silip yeniden oluşturabilirsiniz: kitaplığı, izleme geçmişi, indirdikleri ve ayarları silinir. Diğer profiller olduğu gibi kalır.</string>
+    <string name="v151_set_pin_forgot_first_profile">"%1$s" profilinin PIN'i görülemez ve sıfırlanamaz; ilk profil tek başına silinemez. Tek yol, bu cihazdaki bütün BOATFLIX verilerini silip baştan başlamaktır: tüm profiller, kitaplık, izleme geçmişi, eklentiler ve ayarlar silinir. İndirilen videolar kalır. Yedek dosyanız varsa sonra geri yükleyebilirsiniz.</string>
+    <string name="v151_set_profile_color_title">Renk seçin</string>
+    <string name="v151_set_profile_color_description">Adın ilk harfini taşıyan daire bu renkte olur.</string>
+    <string name="v151_set_scale_title">Arayüz boyutu</string>
+    <string name="v151_set_scale_description">Penceredeki her şeyi büyütür veya küçültür. Ctrl ile +, − ve 0 tuşları da aynı işi yapar.</string>
+    <string name="v151_set_scale_value">%%1$d</string>
+    <string name="v151_set_scale_smaller">Küçült</string>
+    <string name="v151_set_scale_larger">Büyüt</string>
+</resources>

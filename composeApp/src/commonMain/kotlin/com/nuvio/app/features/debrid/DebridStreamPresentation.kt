@@ -60,7 +60,8 @@ object DebridStreamPresentation {
             ))
         }
 
-    private val StreamItem.isUncachedDebridStream: Boolean
+    /** A torrent the linked service does not have ready: kept off the list, see [apply]. */
+    internal val StreamItem.isUncachedDebridStream: Boolean
         get() = isInstalledAddonStream &&
             DebridProviders.byId(debridCacheStatus?.providerId)?.supports(DebridProviderCapability.LocalTorrentCacheCheck) == true &&
             debridCacheStatus?.state == StreamDebridCacheState.NOT_CACHED

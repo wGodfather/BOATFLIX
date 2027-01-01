@@ -3,6 +3,7 @@ package com.nuvio.app.features.debrid
 import com.nuvio.app.features.streams.StreamClientResolve
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class DebridFileSelectorTest {
     @Test
@@ -161,6 +162,67 @@ class DebridFileSelectorTest {
         )
 
         assertEquals("large.mkv", selected?.path)
+    }
+
+    @Test
+    fun `an episode is read from the file and its folder`() {
+        val pack = (1..10).map { number ->
+            val name = "Show/Season 1/${number.toString().padStart(2, '0')} - Title.mkv"
+            PremiumizeDirectDownloadFileDto(path = name, size = 1_000L * number, link = "https://pm/$number")
+        }
+        fun selected(episode: Int, season: Int = 1) = PremiumizeDirectDownloadFileSelector()
+            .selectFile(files = pack, resolve = resolve(), season = season, episode = episode)?.link
+
+        assertEquals("https://pm/3", selected(3))
+        // Not in the pack: nothing, never the largest file.
+        assertNull(selected(11))
+        assertNull(selected(3, season = 2))
+    }
+
+    @Test
+    fun `an episode number is not part of a longer one`() {
+        val files = listOf(
+            TorboxTorrentFileDto(id = 1, name = "Show/Show.1x10.mkv", size = 1),
+            TorboxTorrentFileDto(id = 2, name = "Show/Show.S01E100.mkv", size = 1),
+            TorboxTorrentFileDto(id = 3, name = "Show/Show.1x1.mkv", size = 1),
+        )
+        fun selected(episode: Int) = TorboxFileSelector().selectFile(files, resolve(), season = 1, episode = episode)?.id
+
+        assertEquals(3, selected(1))
+        assertEquals(1, selected(10))
+        assertNull(selected(5))
+    }
+
+    @Test
+    fun `of several versions of an episode the named one is chosen`() {
+        val files = listOf(
+            TorboxTorrentFileDto(id = 1, name = "Show/a/Show.S01E02.720p.mkv", size = 1),
+            TorboxTorrentFileDto(id = 2, name = "Show/b/Show.S01E02.1080p.mkv", size = 2),
+        )
+        fun selected(filename: String?) = TorboxFileSelector()
+            .selectFile(files, resolve(filename = filename), season = 1, episode = 2)?.id
+
+        assertEquals(2, selected("Show.S01E02.1080p.mkv"))
+        assertEquals(1, selected(null))
+        assertEquals(1, selected("Show.S01E03.mkv")) // A stale name cannot change the episode.
+    }
+
+    @Test
+    fun `a video without an extension still counts`() {
+        val files = listOf(TorboxTorrentFileDto(id = 4, name = "Show.S01E02", mimeType = "video/x-matroska", size = 1))
+        assertEquals(4, TorboxFileSelector().selectFile(files, resolve(), season = 1, episode = 2)?.id)
+    }
+
+    @Test
+    fun `a short or non-Latin file name does not match every source name`() {
+        val files = listOf(
+            PremiumizeDirectDownloadFileDto(path = "1.mkv", size = 1, link = "https://pm/1"),
+            PremiumizeDirectDownloadFileDto(path = "Фильм.mkv", size = 2, link = "https://pm/2"),
+            PremiumizeDirectDownloadFileDto(path = "Movie.2021.1080p.mkv", size = 3, link = "https://pm/3"),
+        )
+        val selected = PremiumizeDirectDownloadFileSelector()
+            .selectFile(files, resolve(filename = "Movie.2021.1080p.GRP.mkv"), season = null, episode = null)
+        assertEquals("https://pm/3", selected?.link)
     }
 
     private fun resolve(

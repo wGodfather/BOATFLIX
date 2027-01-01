@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v151_dat_history_title">Recently watched</string>
+    <string name="v151_dat_history_empty_title">Nothing watched yet</string>
+    <string name="v151_dat_history_empty_message">Films and episodes you watch are listed here by day.</string>
+    <string name="v151_dat_yesterday">Yesterday</string>
+    <string name="v151_dat_day_with_year">%1$s, %2$d</string>
+    <string name="v151_dat_episode_range">%1$s – %2$s</string>
+    <string name="v151_dat_episode_count">%1$d episodes</string>
+    <string name="v151_dat_percent_watched">%1$d% watched</string>
+    <string name="v151_dat_removed_from_continue_watching">Removed from Continue Watching</string>
+    <string name="v151_dat_undo">Undo</string>
+    <string name="v151_dat_new_episode">New episode: %1$s %2$s</string>
+    <string name="v151_dat_new_episodes">%1$d new episodes of shows you follow</string>
+    <string name="v151_dat_open_calendar">Open calendar</string>
+</resources>

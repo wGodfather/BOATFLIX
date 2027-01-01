@@ -64,6 +64,17 @@ internal object DesktopPlayerPictureInPicture {
         if (isEnabled) restoreOnEdt() else enterOnEdt()
     }
 
+    /**
+     * A new native player (next episode, retry) always appears in the main window. While the small window is open
+     * the picture belongs there; without this only the sound went on.
+     */
+    fun onPlayerCreated(player: NativePlayerController) = onEdt {
+        val window = pipWindow
+        if (window == null || !isEnabled || controller !== player) return@onEdt
+        val moved = player.reparentSurface(window.videoHolderPanel)
+        log.d { "moved new player into the PiP window success=$moved" }
+    }
+
     fun clear() = onEdt {
         if (transition || !isEnabled) return@onEdt
         restoreOnEdt()

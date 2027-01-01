@@ -47,6 +47,7 @@ internal fun isProgressOnlyDownloadChange(before: DownloadItem, after: DownloadI
         downloadSpeedBytesPerSecond = after.downloadSpeedBytesPerSecond,
         speedUpdatedAtEpochMs = after.speedUpdatedAtEpochMs,
         waitingForPlayback = after.waitingForPlayback,
+        waitingForInternet = after.waitingForInternet,
     )
 
 internal fun shouldPersistDownloads(progressOnly: Boolean, nowEpochMs: Long, lastPersistAtEpochMs: Long): Boolean =
@@ -63,6 +64,8 @@ internal data class DownloadRetryBudget(
     val failuresWithoutProgress: Int = 0,
     /** The most bytes any earlier attempt reported. */
     val bestBytes: Long = 0L,
+    /** Waits for the internet since the last progress. */
+    val outages: Int = 0,
 )
 
 /**
@@ -79,7 +82,11 @@ internal fun nextDownloadRetryBudget(
     val madeProgress = reachedBytes > maxOf(startBytes, budget.bestBytes)
     val failures = if (madeProgress) 0 else budget.failuresWithoutProgress + 1
     if (failures >= MaxDownloadFailuresWithoutProgress) return null
-    return DownloadRetryBudget(failures, maxOf(budget.bestBytes, reachedBytes))
+    return DownloadRetryBudget(
+        failuresWithoutProgress = failures,
+        bestBytes = maxOf(budget.bestBytes, reachedBytes),
+        outages = if (madeProgress) 0 else budget.outages,
+    )
 }
 
 /** Pause before the next automatic attempt: 5 s after progress, then 10 s, 20 s, ..., at most 60 s. */

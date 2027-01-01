@@ -246,7 +246,10 @@ fun NuvioTheme(
 
     val density = LocalDensity.current
     val effectiveDesktopUiScale = if (isDesktop) {
-        desktopUiScale.coerceIn(NuvioDesktopMinUiScale, NuvioDesktopMaxUiScale)
+        desktopUiScale.coerceIn(
+            NuvioDesktopMinUiScale * MIN_INTERFACE_SCALE_PERCENT / 100f,
+            NuvioDesktopMaxUiScale * MAX_INTERFACE_SCALE_PERCENT / 100f,
+        )
     } else {
         NuvioDesktopMinUiScale
     }

@@ -22,8 +22,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material3.BasicAlertDialog
@@ -76,6 +78,7 @@ fun PinEntryDialog(
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var isVerifying by remember { mutableStateOf(false) }
+    var hasFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val focusRequester = remember { FocusRequester() }
@@ -102,6 +105,7 @@ fun PinEntryDialog(
                             getString(Res.string.pin_incorrect)
                         }
                         pin = ""
+                        hasFailed = true
                     }
                     isVerifying = false
                 }
@@ -150,7 +154,8 @@ fun PinEntryDialog(
             shape = RoundedCornerShape(24.dp),
         ) {
             Column(
-                modifier = Modifier.padding(24.dp),
+                // The keypad is taller than a phone in landscape.
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -164,6 +169,7 @@ fun PinEntryDialog(
                     text = profileName,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
 
                 Spacer(modifier = Modifier.height(28.dp))
@@ -197,7 +203,7 @@ fun PinEntryDialog(
                     onBackspace = ::deleteDigit,
                 )
 
-                if (onForgotPin != null) {
+                if (onForgotPin != null && hasFailed) {
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = stringResource(Res.string.pin_forgot),

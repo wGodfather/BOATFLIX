@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioAsyncImage
 import com.nuvio.app.core.ui.TvMode
 import nuvio.composeapp.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -115,6 +116,7 @@ private fun DownloadDetail(label: String, value: String) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DownloadsOverview(state: DownloadsUiState) {
     Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -131,6 +133,36 @@ internal fun DownloadsOverview(state: DownloadsUiState) {
             }
             Text(stringResource(Res.string.downloads_received_total, formatDownloadBytes(state.items.sumOf { it.downloadedBytes })),
                 style = MaterialTheme.typography.labelLarge)
+            val actions = downloadBulkActions(state.items, DownloadsPlatformOptions.limitsConcurrentDownloads)
+            if (actions.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                actions.forEach { action ->
+                    TextButton(onClick = action.perform, modifier = Modifier.testTag("download-bulk-${action.name}")) {
+                        Text(stringResource(action.label))
+                    }
+                }
+            }
         }
+    }
+}
+
+/** One button for several downloads at once; a single one has its own button in its row. */
+internal enum class DownloadBulkAction(val label: StringResource, val perform: () -> Unit) {
+    PauseAll(Res.string.v151_dwn_pause_all, DownloadsRepository::pauseActiveDownloads),
+    ResumeAll(Res.string.v151_dwn_resume_all, DownloadsRepository::resumePausedDownloads),
+    RetryFailed(Res.string.v151_dwn_retry_failed, DownloadsRepository::retryFailedDownloads),
+}
+
+/** Without a queue ([limited] false) everything starts at the same time, each torrent with its own engine. */
+private const val MaxBulkStartsWithoutQueue = 3
+
+internal fun downloadBulkActions(items: List<DownloadItem>, limited: Boolean): List<DownloadBulkAction> {
+    fun offersStart(status: DownloadStatus): Boolean =
+        items.count { it.status == status }.let { it >= 2 && (limited || it <= MaxBulkStartsWithoutQueue) }
+    return buildList {
+        if (items.count { it.status == DownloadStatus.Downloading || it.status == DownloadStatus.Queued } >= 2) {
+            add(DownloadBulkAction.PauseAll)
+        }
+        if (offersStart(DownloadStatus.Paused)) add(DownloadBulkAction.ResumeAll)
+        if (offersStart(DownloadStatus.Failed)) add(DownloadBulkAction.RetryFailed)
     }
 }

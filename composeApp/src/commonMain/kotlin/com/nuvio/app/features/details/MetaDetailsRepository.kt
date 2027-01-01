@@ -11,6 +11,7 @@ import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.features.mdblist.MdbListMetadataService
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
+import com.nuvio.app.features.tmdb.TmdbEnrichedMeta
 import com.nuvio.app.features.tmdb.TmdbMetadataService
 import com.nuvio.app.features.tmdb.TmdbService
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
@@ -21,10 +22,13 @@ import com.nuvio.app.features.trakt.MoreLikeThisSourcePreference
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.trakt.shouldUseTraktMoreLikeThis
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
+import com.nuvio.app.features.watchprogress.WatchProgressClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,12 +40,35 @@ import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
+/** Runs [block]; when it takes longer than [interimAfterMs], [publishInterim] is called once in the meantime. */
+internal suspend fun <T> runWithInterimResult(
+    interimAfterMs: Long,
+    publishInterim: () -> Unit,
+    block: suspend () -> T,
+): T = coroutineScope {
+    val interim = launch {
+        delay(interimAfterMs)
+        publishInterim()
+    }
+    try {
+        block()
+    } finally {
+        interim.cancel()
+    }
+}
+
 object MetaDetailsRepository {
     private data class CachedMetaEntry(
         val baseMeta: MetaDetails,
         val metaScreenMeta: MetaDetails? = null,
         val metaScreenSettingsFingerprint: String? = null,
-    )
+        val loadedAtMs: Long = WatchProgressClock.nowEpochMs(),
+        /** False when TMDB could not be asked: the page is shown, but asked for again soon. */
+        val isComplete: Boolean = true,
+    ) {
+        val isFresh: Boolean
+            get() = isDetailsDataFresh(loadedAtMs, WatchProgressClock.nowEpochMs(), isComplete)
+    }
 
     private val log = Logger.withTag("MetaDetailsRepo")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -61,18 +88,25 @@ object MetaDetailsRepository {
         val mdbListSettings = MdbListSettingsRepository.snapshot()
         val metaScreenSettingsFingerprint = buildMetaScreenSettingsFingerprint(mdbListSettings)
 
-        cachedMetaByRequestKey[requestKey]?.let { cachedEntry ->
+        val cachedOrStaleEntry = cachedMetaByRequestKey[requestKey]
+        cachedOrStaleEntry?.takeIf { it.isFresh }?.let { cachedEntry ->
             cachedEntry.metaScreenMeta
                 ?.takeIf { cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint }
                 ?.let { cachedMeta ->
-                    _uiState.value = MetaDetailsUiState(meta = cachedMeta.withUnreleasedFilter())
+                    _uiState.value = MetaDetailsUiState(
+                        meta = cachedMeta.withUnreleasedFilter(),
+                        requestKey = requestKey,
+                    )
                     activeRequestKey = requestKey
                     return
                 }
 
             val cachedBaseMeta = cachedEntry.baseMeta
             if (!shouldEnrichForMetaScreen(cachedBaseMeta, id, mdbListSettings)) {
-                _uiState.value = MetaDetailsUiState(meta = cachedBaseMeta.withUnreleasedFilter())
+                _uiState.value = MetaDetailsUiState(
+                    meta = cachedBaseMeta.withUnreleasedFilter(),
+                    requestKey = requestKey,
+                )
                 activeRequestKey = requestKey
                 return
             }
@@ -86,6 +120,7 @@ object MetaDetailsRepository {
             _uiState.value = MetaDetailsUiState(
                 isLoading = true,
                 meta = cachedBaseMeta,
+                requestKey = requestKey,
             )
 
             activeLoadJob = scope.launch {
@@ -100,13 +135,19 @@ object MetaDetailsRepository {
                     )
                 }
                 if (activeRequestKey != requestKey) return@launch
-                _uiState.value = MetaDetailsUiState(meta = enrichedMeta.withUnreleasedFilter())
+                _uiState.value = MetaDetailsUiState(
+                    meta = enrichedMeta.withUnreleasedFilter(),
+                    requestKey = requestKey,
+                )
                 activeRequestKey = requestKey
             }
             return
         }
 
-        if (currentState.meta?.type == type && currentState.meta.id == id && !currentState.isLoading) {
+        if (
+            cachedOrStaleEntry == null &&
+            currentState.meta?.type == type && currentState.meta.id == id && !currentState.isLoading
+        ) {
             log.d { "Skipping reload for cached meta — type=$type id=$id" }
             activeRequestKey = requestKey
             return
@@ -118,13 +159,31 @@ object MetaDetailsRepository {
         }
 
         activeRequestKey = requestKey
-        _uiState.value = MetaDetailsUiState(isLoading = true)
+        _uiState.value = MetaDetailsUiState(
+            isLoading = true,
+            // Older than it should be, but better than an empty page until the new one is here.
+            meta = cachedOrStaleEntry?.let { it.metaScreenMeta ?: it.baseMeta }?.withUnreleasedFilter(),
+            requestKey = requestKey,
+        )
 
         activeLoadJob = scope.launch {
+            // Asked together with the addon instead of after it.
+            val tmdbWarmUp = launch(Dispatchers.Default) {
+                try {
+                    withTimeoutOrNull(TMDB_ENRICH_TIMEOUT_MS) {
+                        TmdbMetadataService.warm(type = type, id = id, settings = TmdbSettingsRepository.snapshot())
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    log.w(error) { "TMDB could not be asked early for $requestKey" }
+                }
+            }
             val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
             val manifests = findReadyMetaManifests(type = type, id = metaLookupId)
 
             if (manifests.isEmpty()) {
+                tmdbWarmUp.join()
                 val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
                 if (tmdbMeta != null) {
                     publishLoadedMeta(
@@ -140,10 +199,13 @@ object MetaDetailsRepository {
 
                 if (activeRequestKey != requestKey) return@launch
                 log.w { "No addon provides meta for type=$type id=$id" }
-                _uiState.value = MetaDetailsUiState(
-                    errorMessage = getString(Res.string.details_no_addon_meta),
-                )
-                activeRequestKey = null
+                if (!keepOlderPage(requestKey, cachedOrStaleEntry)) {
+                    _uiState.value = MetaDetailsUiState(
+                        errorMessage = getString(Res.string.details_no_addon_meta),
+                        requestKey = requestKey,
+                    )
+                    activeRequestKey = null
+                }
                 return@launch
             }
 
@@ -159,11 +221,13 @@ object MetaDetailsRepository {
                         fallbackItemType = type,
                         mdbListSettings = mdbListSettings,
                         metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
+                        tmdbWarmUp = tmdbWarmUp,
                     )
                     return@launch
                 }
             }
 
+            tmdbWarmUp.join()
             val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
             if (tmdbMeta != null) {
                 publishLoadedMeta(
@@ -178,11 +242,26 @@ object MetaDetailsRepository {
             }
 
             if (activeRequestKey != requestKey) return@launch
-            _uiState.value = MetaDetailsUiState(
-                errorMessage = getString(Res.string.details_load_failed_all_addons),
-            )
-            activeRequestKey = null
+            if (!keepOlderPage(requestKey, cachedOrStaleEntry)) {
+                _uiState.value = MetaDetailsUiState(
+                    errorMessage = getString(Res.string.details_load_failed_all_addons),
+                    requestKey = requestKey,
+                )
+                activeRequestKey = null
+            }
         }
+    }
+
+    /** A refresh that failed leaves the page as it was; it is tried again when the page is opened a while later. */
+    private fun keepOlderPage(requestKey: String, olderEntry: CachedMetaEntry?): Boolean {
+        if (olderEntry == null) return false
+        cachedMetaByRequestKey[requestKey] =
+            olderEntry.copy(loadedAtMs = WatchProgressClock.nowEpochMs(), isComplete = false)
+        _uiState.value = MetaDetailsUiState(
+            meta = (olderEntry.metaScreenMeta ?: olderEntry.baseMeta).withUnreleasedFilter(),
+            requestKey = requestKey,
+        )
+        return true
     }
 
     fun peek(type: String, id: String): MetaDetails? {
@@ -205,9 +284,19 @@ object MetaDetailsRepository {
         _uiState.value = MetaDetailsUiState()
     }
 
+    /** Also under the title's own id: a page opened by its TMDB id is asked for by the IMDb id afterwards. */
+    private fun remember(requestKey: String, entry: CachedMetaEntry) {
+        cachedMetaByRequestKey[requestKey] = entry
+        cachedMetaByRequestKey["${entry.baseMeta.type}:${entry.baseMeta.id}"] = entry
+    }
+
     suspend fun fetch(type: String, id: String, cacheResult: Boolean = true): MetaDetails? {
         val requestKey = "$type:$id"
-        cachedMetaByRequestKey[requestKey]?.let { return it.baseMeta }
+        val cachedOrStaleEntry = cachedMetaByRequestKey[requestKey]
+        // Only the addon's part is asked for here; a missing TMDB part is no reason to ask the addon again.
+        cachedOrStaleEntry
+            ?.takeIf { isDetailsDataFresh(it.loadedAtMs, WatchProgressClock.nowEpochMs(), isComplete = true) }
+            ?.let { return it.baseMeta }
 
         val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
         val manifests = findReadyMetaManifests(type = type, id = metaLookupId)
@@ -228,13 +317,16 @@ object MetaDetailsRepository {
             if (cacheResult) {
                 cachedMetaByRequestKey[requestKey] = CachedMetaEntry(baseMeta = result)
             }
-        }
+        } ?: cachedOrStaleEntry?.baseMeta
     }
 
     private const val FETCH_TIMEOUT_MS = 5_000L
     private const val METADATA_PROVIDER_READY_TIMEOUT_MS = 10_000L
     private const val TMDB_ENRICH_TIMEOUT_MS = 20_000L
     private const val MDBLIST_ENRICH_TIMEOUT_MS = 5_000L
+
+    /** How long a loaded page waits for its TMDB part before it is shown without it. */
+    private const val ENRICHMENT_GRACE_MS = 700L
 
     private suspend fun tryFetchMeta(
         manifest: AddonManifest,
@@ -353,37 +445,47 @@ object MetaDetailsRepository {
         fallbackItemType: String,
         mdbListSettings: com.nuvio.app.features.mdblist.MdbListSettings,
         metaScreenSettingsFingerprint: String,
+        tmdbWarmUp: Job? = null,
     ) {
         if (activeRequestKey != requestKey) return
-        val cachedEntry = CachedMetaEntry(baseMeta = meta)
-        cachedMetaByRequestKey[requestKey] = cachedEntry
+        remember(requestKey, CachedMetaEntry(baseMeta = meta))
 
         if (!shouldEnrichForMetaScreen(meta, fallbackItemId, mdbListSettings)) {
-            _uiState.value = MetaDetailsUiState(meta = meta.withUnreleasedFilter())
+            _uiState.value = MetaDetailsUiState(meta = meta.withUnreleasedFilter(), requestKey = requestKey)
             activeRequestKey = requestKey
             return
         }
 
-        _uiState.value = MetaDetailsUiState(
-            isLoading = true,
-            meta = meta,
-        )
-        val enrichedMeta = withContext(Dispatchers.Default) {
-            enrichForMetaScreen(
-                requestKey = requestKey,
-                meta = meta,
-                fallbackItemId = fallbackItemId,
-                fallbackItemType = fallbackItemType,
-                settings = mdbListSettings,
-                settingsFingerprint = metaScreenSettingsFingerprint,
-            )
+        // The TMDB part usually is moments away. Showing the addon's page first would draw the whole page twice and
+        // change its title and pictures under the viewer's eyes, so the page waits for it, but only briefly. A page
+        // that already shows something (older data) waits for the finished one.
+        val waitingState = _uiState.value
+        val enrichedMeta = runWithInterimResult(
+            interimAfterMs = ENRICHMENT_GRACE_MS,
+            publishInterim = {
+                if (activeRequestKey == requestKey && waitingState.meta == null) {
+                    // Only while nothing better was published in the meantime.
+                    _uiState.compareAndSet(
+                        waitingState,
+                        MetaDetailsUiState(isLoading = true, meta = meta, requestKey = requestKey),
+                    )
+                }
+            },
+        ) {
+            withContext(Dispatchers.Default) {
+                enrichForMetaScreen(
+                    requestKey = requestKey,
+                    meta = meta,
+                    fallbackItemId = fallbackItemId,
+                    fallbackItemType = fallbackItemType,
+                    settings = mdbListSettings,
+                    settingsFingerprint = metaScreenSettingsFingerprint,
+                    tmdbWarmUp = tmdbWarmUp,
+                )
+            }
         }
-        cachedMetaByRequestKey[requestKey] = cachedEntry.copy(
-            metaScreenMeta = enrichedMeta,
-            metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
-        )
         if (activeRequestKey != requestKey) return
-        _uiState.value = MetaDetailsUiState(meta = enrichedMeta.withUnreleasedFilter())
+        _uiState.value = MetaDetailsUiState(meta = enrichedMeta.withUnreleasedFilter(), requestKey = requestKey)
         activeRequestKey = requestKey
     }
 
@@ -394,11 +496,16 @@ object MetaDetailsRepository {
         fallbackItemType: String,
         settings: com.nuvio.app.features.mdblist.MdbListSettings,
         settingsFingerprint: String,
+        tmdbWarmUp: Job? = null,
     ): MetaDetails {
-        val tmdbMeta = withTimeoutOrNull(TMDB_ENRICH_TIMEOUT_MS) {
-            TmdbMetadataService.enrichMeta(meta, fallbackItemId, TmdbSettingsRepository.snapshot())
-        } ?: meta
-        if (activeRequestKey == requestKey) _uiState.value = MetaDetailsUiState(meta = tmdbMeta.withUnreleasedFilter())
+        val tmdbResult = withTimeoutOrNull(TMDB_ENRICH_TIMEOUT_MS) {
+            tmdbWarmUp?.join()
+            TmdbMetadataService.enrichMetaWithStatus(meta, fallbackItemId, TmdbSettingsRepository.snapshot())
+        } ?: TmdbEnrichedMeta(meta, isComplete = false)
+        val tmdbMeta = tmdbResult.meta
+        if (activeRequestKey == requestKey) {
+            _uiState.value = MetaDetailsUiState(meta = tmdbMeta.withUnreleasedFilter(), requestKey = requestKey)
+        }
         val mdbListEnrichedMeta = withTimeoutOrNull(MDBLIST_ENRICH_TIMEOUT_MS) {
             MdbListMetadataService.enrichMeta(
                 meta = tmdbMeta,
@@ -412,16 +519,15 @@ object MetaDetailsRepository {
             fallbackItemType = fallbackItemType,
         )
 
-        cachedMetaByRequestKey[requestKey] = cachedMetaByRequestKey[requestKey]
-            ?.copy(
-                metaScreenMeta = enrichedMeta,
-                metaScreenSettingsFingerprint = settingsFingerprint,
-            )
-            ?: CachedMetaEntry(
+        remember(
+            requestKey,
+            CachedMetaEntry(
                 baseMeta = meta,
                 metaScreenMeta = enrichedMeta,
                 metaScreenSettingsFingerprint = settingsFingerprint,
-            )
+                isComplete = tmdbResult.isComplete,
+            ),
+        )
 
         return enrichedMeta
     }

@@ -174,5 +174,9 @@ private fun customSchemeToHttpsUrl(url: String, scheme: String): String? {
         ?.substring(prefix.length)
         ?.takeIf { it.isNotBlank() && !it.startsWith("/") }
         ?: return null
-    return "https://$rest"
+    // "known.example@other.example" goes to other.example: such a link only serves to mislead.
+    return "https://$rest".takeIf { address -> addonLinkHost(address).none { it == '@' || it == '\\' } }
 }
+
+/** Host and port of an addon address, for the question whether to install it. */
+internal fun addonLinkHost(url: String): String = url.substringAfter("://").takeWhile { it !in "/?#" }

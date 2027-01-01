@@ -363,7 +363,8 @@ object TraktAuthRepository : TrackingAuthProvider {
                 throw error
             } catch (error: Throwable) {
                 log.w { "Failed to poll Trakt device authorization: ${error.message}" }
-                TraktDeviceTokenResult.Failed(null)
+                // No answer is not a refusal: keep asking until the code expires.
+                TraktDeviceTokenResult.Pending
             }
 
             if (!isCurrentDeviceAuthorization(profileId, generation, deviceCode)) return

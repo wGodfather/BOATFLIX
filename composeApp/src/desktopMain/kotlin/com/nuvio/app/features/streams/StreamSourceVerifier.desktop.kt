@@ -38,6 +38,10 @@ internal actual object StreamSourceVerifier {
     private val torrentPermits = Semaphore(2)
     private val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build()
     private val contexts = java.util.concurrent.ConcurrentHashMap<String, StreamVerificationContext>()
+    /** When the title lookup last failed. A failure is asked again later instead of being kept for the session. */
+    private val failedLookups = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    internal var metadataBaseUrl = "https://v3-cinemeta.strem.io"
+    internal var failedLookupPauseMs = 60_000L
     private data class CacheEntry(val stream: StreamItem, val checkedAt: Long)
     private val cache = java.util.concurrent.ConcurrentHashMap<String, CacheEntry>()
     /** Per show: how many episodes each season lists, for the running episode number anime releases use. */
@@ -94,15 +98,19 @@ internal actual object StreamSourceVerifier {
         if (existing != null) return context.copy(titles = (context.titles + existing.titles).distinct(), year = context.year ?: existing.year,
             runtimeMinutes = context.runtimeMinutes ?: existing.runtimeMinutes,
             absoluteEpisode = context.absoluteEpisode ?: absoluteEpisode(seasonEpisodeCounts[key], context.season, context.episode))
+        // Every source waits for this lookup, so a server that just failed is not waited for again right away.
+        failedLookups[key]?.let { if (System.currentTimeMillis() - it in 0 until failedLookupPauseMs) return context }
+        var found = false
         val enriched = try {
             val type = if (context.type == "movie") "movie" else "series"
-            val request = HttpRequest.newBuilder(URI.create("https://v3-cinemeta.strem.io/meta/$type/$imdb.json"))
+            val request = HttpRequest.newBuilder(URI.create("$metadataBaseUrl/meta/$type/$imdb.json"))
                 .timeout(Duration.ofSeconds(10)).GET().build()
             val response = runInterruptible(Dispatchers.IO) { client.send(request, HttpResponse.BodyHandlers.ofString()) }
             val meta = if (response.statusCode() == 200) (Json.parseToJsonElement(response.body()).jsonObject["meta"] as? JsonObject) else null
             val counts = (meta?.get("videos") as? JsonArray)
                 ?.mapNotNull { (it as? JsonObject)?.text("season")?.toIntOrNull() }?.groupingBy { it }?.eachCount()
             if (!counts.isNullOrEmpty()) seasonEpisodeCounts[key] = counts
+            found = meta != null
             context.copy(
                 titles = (context.titles + listOfNotNull(meta?.text("name"), meta?.text("originalName"), meta?.text("originalTitle"))).distinct(),
                 year = context.year ?: meta?.text("year")?.take(4)?.toIntOrNull(),
@@ -110,7 +118,7 @@ internal actual object StreamSourceVerifier {
                 absoluteEpisode = context.absoluteEpisode ?: absoluteEpisode(counts, context.season, context.episode),
             )
         } catch (error: CancellationException) { throw error } catch (_: Exception) { context }
-        contexts[key] = enriched
+        if (found) { contexts[key] = enriched; failedLookups.remove(key) } else failedLookups[key] = System.currentTimeMillis()
         return enriched
     }
 

@@ -61,9 +61,10 @@ internal suspend fun prepareStreamForListing(
     return if (stream.hasCompleteTorrentListingMetadata(current, thresholds)) stream else verify(stream, current)
 }
 
+private val streamSizeLabel = Regex("(?i)([0-9]+(?:[.,][0-9]+)?)\\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|B)\\b")
+
 internal fun parseStreamSizeBytes(text: String?): Long? {
-    val match = Regex("(?i)([0-9]+(?:[.,][0-9]+)?)\\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|B)\\b")
-        .find(text.orEmpty()) ?: return null
+    val match = streamSizeLabel.find(text.orEmpty()) ?: return null
     val value = match.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
     val factor = when (match.groupValues[2].uppercase()) {
         "TB", "TIB" -> 1_099_511_627_776.0
@@ -75,7 +76,9 @@ internal fun parseStreamSizeBytes(text: String?): Long? {
     return (value * factor).takeIf { it.isFinite() && it > 0 && it < Long.MAX_VALUE.toDouble() }?.toLong()
 }
 
-internal fun StreamItem.displaySizeBytes(): Long =
+internal fun StreamItem.displaySizeBytes(): Long = facts.sizeBytes
+
+internal fun StreamItem.statedSizeBytes(): Long =
     verifiedMedia?.sizeBytes?.takeIf { it > 0 }
         ?: behaviorHints.videoSize?.takeIf { it > 0 }
         ?: clientResolve?.stream?.raw?.size?.takeIf { it > 0 }
@@ -84,13 +87,17 @@ internal fun StreamItem.displaySizeBytes(): Long =
         ?: parseStreamSizeBytes(streamLabel)
         ?: 0L
 
-internal fun StreamItem.displayResolution(): Int {
+internal fun StreamItem.displayResolution(): Int = facts.resolutionWidth
+
+internal fun StreamItem.statedResolutionWidth(): Int {
     verifiedMedia?.let { return it.width } // Width handles cinematic aspect ratios without mislabelling 4K.
     return labelResolutionWidth(listOfNotNull(clientResolve?.stream?.raw?.parsed?.resolution, behaviorHints.filename, name, title, description).joinToString(" "))
 }
 
 /** See [labelQualityRank]: a cam-type release is below an unknown one. */
-internal fun StreamItem.displayQualityRank(): Int =
+internal fun StreamItem.displayQualityRank(): Int = facts.qualityRank
+
+internal fun StreamItem.statedQualityRank(): Int =
     labelQualityRank(listOfNotNull(behaviorHints.filename, name, title, description, clientResolve?.stream?.raw?.parsed?.quality).joinToString(" "))
 
 internal fun List<StreamItem>.sortedBySizeAndQuality(): List<StreamItem> =

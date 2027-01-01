@@ -27,6 +27,7 @@ import com.nuvio.app.core.ui.NativeProfileSwitcherController
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.BoatflixIntro
 import com.nuvio.app.core.ui.addPlatformImageComponents
+import com.nuvio.app.core.ui.InterfaceScale
 import com.nuvio.app.core.ui.desktopUiScaleForWindow
 import com.nuvio.app.core.ui.platformProvidesImageLoader
 import com.nuvio.app.features.settings.ThemeSettingsRepository
@@ -140,13 +141,14 @@ internal fun AppEnvironment(content: @Composable () -> Unit) {
     }.collectAsStateWithLifecycle()
 
     val customThemeColors by ThemeSettingsRepository.customThemeColors.collectAsStateWithLifecycle()
+    val interfaceScale by InterfaceScale.percent.collectAsStateWithLifecycle()
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         NuvioTheme(
             appTheme = selectedTheme,
             amoled = amoledEnabled,
             customThemeColors = customThemeColors,
-            desktopUiScale = desktopUiScaleForWindow(maxWidth.value, maxHeight.value),
+            desktopUiScale = desktopUiScaleForWindow(maxWidth.value, maxHeight.value) * interfaceScale / 100f,
         ) {
             content()
         }

@@ -1,8 +1,13 @@
 package com.nuvio.app.features.downloads
 
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.network.NetworkStatusRepository
+import com.nuvio.app.core.ui.AppPresenceState
+import com.nuvio.app.core.ui.NuvioToastController
+import com.nuvio.app.core.ui.PresenceSnapshot
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.player.addonSubtitleRequests
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.streams.StreamItem
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -28,6 +33,10 @@ import org.jetbrains.compose.resources.getString
 object DownloadsRepository {
     private const val PartialRemovalRetries = 5
     private const val PartialRemovalRetryDelayMs = 1_000L
+    private const val ExplanationToastMs = 6_000L
+    private const val MaxInternetProbes = 20
+    /** Each lasts up to ten minutes ([MaxInternetProbes]): a night without internet is waited for. */
+    private const val MaxOutagesInARow = 48
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val _uiState = MutableStateFlow(DownloadsUiState())
@@ -36,6 +45,14 @@ object DownloadsRepository {
     private val itemsState = SerializedDownloadsState(_uiState)
     private val persistLock = SynchronizedObject()
     private var lastPersistAtEpochMs = 0L
+
+    // The profile whose list is in memory; changes together with the list, under persistLock. The active
+    // profile changes long before the lists are reloaded, and a running transfer saves in between.
+    private var listProfileId = ProfileRepository.activeProfileId
+
+    /** Whether the internet can be reached; asked only after an attempt failed. Both are replaced in tests. */
+    internal var internetProbe: suspend () -> Boolean = NetworkStatusRepository::isInternetReachable
+    internal var internetProbeIntervalMs = 30_000L
 
     // Touched from the UI thread and from downloader callbacks on IO threads; the registry locks internally.
     private val attempts = DownloadAttemptRegistry()
@@ -119,6 +136,38 @@ object DownloadsRepository {
         }
 
         return resolvedUri
+    }
+
+    /**
+     * [playableLocalFileUri] for a play button: a file that is gone is explained to the viewer. When the
+     * folder is still there the download becomes a failed one, so that its retry button fetches the file
+     * again; a folder that is missing (a drive that is not connected) may come back, so nothing changes then.
+     */
+    fun playableLocalFileUriOrExplain(item: DownloadItem): String? {
+        playableLocalFileUri(item)?.let { return it }
+        if (item.status != DownloadStatus.Completed) return null
+        val missingFolder = item.downloadDirectory?.takeUnless { DownloadsPlatformOptions.isUsableFolder(it) }
+        val message = runBlocking {
+            if (missingFolder != null) getString(Res.string.downloads_error_folder_unavailable, missingFolder)
+            else getString(Res.string.v151_dwn_file_missing)
+        }
+        if (missingFolder == null) {
+            mutateItem(item.id) { current ->
+                if (current.status != DownloadStatus.Completed) {
+                    current
+                } else {
+                    current.copy(
+                        status = DownloadStatus.Failed,
+                        localFileUri = null,
+                        downloadedBytes = 0L,
+                        errorMessage = message,
+                        updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                    )
+                }
+            }
+        }
+        NuvioToastController.show(message, durationMillis = ExplanationToastMs)
+        return null
     }
 
     fun enqueueFromStream(
@@ -347,6 +396,20 @@ object DownloadsRepository {
             .forEach(::pauseDownload)
     }
 
+    /** Resumes every paused download. */
+    fun resumePausedDownloads() = resumeAll(DownloadStatus.Paused)
+
+    /** Starts every failed download again. */
+    fun retryFailedDownloads() = resumeAll(DownloadStatus.Failed)
+
+    private fun resumeAll(status: DownloadStatus) {
+        ensureLoaded()
+        // Each one goes to the end of the queue, so the order here is the order they start in.
+        _uiState.value.items.filter { it.status == status }
+            .sortedWith(compareBy<DownloadItem> { it.createdAtEpochMs }.then(downloadSeriesEpisodeComparator))
+            .forEach { resumeDownload(it.id) }
+    }
+
     /** Puts a paused or failed download at the end of the queue; it starts once a slot is free. */
     fun resumeDownload(downloadId: String) {
         ensureLoaded()
@@ -362,6 +425,7 @@ object DownloadsRepository {
                 localFileUri = null,
                 updatedAtEpochMs = DownloadsClock.nowEpochMs(),
                 waitingForPlayback = false,
+                waitingForInternet = false,
             )
             items.map { existing -> if (existing.id == downloadId) reset else existing }
         }
@@ -403,6 +467,15 @@ object DownloadsRepository {
      * partial file open (Windows refuses the delete) or writes its HLS checkpoint once more, so its
      * terminal callback deletes them again (see [DownloadAttemptRegistry.remove]).
      */
+    /** Deletes the downloads of a profile that is gone. A file another profile lists as well stays. */
+    internal fun removeAllOfDeletedProfile(profileId: Int, otherProfileIds: List<Int>) {
+        fun stored(id: Int) = DownloadsStorage.loadPayload(id)?.let(DownloadsCodec::decodeItemsOrNull).orEmpty()
+        val listedElsewhere = otherProfileIds.flatMap(::stored).mapTo(mutableSetOf()) { it.fileName }
+        stored(profileId).filterNot { it.fileName in listedElsewhere }.forEach(::removeDownloadFiles)
+        // An empty list, not an empty text: the sweep of leftover files skips a list it cannot read.
+        DownloadsStorage.savePayload(profileId, DownloadsCodec.encodeItems(emptyList()))
+    }
+
     private fun removeDownloadFiles(item: DownloadItem) {
         attempts.remove(item)?.cancel()
         DownloadsPlatformDownloader.removeFile(playableLocalFileUri(item) ?: item.localFileUri)
@@ -422,9 +495,10 @@ object DownloadsRepository {
 
     private fun loadFromDisk() {
         hasLoaded = true
-        val payload = DownloadsStorage.loadPayload().orEmpty().trim()
+        val profileId = ProfileRepository.activeProfileId
+        val payload = DownloadsStorage.loadPayload(profileId).orEmpty().trim()
         if (payload.isEmpty()) {
-            itemsState.set(emptyList())
+            replaceList(profileId, emptyList())
             notifyLiveStatusPlatform()
             // The sweep reads every profile list itself and skips when none was stored.
             startLeftoverSweepOnce(listLoaded = true)
@@ -435,7 +509,7 @@ object DownloadsRepository {
         val decoded = DownloadsCodec.decodeItemsOrNull(payload)
         // Shown as empty below, and the next save replaces it: keep the original first. The kept
         // copy also stops every later startup sweep until it is resolved.
-        if (decoded == null) runCatching { DownloadsStorage.backupUnreadablePayload(payload) }
+        if (decoded == null) runCatching { DownloadsStorage.backupUnreadablePayload(profileId, payload) }
         val restored = decoded.orEmpty()
             .map { item ->
                 // A waiting download has no transfer to restore; it starts when a slot is free.
@@ -456,7 +530,7 @@ object DownloadsRepository {
             shouldPersistNormalized = true
         }
 
-        itemsState.set(normalized)
+        replaceList(profileId, normalized)
         notifyLiveStatusPlatform()
         if (shouldPersistNormalized) {
             persist()
@@ -468,6 +542,13 @@ object DownloadsRepository {
             .sortedWith(downloadQueueComparator)
             .forEach(::startDownload)
         fillFreeSlots()
+    }
+
+    private fun replaceList(profileId: Int, items: List<DownloadItem>) {
+        synchronized(persistLock) {
+            listProfileId = profileId
+            itemsState.set(items)
+        }
     }
 
     /** Once per process, after the first list load: partial files no record references any more. */
@@ -607,6 +688,7 @@ object DownloadsRepository {
                             speedUpdatedAtEpochMs = now,
                             errorMessage = null,
                             waitingForPlayback = false,
+                            waitingForInternet = false,
                         )
                     }
                 }
@@ -646,6 +728,8 @@ object DownloadsRepository {
                         DownloadSubtitles.prepare(item, localFileUri)
                     }
                 }
+                // The transfer goes on after a profile switch; its film is nobody else's business.
+                if (_uiState.value.items.any { it.id == item.id }) repositoryScope.launch { announceFinished(item) }
                 completion.next?.let(::startQueuedDownload)
                 fillFreeSlots()
             },
@@ -659,35 +743,38 @@ object DownloadsRepository {
                     completion.next?.let(::startQueuedDownload)
                     return@onFailure
                 }
-                val current = _uiState.value.items.firstOrNull { it.id == item.id }
                 val (startBytes, reachedBytes) = attemptBytes.startAndReached()
-                val nextBudget = nextDownloadRetryBudget(retryBudget, startBytes, reachedBytes)
-                if (current?.status == DownloadStatus.Downloading && nextBudget != null) {
-                    // A pause first, longer after each attempt without progress: an immediate retry
-                    // hits the same transient server error.
-                    repositoryScope.launch {
+                repositoryScope.launch {
+                    // An outage is not the source's failure and costs no attempt. The download keeps its
+                    // slot meanwhile: the next one in the queue would only fail the same way.
+                    // A network that only blocks the question looks the same, so not without end.
+                    if (retryBudget.outages < MaxOutagesInARow && waitForInternet(item.id)) {
+                        restartAfterFailure(item.id, retryBudget.copy(outages = retryBudget.outages + 1))
+                        return@launch
+                    }
+                    val nextBudget = nextDownloadRetryBudget(retryBudget, startBytes, reachedBytes)
+                    if (nextBudget != null) {
+                        // A pause first, longer after each attempt without progress: an immediate retry
+                        // hits the same transient server error.
                         delay(downloadRetryDelayMs(nextBudget.failuresWithoutProgress))
-                        val latest = _uiState.value.items.firstOrNull { it.id == item.id }
-                        // Paused, removed or resumed by the user meanwhile: that action owns the item now.
-                        if (latest?.status == DownloadStatus.Downloading && !attempts.isLive(item.id)) {
-                            startDownload(latest, nextBudget)
+                        restartAfterFailure(item.id, nextBudget)
+                        return@launch
+                    }
+                    if (!awaitsRestart(item.id)) return@launch
+                    val shownMessage = message.ifBlank { getString(Res.string.download_failed) }
+                    mutateItem(item.id) { current ->
+                        if (current.status != DownloadStatus.Downloading) {
+                            current
+                        } else {
+                            current.withoutSpeedSample().copy(
+                                status = DownloadStatus.Failed,
+                                errorMessage = shownMessage,
+                                updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                            )
                         }
                     }
-                    return@onFailure
+                    fillFreeSlots()
                 }
-                mutateItem(item.id) { current ->
-                    if (current.status != DownloadStatus.Downloading) {
-                        current
-                    } else {
-                        current.withoutSpeedSample().copy(
-                            status = DownloadStatus.Failed,
-                            errorMessage = message.ifBlank { runBlocking { getString(Res.string.download_failed) } },
-                            updatedAtEpochMs = DownloadsClock.nowEpochMs(),
-                        )
-                    }
-                }
-                completion.next?.let(::startQueuedDownload)
-                fillFreeSlots()
             },
             onPaused = {
                 val completion = attempts.finish(token)
@@ -715,6 +802,47 @@ object DownloadsRepository {
         if (_uiState.value.items.firstOrNull { it.id == item.id }?.status != DownloadStatus.Downloading) {
             detachHandle(item.id)?.cancel()
         }
+    }
+
+    /** A short note for the viewer, but not over a film. */
+    private suspend fun announceFinished(item: DownloadItem) {
+        if (AppPresenceState.current.value is PresenceSnapshot.Player) return
+        val season = item.seasonNumber
+        val episode = item.episodeNumber
+        val label = if (season == null || episode == null) item.title
+        else "${item.title} ${getString(Res.string.compose_player_episode_code_full, season, episode)}"
+        NuvioToastController.show(getString(Res.string.v151_dwn_finished, label), ExplanationToastMs)
+    }
+
+    /**
+     * True while a download whose attempt failed still waits here to be started again. Once the user paused,
+     * removed or resumed it, that action owns the item.
+     */
+    private fun awaitsRestart(downloadId: String): Boolean =
+        _uiState.value.items.any { it.id == downloadId && it.status == DownloadStatus.Downloading } &&
+            !attempts.isLive(downloadId)
+
+    private fun restartAfterFailure(downloadId: String, budget: DownloadRetryBudget) {
+        if (!awaitsRestart(downloadId)) return
+        _uiState.value.items.firstOrNull { it.id == downloadId }?.let { startDownload(it, budget) }
+    }
+
+    /**
+     * False at once when there is internet. Otherwise waits for it, and returns true for the next attempt.
+     * That attempt comes after [MaxInternetProbes] in any case: a network may block only the probe.
+     */
+    private suspend fun waitForInternet(downloadId: String): Boolean {
+        if (!awaitsRestart(downloadId) || internetProbe()) return false
+        mutateItem(downloadId) { current ->
+            if (current.status != DownloadStatus.Downloading) current
+            else current.withoutSpeedSample().copy(waitingForInternet = true)
+        }
+        var probes = 0
+        do {
+            delay(internetProbeIntervalMs)
+            probes += 1
+        } while (awaitsRestart(downloadId) && probes < MaxInternetProbes && !internetProbe())
+        return true
     }
 
     private suspend fun refreshHlsRequest(item: DownloadItem): DownloadPlatformRequest? {
@@ -763,6 +891,7 @@ object DownloadsRepository {
             if (!shouldPersistDownloads(progressOnly, now, lastPersistAtEpochMs)) return@synchronized
             lastPersistAtEpochMs = now
             DownloadsStorage.savePayload(
+                listProfileId,
                 DownloadsCodec.encodeItems(_uiState.value.items),
             )
         }
@@ -803,7 +932,7 @@ private data class StoredDownloadsPayload(
     val items: List<DownloadItem> = emptyList(),
 )
 
-private object DownloadsCodec {
+internal object DownloadsCodec {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -897,19 +1026,7 @@ private fun buildFileName(
         title.ifBlank { fallbackTitle }
     }
 
-    val hintExt = filenameHint
-        ?.takeIf { it.contains('.') }
-        ?.substringAfterLast('.')
-        ?.lowercase()
-        ?.trim()
-        ?.takeIf { it.length in 2..5 && it.all { c -> c.isLetterOrDigit() } }
-
-    val extension = when {
-        hintExt != null -> hintExt
-        isTorrent -> "mkv"
-        isHls -> "mp4"
-        else -> sourceUrl.fileExtensionFromUrl()
-    }
+    val extension = downloadFileExtension(filenameHint, sourceUrl, isTorrent, isHls)
     return buildString {
         append(sanitizeDownloadFileName(baseTitle))
         append('_')
@@ -954,19 +1071,6 @@ internal fun sanitizeDownloadFileName(value: String): String {
         index = end
     }
     return limited.toString().trimEnd { it == '.' || it.isWhitespace() }.ifEmpty { "download" }
-}
-
-private fun String.fileExtensionFromUrl(): String {
-    val withoutQuery = substringBefore('?').substringBefore('#')
-    val suffix = withoutQuery.substringAfterLast('.', missingDelimiterValue = "")
-        .lowercase()
-        .trim()
-
-    return if (suffix.length in 2..5 && suffix.all { it.isLetterOrDigit() }) {
-        suffix
-    } else {
-        "mp4"
-    }
 }
 
 private fun String.isSupportedDownloadUrl(): Boolean {

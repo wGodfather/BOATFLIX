@@ -1,10 +1,12 @@
 package com.nuvio.app.features.addons
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.streams.epochMs
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.rpc
@@ -19,7 +21,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -66,6 +70,8 @@ object AddonRepository {
     private var currentProfileId: Int = 1
     private val refreshJobsLock = SynchronizedObject()
     private val activeRefreshJobs = mutableMapOf<String, Job>()
+    private val manifestFailures = mutableMapOf<String, ManifestFailure>() // Guarded by refreshJobsLock.
+    private var reconnectJob: Job? = null
     private val pushJobsByProfile = mutableMapOf<Int, Job>()
 
     fun initialize() {
@@ -73,6 +79,7 @@ object AddonRepository {
         if (initialized) return
         initialized = true
         currentProfileId = effectiveProfileId
+        retryManifestsOnReconnect()
         log.d { "initialize() — loading local addons for profile $currentProfileId" }
 
         val storedUrls = seedDefaultAddon(dedupeManifestUrls(AddonStorage.loadInstalledAddonUrls(currentProfileId)))
@@ -173,6 +180,28 @@ object AddonRepository {
             state.addons.isEmpty() ||
                 state.addons.any { it.manifest != null } ||
                 state.addons.none { it.isRefreshing }
+        }
+    }
+
+    /**
+     * Fetches the manifest again for the addons that have none, so a failure at app start does not remove an addon
+     * for the whole session. An addon that failed a moment ago is left alone unless [force] is set.
+     */
+    fun retryFailedManifests(force: Boolean = false) {
+        val failures = if (force) emptyMap() else synchronized(refreshJobsLock) { manifestFailures.toMap() }
+        _uiState.value.addons.manifestsToRetry(failures, epochMs()).forEach { refreshAddon(it) }
+    }
+
+    /** How long the sources screen may wait for the manifests that are loading now. */
+    internal fun manifestWaitForSourcesMs(): Long =
+        _uiState.value.addons.manifestWaitForSourcesMs(synchronized(refreshJobsLock) { manifestFailures.toMap() })
+
+    private fun retryManifestsOnReconnect() {
+        if (reconnectJob != null) return
+        reconnectJob = scope.launch {
+            NetworkStatusRepository.uiState.map { it.isOnline }.distinctUntilChanged().collect { online ->
+                if (online) retryFailedManifests(force = true)
+            }
         }
     }
 
@@ -335,7 +364,12 @@ object AddonRepository {
                 result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
                 val failureMessage = result.exceptionOrNull()?.let { error ->
                     log.w(error) { "refreshAddon() — manifest load failed" }
-                    error.toUserMessage(Res.string.addon_load_manifest_failed)
+                    manifestFailureText(error) { it.toUserMessage(Res.string.addon_load_manifest_failed) }
+                }
+                synchronized(refreshJobsLock) {
+                    val failures = if (result.isSuccess) 0 else (manifestFailures[manifestUrl]?.count ?: 0) + 1
+                    if (failures == 0) manifestFailures.remove(manifestUrl)
+                    else manifestFailures.put(manifestUrl, ManifestFailure(atMs = epochMs(), count = failures))
                 }
 
                 _uiState.update { current ->
@@ -516,19 +550,21 @@ private fun ensureManifestSuffix(url: String): String {
     return manifestUrl.encodeUnsafeHttpUrlCharacters()
 }
 
-private fun normalizeManifestUrl(rawUrl: String): String {
+internal fun normalizeManifestUrl(rawUrl: String): String {
     val trimmed = rawUrl.trim()
     require(trimmed.isNotEmpty()) { runBlocking { getString(Res.string.addons_error_enter_url) } }
 
+    val afterScheme = trimmed.substringAfter("://")
     val normalizedScheme = when {
-        trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
-        trimmed.startsWith("stremio://") -> "https://${trimmed.removePrefix("stremio://")}"
+        trimmed.startsWith("http://", ignoreCase = true) -> "http://$afterScheme"
+        trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("stremio://", ignoreCase = true) -> "https://$afterScheme"
         else -> "https://$trimmed"
     }
 
     val withoutFragment = normalizedScheme.substringBefore("#")
     val query = withoutFragment.substringAfter("?", "")
-    val path = withoutFragment.substringBefore("?").trimEnd('/')
+    // The address of an addon's settings page, as a browser shows it, stands for the addon itself.
+    val path = withoutFragment.substringBefore("?").trimEnd('/').removeSuffix("/configure")
     val manifestPath = if (path.endsWith("/manifest.json")) {
         path
     } else {

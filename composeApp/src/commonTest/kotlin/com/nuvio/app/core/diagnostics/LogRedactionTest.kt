@@ -40,6 +40,53 @@ class LogRedactionTest {
     }
 
     @Test
+    fun ipv6_addresses_are_masked_but_loopback_and_unspecified_are_kept() {
+        assertEquals(
+            "Local IPs: [<ip> <ip> <ip>]",
+            redactLogLine("Local IPs: [192.168.1.20 2001:db8:85a3::8a2e:370:7334 fd12:3456:789a:1::1]"),
+        )
+        assertEquals("peer [<ip>]:51413", redactLogLine("peer [2001:db8:0:1:2:3:4:5]:51413"))
+        assertEquals("bind <ip>%eth0", redactLogLine("bind fe80::1c2d:3e4f%eth0"))
+        assertEquals("open http://[<ip>]:6969", redactLogLine("open http://[2001:db8::1]:6969/announce"))
+        assertEquals("mapped ::ffff:<ip>", redactLogLine("mapped ::ffff:203.0.113.7"))
+        listOf("listen [::]:8092", "api [::1]:8092").forEach { assertEquals(it, redactLogLine(it)) }
+    }
+
+    @Test
+    fun times_names_and_positions_with_colons_are_not_addresses() {
+        listOf(
+            "2026/12/05 21:51:59 System DNS check passed",
+            "[2026-12-05 21:51:59 +0300 NIL github.com/anacrolix/torrent bep14.go:197]",
+            "position 01:02:03.456 of 02:10:00",
+            "at com.example.Player.load(Player.kt:12) | at a::b | std::string",
+            "mac aa:bb:cc:dd:ee:0f",
+        ).forEach { assertEquals(it, redactLogLine(it)) }
+    }
+
+    @Test
+    fun torrent_names_and_full_hashes_in_torrserver_lines_are_removed() {
+        val hash = "ABCDEF0123456789abcdef0123456789ABCDEF01"
+        val created = redactLogLine("2026/12/05 21:51:59 Create cache for: Some Movie (2024) [1080p].mkv $hash")
+        assertEquals("2026/12/05 21:51:59 Create cache for: <name> abcdef01…", created)
+        assertEquals("Close cache for: <name>", redactLogLine("Close cache for: Some Show S01E02"))
+        assertEquals("error add torrent: abcdef01… closed", redactLogLine("error add torrent: $hash closed"))
+        assertEquals("v2 abcdef01…", redactLogLine("v2 $hash${"0".repeat(24)}"))
+        assertEquals("id 0123456789abcdef", redactLogLine("id 0123456789abcdef"))
+        // The export redacts lines that were already redacted when they were written.
+        assertEquals(created, redactLogLine(created))
+    }
+
+    @Test
+    fun names_of_removed_partial_downloads_are_removed() {
+        assertEquals(
+            "Removed leftover partial download <file> (1024 bytes)",
+            redactLogLine("Removed leftover partial download Some Movie (2024)_mh2x0k1e_5.mkv.part (1024 bytes)"),
+        )
+        val skipped = "Leftover partial download sweep skipped: the downloads list could not be read"
+        assertEquals(skipped, redactLogLine(skipped))
+    }
+
+    @Test
     fun credentials_outside_urls_are_removed() {
         assertEquals(
             "headers {Authorization=<redacted>, User-Agent=VLC}",

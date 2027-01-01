@@ -1,6 +1,7 @@
 package com.nuvio.app.features.settings
 
 import com.nuvio.app.AppScreenTab
+import com.nuvio.app.isDesktop
 import com.nuvio.app.core.build.AppFeaturePolicy
 
 import androidx.compose.foundation.background
@@ -37,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshotFlow
@@ -63,6 +65,8 @@ import com.nuvio.app.core.ui.NuvioDesktopVerticalScrollbar
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.core.ui.LocalTvFocusMemory
+import com.nuvio.app.core.ui.TvFocusMemoryHost
 import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.isLiquidGlassNativeTabBarSupported
 import com.nuvio.app.features.addons.AddonRepository
@@ -109,8 +113,21 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 private val SettingsSearchRevealThreshold = 28.dp
+
+/** The search field appears when the list is pulled down by touch; a remote and a mouse wheel cannot do that. */
+internal val showsSettingsSearchAtOnce: Boolean
+    get() = TvMode.isTv || isDesktop
 private const val SettingsSearchRevealAnimationMillis = 240L
 private const val SettingsSearchRevealHapticDelayMillis = 90L
+
+/**
+ * Keeps the state of [page] while another page is open. TV: that includes the row that had the remote focus;
+ * without it nothing is focused after going back, and the remote starts at the top bar again.
+ */
+@Composable
+internal fun SaveableStateHolder.SettingsPageState(page: SettingsPage, content: @Composable () -> Unit) {
+    SaveableStateProvider(page.name) { TvFocusMemoryHost(content) }
+}
 
 private fun SettingsPage.isEnabledByPolicy(): Boolean =
     when (this) {
@@ -568,9 +585,9 @@ private fun MobileSettingsScreen(
     onCollectionsClick: () -> Unit = {},
 ) {
     val saveableStateHolder = rememberSaveableStateHolder()
-    saveableStateHolder.SaveableStateProvider(page.name) {
+    saveableStateHolder.SettingsPageState(page) {
         var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
-        var rootSearchVisible by rememberSaveable { mutableStateOf(TvMode.isTv) }
+        var rootSearchVisible by rememberSaveable { mutableStateOf(showsSettingsSearchAtOnce) }
         var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
         val listState = rememberLazyListState()
         ScreenActivityEffect(listState) { active ->
@@ -1022,16 +1039,19 @@ private fun TabletSettingsScreen(
         }
 
         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            saveableStateHolder.SaveableStateProvider(page.name) {
+            saveableStateHolder.SettingsPageState(page) {
                 var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
-                var rootSearchVisible by rememberSaveable { mutableStateOf(TvMode.isTv) }
+                var rootSearchVisible by rememberSaveable { mutableStateOf(showsSettingsSearchAtOnce) }
                 var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
                 // TV: the entry that opened this page has left composition; move focus to the new page's back button once.
                 val tvBackFocusRequester = remember { FocusRequester() }
                 if (TvMode.isTv) {
+                    val focusMemory = LocalTvFocusMemory.current
                     LaunchedEffect(Unit) {
                         withFrameNanos { }
-                        runCatching { tvBackFocusRequester.requestFocus() }
+                        // A page that came back puts the focus on the row that was opened (see SettingsPageState).
+                        while (focusMemory?.restorePending == true) withFrameNanos { }
+                        if (focusMemory?.restored != true) runCatching { tvBackFocusRequester.requestFocus() }
                     }
                 }
                 val hapticFeedback = LocalHapticFeedback.current

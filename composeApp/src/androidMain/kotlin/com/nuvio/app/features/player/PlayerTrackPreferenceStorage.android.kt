@@ -19,6 +19,7 @@ internal actual object PlayerTrackPreferenceStorage {
     private const val audioTrackIdKey = "audio_track_id"
     private const val subtitleIsForcedKey = "subtitle_is_forced"
     private const val subtitleDelayMsKey = "subtitle_delay_ms"
+    private const val playbackSpeedKey = "playback_speed"
 
     private var preferences: SharedPreferences? = null
 
@@ -91,6 +92,17 @@ internal actual object PlayerTrackPreferenceStorage {
             ?.edit()
             ?.putInt(scopedKey(subtitleDelayMsKey, id), delayMs.coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS))
             ?.apply()
+    }
+
+    actual fun loadPlaybackSpeed(contentId: String): Float? {
+        val id = contentId.normalizedStorageId() ?: return null
+        val key = scopedKey(playbackSpeedKey, id)
+        return preferences?.let { prefs -> if (prefs.contains(key)) prefs.getFloat(key, 1f) else null }
+    }
+
+    actual fun savePlaybackSpeed(contentId: String, speed: Float?) {
+        val key = scopedKey(playbackSpeedKey, contentId.normalizedStorageId() ?: return)
+        preferences?.edit()?.apply { if (speed == null) remove(key) else putFloat(key, speed) }?.apply()
     }
 
     private fun loadString(field: String, contentId: String): String? =

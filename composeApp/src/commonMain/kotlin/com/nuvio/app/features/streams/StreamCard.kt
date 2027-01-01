@@ -107,6 +107,7 @@ internal fun StreamCard(
     modifier: Modifier = Modifier,
     isCurrent: Boolean = false,
     currentLabel: String? = null,
+    isSameRelease: Boolean = false,
 ) {
     val cardShape = RoundedCornerShape(12.dp)
     val episode = LocalStreamEpisodeContext.current?.takeIf { stream.isTorrentStream }
@@ -241,6 +242,14 @@ internal fun StreamCard(
             }
 
             DevicePlaybackNotice(stream)
+            if (isSameRelease) {
+                Text(
+                    text = stringResource(Res.string.v151_sources_same_release),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 2.dp).testTag("source-same-release"),
+                )
+            }
 
             if (hasBadges && badgePlacement == StreamBadgePlacement.BOTTOM) {
                 Spacer(modifier = Modifier.height(5.dp))

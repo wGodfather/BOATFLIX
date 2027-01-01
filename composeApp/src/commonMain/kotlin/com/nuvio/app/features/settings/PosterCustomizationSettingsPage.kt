@@ -53,17 +53,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -81,6 +74,7 @@ import com.nuvio.app.core.ui.PosterCardStyleUiState
 import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.cardDepthVisual
 import com.nuvio.app.core.ui.tvInitialFocus
+import com.nuvio.app.core.ui.tvSliderVerticalNavigation
 import com.nuvio.app.core.ui.tvTextField
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_reset
@@ -555,26 +549,6 @@ private fun CardDepthFineTuneSheet(
                 ),
                 modifier = Modifier.fillMaxWidth().tvSliderVerticalNavigation(),
             )
-        }
-    }
-}
-
-/** TV only: a Slider takes UP/DOWN as value changes; send them to focus navigation so the remote can leave it. */
-@Composable
-private fun Modifier.tvSliderVerticalNavigation(): Modifier {
-    if (!TvMode.isTv) return this
-    val focusManager = LocalFocusManager.current
-    return onPreviewKeyEvent { event ->
-        when (event.key) {
-            Key.DirectionUp -> {
-                if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(FocusDirection.Up)
-                true
-            }
-            Key.DirectionDown -> {
-                if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(FocusDirection.Down)
-                true
-            }
-            else -> false
         }
     }
 }

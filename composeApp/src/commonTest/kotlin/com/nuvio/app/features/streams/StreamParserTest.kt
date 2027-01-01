@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StreamParserTest {
@@ -223,6 +224,24 @@ class StreamParserTest {
         assertEquals(null, normalizeStreamType("   "))
         assertEquals(null, normalizeStreamType(""))
         assertEquals(null, normalizeStreamType(null))
+    }
+
+    @Test
+    fun `a field of an unexpected shape does not cost the other streams`() {
+        val streams = StreamParser.parse(
+            payload = """{"streams":[
+                {"url":"https://example.com/a.mp4","name":{"text":"A"},"fileIdx":[1],"sources":[{"url":"x"},"tracker:udp://a"],
+                 "behaviorHints":{"filename":["a.mp4"],"videoSize":{},"notWebReady":"maybe"}},
+                {"url":"https://example.com/b.mp4","name":"B"}
+            ]}""",
+            addonName = "Addon",
+            addonId = "addon.id",
+        )
+
+        assertEquals(listOf("https://example.com/a.mp4", "https://example.com/b.mp4"), streams.map { it.url })
+        assertEquals(listOf(null, "B"), streams.map { it.name })
+        assertEquals(listOf("tracker:udp://a"), streams.first().sources)
+        assertNull(streams.first().behaviorHints.filename)
     }
 
     @Test

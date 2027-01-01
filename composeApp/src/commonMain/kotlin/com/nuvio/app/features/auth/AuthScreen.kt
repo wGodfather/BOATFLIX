@@ -43,6 +43,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.TvMode
+import com.nuvio.app.core.ui.rememberLinkOpener
 import com.nuvio.app.core.ui.rememberTvTextFieldGate
 import com.nuvio.app.core.ui.tvTextFieldContainer
 import com.nuvio.app.core.ui.tvTextFieldInner
@@ -76,7 +77,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -740,7 +740,7 @@ private fun AuthForm(
     onEmailBoundsChange: (Rect) -> Unit,
     onPasswordBoundsChange: (Rect) -> Unit,
 ) {
-    val uriHandler = LocalUriHandler.current
+    val openLink = rememberLinkOpener()
     Column(
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -800,7 +800,7 @@ private fun AuthForm(
             Spacer(modifier = Modifier.height(14.dp * scale))
             AuthTermsAcknowledgement(
                 scale = scale,
-                onTermsClick = { uriHandler.openUri("https://nuvio.tv/terms") },
+                onTermsClick = { openLink("https://nuvio.tv/terms") },
             )
         }
 

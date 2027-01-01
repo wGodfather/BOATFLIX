@@ -39,6 +39,9 @@ data class StreamItem(
     val seeders: Int? = null,
     val torrentSourceDetails: TorrentSourceDetails? = null,
 ) {
+    /** Outside the constructor on purpose: not part of equality, and a changed copy reads its labels anew. */
+    internal val facts: StreamFacts by lazy(LazyThreadSafetyMode.PUBLICATION) { StreamFacts(this) }
+
     val streamLabel: String
         get() = name?.takeIf { it.isNotBlank() } ?: "Stream"
 
@@ -346,6 +349,12 @@ data class StreamsUiState(
     /** The listing thresholds and source order this request was loaded with; the screen filters and sorts by the same. */
     val listingThresholds: StreamListingThresholds = StreamListingThresholds(),
     val ranking: StreamRanking = StreamRanking(),
+    /** Which load wrote this state; a load that was replaced or stopped must not write into it any more. */
+    val loadId: Long = 0L,
+    /** Providers that were still loading when the viewer chose a source; the request goes on with them, see [resumed]. */
+    val interruptedAddonIds: Set<String> = emptySet(),
+    /** When every provider had answered; null while loading, and for a request that was stopped. */
+    val completedAtMs: Long? = null,
 ) {
     val filteredGroups: List<AddonStreamGroup>
         get() = if (selectedFilter == null) groups
@@ -362,6 +371,55 @@ data class StreamsUiState(
     val hasAnyStreams: Boolean
         get() = groups.any { it.streams.isNotEmpty() }
 }
+
+/** This list when the viewer chooses a source: nothing loads any more, and what was still loading is remembered. */
+internal fun StreamsUiState.stopped(loadId: Long): StreamsUiState {
+    if (!isAnyLoading && groups.none { it.isLoading }) return this
+    val stoppedGroups = groups.map { group -> if (group.isLoading) group.copy(isLoading = false) else group }
+    return copy(
+        groups = stoppedGroups,
+        isAnyLoading = false,
+        loadId = loadId,
+        interruptedAddonIds = groups.filter { it.isLoading }.mapTo(mutableSetOf()) { it.addonId },
+        emptyStateReason = if (stoppedGroups.isEmpty()) emptyStateReason
+            else stoppedGroups.toEmptyStateReason(anyLoading = false, filteredCount = filteredStreams.size),
+    )
+}
+
+/** Whether this is the unfinished list of the request [token]: asking for it again must not show it as complete. */
+internal fun StreamsUiState.wasInterrupted(token: String): Boolean = interruptedAddonIds.isNotEmpty() && requestToken == token
+
+/**
+ * This half-finished list, ready to go on: the providers in [addonIds] load again. The torrents they had listed stay
+ * and are recognised when they arrive again; a direct link may be a new one each time, so those are left to come back.
+ */
+internal fun StreamsUiState.resumed(addonIds: Set<String>): StreamsUiState = copy(
+    groups = groups.map { group ->
+        if (group.addonId !in addonIds) group
+        else group.copy(streams = group.streams.filter { it.p2pInfoHash != null }, isLoading = true, error = null)
+    },
+    isAnyLoading = groups.any { it.addonId in addonIds },
+    emptyStateReason = null,
+    interruptedAddonIds = emptySet(),
+    completedAtMs = null,
+    // They are filtered again when they arrive again.
+    filteredStreams = filteredStreams.filterNot { it.stream.addonId in addonIds },
+    qualityFilterReveal = QualityFilterReveal.Hidden,
+    revealedStreams = emptyList(),
+).withoutAutoPlay()
+
+internal fun StreamsUiState.withoutAutoPlay(): StreamsUiState = copy(
+    autoPlayDecided = true,
+    autoPlayStream = null,
+    autoPlayCandidates = emptyList(),
+    isDirectAutoPlayFlow = false,
+    showDirectAutoPlayOverlay = false,
+    overlayMessage = null,
+)
+
+/** Tells a source that arrives a second time, after [resumed], from a new one. */
+internal fun StreamItem.listingIdentity(): String =
+    listOf(p2pInfoHash?.lowercase() ?: directPlaybackUrl ?: externalUrl ?: streamLabel, p2pFileIdx, clientResolve?.service).joinToString("|")
 
 /** The sources auto-play may choose from: the normally listed ones only, never [StreamsUiState.revealedStreams]. */
 internal fun StreamsUiState.autoPlayStreams(): List<StreamItem> = groups.flatMap { it.streams }

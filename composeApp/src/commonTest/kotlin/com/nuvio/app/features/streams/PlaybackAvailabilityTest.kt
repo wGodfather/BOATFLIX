@@ -25,6 +25,14 @@ class PlaybackAvailabilityTest {
     }
 
     @Test
+    fun `an addon that is still loading may bring a source`() {
+        assertTrue(available(addons = listOf(addon().copy(manifest = null, isRefreshing = true))))
+        assertFalse(available(addons = listOf(addon().copy(manifest = null, isRefreshing = true, enabled = false))))
+        // A loaded manifest that is being refreshed still decides by what it supports.
+        assertFalse(available(addons = listOf(addon(resource = "catalog").copy(isRefreshing = true))))
+    }
+
+    @Test
     fun `stream addons must support the requested type and id`() {
         val addons = listOf(addon())
         assertFalse(available(addons = addons, type = "series"))

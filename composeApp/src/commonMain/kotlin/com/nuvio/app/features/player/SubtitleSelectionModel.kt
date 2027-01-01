@@ -1,5 +1,11 @@
 package com.nuvio.app.features.player
 
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.compose_player_fetch_subtitles
+import nuvio.composeapp.generated.resources.v151_player_no_subtitle_addon
+import nuvio.composeapp.generated.resources.v151_player_subtitles_none_found
+import org.jetbrains.compose.resources.StringResource
+
 internal const val SubtitleOffLanguageKey = "__off__"
 internal const val SubtitleUnknownLanguageKey = "__unknown__"
 
@@ -62,6 +68,7 @@ internal fun buildSubtitleLanguageItems(
     secondaryPreferredLanguage: String?,
     showOnlyPreferredLanguages: Boolean,
     selectedLanguageKey: String,
+    deviceLanguages: List<String> = emptyList(),
 ): List<SubtitleLanguageItem> {
     val counts = linkedMapOf<String, Int>()
     subtitleTracks.forEach { track ->
@@ -73,10 +80,12 @@ internal fun buildSubtitleLanguageItems(
         counts[key] = (counts[key] ?: 0) + 1
     }
 
-    val preferredOrder = listOfNotNull(
-        preferredLanguage.toPreferredSubtitleKey(),
-        secondaryPreferredLanguage.toPreferredSubtitleKey(),
-    ).distinct()
+    // "Device language" stands for the languages of the device, it is no language of its own.
+    val preferredOrder = resolvePreferredSubtitleLanguageTargets(
+        preferredSubtitleLanguage = preferredLanguage,
+        secondaryPreferredSubtitleLanguage = secondaryPreferredLanguage,
+        deviceLanguages = deviceLanguages,
+    ).mapNotNull { it.toPreferredSubtitleKey() }.distinct()
     val preferredKeys = preferredOrder.toSet()
     val visibleEntries = counts.entries.filter { entry ->
         !showOnlyPreferredLanguages || entry.key in preferredKeys || entry.key == selectedLanguageKey
@@ -124,6 +133,19 @@ internal fun subtitleOptionsRailEmptyContent(
     } else {
         SubtitleOptionsRailEmptyContent.FETCH
     }
+}
+
+/** What the "fetch subtitles" row can offer: without an addon a tap has nothing to ask. */
+internal enum class SubtitleFetchHint(val labelRes: StringResource, val canFetch: Boolean) {
+    Fetch(Res.string.compose_player_fetch_subtitles, canFetch = true),
+    NoneFound(Res.string.v151_player_subtitles_none_found, canFetch = true),
+    NoAddon(Res.string.v151_player_no_subtitle_addon, canFetch = false),
+}
+
+internal fun resolveSubtitleFetchHint(hasSubtitleAddon: Boolean, noneFound: Boolean): SubtitleFetchHint = when {
+    !hasSubtitleAddon -> SubtitleFetchHint.NoAddon
+    noneFound -> SubtitleFetchHint.NoneFound
+    else -> SubtitleFetchHint.Fetch
 }
 
 internal fun selectedSubtitleLanguageKey(

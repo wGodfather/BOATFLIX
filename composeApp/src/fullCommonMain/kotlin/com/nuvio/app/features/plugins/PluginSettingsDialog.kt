@@ -15,6 +15,12 @@ import androidx.compose.ui.window.Dialog
 import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.NuvioPrimaryButton
 import kotlinx.serialization.json.*
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_cancel
+import nuvio.composeapp.generated.resources.action_save
+import nuvio.composeapp.generated.resources.v151_set_plugin_settings_title
+import nuvio.composeapp.generated.resources.v151_set_select_option
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun PluginSettingsDialog(
@@ -49,7 +55,7 @@ fun PluginSettingsDialog(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Text(
-                    text = "$scraperName Settings",
+                    text = stringResource(Res.string.v151_set_plugin_settings_title, scraperName),
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -121,7 +127,7 @@ fun PluginSettingsDialog(
                                                 it.jsonObject["value"]?.jsonPrimitive?.content == currentValue
                                             }?.jsonObject?.get("label")?.jsonPrimitive?.content ?: currentValue
 
-                                            Text(text = selectedLabel.ifBlank { "Select option" })
+                                            Text(text = selectedLabel.ifBlank { stringResource(Res.string.v151_set_select_option) })
                                             Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
                                         }
                                     }
@@ -186,16 +192,16 @@ fun PluginSettingsDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text("Cancel")
+                        Text(stringResource(Res.string.action_cancel))
                     }
                     NuvioPrimaryButton(
-                        text = "Save",
+                        text = stringResource(Res.string.action_save),
                         onClick = {
                             val result = JsonObject(currentSettings.toMap())
                             PluginStorage.saveScraperSettings(scraperId, result.toString())
                             onDismiss()
                         },
-                        modifier = Modifier.width(100.dp)
+                        modifier = Modifier.width(128.dp)
                     )
                 }
             }

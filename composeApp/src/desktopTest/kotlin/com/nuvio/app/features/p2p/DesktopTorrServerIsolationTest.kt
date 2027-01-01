@@ -4,9 +4,18 @@ import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.*
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.FileSystems
 import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.*
+import com.nuvio.app.core.network.UserErrorCategory
+import com.nuvio.app.core.network.classifyUserError
+import org.junit.Assume.assumeTrue
 
 class DesktopTorrServerIsolationTest {
     @Test fun `busy foreign server is neither reused nor shut down`() = runBlocking {
@@ -181,6 +190,129 @@ class DesktopTorrServerIsolationTest {
                     own.stop()
                 }
             }
+        } finally {
+            own.stop()
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun freePort(): Int = ServerSocket(0).use { it.localPort }
+
+    private fun status(server: P2pStreamingEngine.TorrServerBinary, path: String, body: String?, authorization: String?): Int {
+        val request = HttpRequest.newBuilder(URI("${server.baseUrl}$path"))
+        if (body == null) request.GET() else request.POST(HttpRequest.BodyPublishers.ofString(body)).header("Content-Type", "application/json")
+        authorization?.let { request.header("Authorization", it) }
+        return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode()
+    }
+
+    @Test fun `only the application may control its server`() = runBlocking {
+        val directory = Files.createTempDirectory("boatflix-auth-").toFile()
+        val own = P2pStreamingEngine.TorrServerBinary(freePort(), directory)
+        val list = "{\"action\":\"list\"}"
+        try {
+            own.start()
+            val first = assertNotNull(own.authorization)
+            assertEquals(401, status(own, "/torrents", list, authorization = null))
+            assertEquals(401, status(own, "/shutdown", body = null, authorization = null))
+            assertTrue(own.isRunning(), "a web page must not be able to stop it")
+            assertEquals(200, status(own, "/torrents", list, first))
+
+            // The same instance folder again: the account file of the first run is there and is replaced.
+            own.stop()
+            own.start()
+            val second = assertNotNull(own.authorization)
+            assertNotEquals(first, second)
+            assertEquals(401, status(own, "/torrents", list, first))
+            assertEquals(200, status(own, "/torrents", list, second))
+        } finally {
+            own.stop()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun `an account file can be written over an older one`() {
+        val directory = Files.createTempDirectory("boatflix-accounts-").toFile()
+        try {
+            createPrivateDirectory(directory)
+            val accounts = directory.resolve("accs.db").apply { writeText("a much longer text than the new one") }
+            writePrivateFile(accounts, "new")
+            assertEquals("new", accounts.readText())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun `no other user of the computer can read the account file`() {
+        assumeTrue("posix" in FileSystems.getDefault().supportedFileAttributeViews())
+        val root = Files.createTempDirectory("boatflix-modes-").toFile()
+        fun mode(file: java.io.File) = PosixFilePermissions.toString(Files.getPosixFilePermissions(file.toPath()))
+        try {
+            // Left by an older version, open to everybody.
+            val instance = root.resolve("instances/8092").apply { mkdirs() }
+            Files.setPosixFilePermissions(instance.toPath(), PosixFilePermissions.fromString("rwxrwxrwx"))
+            val accounts = instance.resolve("accs.db").apply { writeText("old") }
+            Files.setPosixFilePermissions(accounts.toPath(), PosixFilePermissions.fromString("rw-rw-rw-"))
+
+            createPrivateDirectory(instance)
+            writePrivateFile(accounts, "new")
+            assertEquals("rwx------", mode(instance))
+            assertEquals("rw-------", mode(accounts))
+            assertEquals("new", accounts.readText())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun `a damaged database does not keep the engine from starting`() = runBlocking {
+        val directory = Files.createTempDirectory("boatflix-damaged-db-").toFile()
+        val port = freePort()
+        val database = directory.resolve("instances/$port/config.db").apply {
+            parentFile.mkdirs()
+            writeBytes(ByteArray(32_768) { 1 })
+        }
+        val own = P2pStreamingEngine.TorrServerBinary(port, directory)
+        try {
+            own.start()
+            assertTrue(own.isRunning())
+            assertFalse(database.exists(), "the next start must not fail on it again")
+        } finally {
+            own.stop()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun `an engine file that is no program ends in one text for the viewer`() = runBlocking {
+        val directory = Files.createTempDirectory("boatflix-no-program-").toFile()
+        val own = P2pStreamingEngine.TorrServerBinary(
+            preferredPort = 0,
+            configDirectory = directory,
+            installer = TorrServerInstaller(directory.resolve("bin")) { name ->
+                if (name.endsWith(".sha256")) null else ByteArray(2_048).inputStream()
+            },
+        )
+        try {
+            val error = assertFails { own.start() }
+            assertEquals(UserErrorCategory.AppMessage, classifyUserError(error), "$error")
+            assertNull(own.ownedProcessId)
+        } finally {
+            own.stop()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun `leaving while the engine opens does not start it over`() = runBlocking {
+        val directory = Files.createTempDirectory("boatflix-left-early-").toFile()
+        val own = P2pStreamingEngine.TorrServerBinary(0, directory)
+        try {
+            val first = launch(Dispatchers.IO) { own.start() }
+            val pid = withTimeout(20_000) {
+                while (own.ownedProcessId == null) delay(5)
+                own.ownedProcessId
+            }
+            first.cancelAndJoin()
+            own.start()
+            assertEquals(pid, own.ownedProcessId)
+            assertTrue(own.isRunning())
         } finally {
             own.stop()
             directory.deleteRecursively()

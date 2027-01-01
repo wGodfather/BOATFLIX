@@ -17,10 +17,13 @@ internal class VerifiedTorrentKeeper(
 
     operator fun contains(hash: String): Boolean = hash in keptUntil
 
-    /** Keeps [hash] from [nowMillis] on; returns the hashes that fell out because more than [maxKept] are kept. */
-    fun keep(hash: String, nowMillis: Long): List<String> {
+    /**
+     * Keeps [hash] from [nowMillis] on, for [forMillis] when given; returns the hashes that fell out because more
+     * than [maxKept] are kept.
+     */
+    fun keep(hash: String, nowMillis: Long, forMillis: Long? = null): List<String> {
         keptUntil.remove(hash) // Verified again: it becomes the most recent one.
-        keptUntil[hash] = nowMillis + keepMillis
+        keptUntil[hash] = nowMillis + (forMillis ?: keepMillis)
         val evicted = mutableListOf<String>()
         while (keptUntil.size > maxKept) {
             val oldest = keptUntil.keys.first()

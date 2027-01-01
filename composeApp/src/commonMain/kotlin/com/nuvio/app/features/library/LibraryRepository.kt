@@ -180,7 +180,11 @@ object LibraryRepository {
     private fun completeLoadFromDisk(token: LibraryProfileToken): Boolean {
         val payload = LibraryStorage.loadPayload(token.profileId).orEmpty().trim()
         val storedPayload = if (payload.isNotEmpty()) {
-            LibraryStoragePayloadCodec.decode(payload)
+            LibraryStoragePayloadCodec.decodeOrNull(payload) ?: run {
+                log.w { "Stored library of profile ${token.profileId} is damaged" }
+                LibraryStorage.keepDamagedPayload(token.profileId, payload)
+                StoredLibraryPayload()
+            }
         } else {
             StoredLibraryPayload()
         }
@@ -371,7 +375,7 @@ object LibraryRepository {
             publish()
         }
         try {
-            persist(application.snapshot)
+            persistOrThrow(application.snapshot)
         } catch (error: Throwable) {
             runCatching(undo)
             throw error
@@ -674,7 +678,13 @@ object LibraryRepository {
         }
     }
 
+    /** A save that fails (disk full, file locked) is made up for by the next one; it must not stop the caller. */
     private fun persist(snapshot: LibraryLocalSnapshot) {
+        runCatching { persistOrThrow(snapshot) }
+            .onFailure { error -> log.w { "Failed to save the library: ${error.message}" } }
+    }
+
+    private fun persistOrThrow(snapshot: LibraryLocalSnapshot) {
         val payload = LibraryStoragePayloadCodec.encode(snapshot)
         synchronized(persistenceLock) {
             val profileId = snapshot.token.profileId

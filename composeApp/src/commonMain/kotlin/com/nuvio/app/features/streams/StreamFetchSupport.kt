@@ -3,11 +3,13 @@ package com.nuvio.app.features.streams
 import com.nuvio.app.core.network.isRemoteMediaUrl
 import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.ManagedAddon
+import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.plugins.PluginRepositoryItem
 import com.nuvio.app.features.plugins.PluginRuntimeResult
 import com.nuvio.app.features.plugins.PluginScraper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.streams_plugin_repository_fallback
 import org.jetbrains.compose.resources.getString
@@ -28,14 +30,67 @@ internal data class PluginProviderGroup(
 )
 
 internal sealed interface StreamLoadCompletion {
-    data class Addon(val group: AddonStreamGroup, val isFinal: Boolean = true) : StreamLoadCompletion
+    val addonId: String
+
+    data class Addon(val group: AddonStreamGroup, val isFinal: Boolean = true) : StreamLoadCompletion {
+        override val addonId: String get() = group.addonId
+    }
+
     data class PluginScraper(
-        val addonId: String,
+        override val addonId: String,
         val streams: List<StreamItem>,
         val error: String?,
         val isFinal: Boolean = true,
+        /** How many scrapers of the provider this step ends; more than one after [joinedPerProvider]. */
+        val finishedScrapers: Int = if (isFinal) 1 else 0,
     ) : StreamLoadCompletion
 }
+
+/**
+ * Joins the steps that have arrived since the list was last updated into one per provider, so a burst of sources is
+ * sorted and shown once instead of once per source. Nothing is lost: sources, errors and ends are all carried over.
+ */
+internal fun List<StreamLoadCompletion>.joinedPerProvider(): List<StreamLoadCompletion> {
+    if (size <= 1) return this
+    val joined = LinkedHashMap<String, StreamLoadCompletion>()
+    for (step in this) {
+        val earlier = joined[step.addonId]
+        joined[step.addonId] = when {
+            earlier is StreamLoadCompletion.Addon && step is StreamLoadCompletion.Addon -> StreamLoadCompletion.Addon(
+                group = step.group.copy(
+                    streams = earlier.group.streams + step.group.streams,
+                    isLoading = earlier.group.isLoading && step.group.isLoading,
+                    error = step.group.error ?: earlier.group.error,
+                ),
+                isFinal = earlier.isFinal || step.isFinal,
+            )
+            earlier is StreamLoadCompletion.PluginScraper && step is StreamLoadCompletion.PluginScraper -> StreamLoadCompletion.PluginScraper(
+                addonId = step.addonId,
+                streams = earlier.streams + step.streams,
+                error = earlier.error ?: step.error,
+                isFinal = earlier.isFinal || step.isFinal,
+                finishedScrapers = earlier.finishedScrapers + step.finishedScrapers,
+            )
+            else -> step
+        }
+    }
+    return joined.values.toList()
+}
+
+/** How long one addon may take to answer a request for sources before it counts as not answering. */
+internal const val ADDON_STREAMS_TIMEOUT_MS = 30_000L
+
+/**
+ * The addon's answer to a request for sources. Not `withTimeout`: its exception is a cancellation, which
+ * [runCatchingUnlessCancelled] passes on, and then the addon would load forever instead of being reported.
+ */
+internal suspend fun fetchAddonStreamsText(
+    url: String,
+    forceRefresh: Boolean,
+    timeoutMs: Long = ADDON_STREAMS_TIMEOUT_MS,
+    fetch: suspend (String, Boolean) -> String = { address, refresh -> fetchAddonResponseText(address, refresh) },
+): String = withTimeoutOrNull(timeoutMs) { fetch(url, forceRefresh) }
+    ?: throw IllegalStateException("Addon response timeout") // Shown as "did not answer in time", see UserFacingError.
 
 internal fun List<PluginScraper>.toPluginProviderGroups(
     repositories: List<PluginRepositoryItem>,

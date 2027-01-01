@@ -1,5 +1,7 @@
 package com.nuvio.app
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.MutableTransitionState
@@ -46,8 +48,12 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
+import androidx.navigation3.ui.defaultPopTransitionSpec
+import androidx.navigation3.ui.defaultTransitionSpec
+import com.nuvio.app.core.i18n.titleTypeLabel
 import com.nuvio.app.core.ui.LocalPosterClickAnchor
 import com.nuvio.app.navigation.PosterNavigationState
 import com.nuvio.app.navigation.posterNavigationEntry
@@ -84,10 +90,12 @@ import com.nuvio.app.core.ui.localizedContinueWatchingSubtitle
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.platformExitApp
 import com.nuvio.app.features.addons.AddAddonResult
+import com.nuvio.app.features.addons.AddonLinkInstallDialog
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.addons.isWaitingForFirstEnabledManifest
 import com.nuvio.app.features.calendar.CalendarScreen
+import com.nuvio.app.features.calendar.NewEpisodesNoticeEffect
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.cloud.CloudLibraryContentType
 import com.nuvio.app.features.cloud.CloudLibraryFile
@@ -106,6 +114,7 @@ import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadSubtitles
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.home.HomeCatalogSection
+import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeRepository
 import com.nuvio.app.features.home.buildAddonCatalogRefreshSignature
@@ -172,7 +181,7 @@ import com.nuvio.app.features.watchprogress.ResumePromptRepository
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressSourceCoordinator
 import com.nuvio.app.features.watchprogress.continueWatchingItemKey
-import com.nuvio.app.features.watchprogress.nextUpDismissKey
+import com.nuvio.app.features.watchprogress.removeFromContinueWatchingWithUndo
 import com.nuvio.app.features.watchprogress.toContinueWatchingItem
 import com.nuvio.app.navigation.*
 import dev.chrisbanes.haze.hazeSource
@@ -314,6 +323,7 @@ internal fun MainAppContent(
                 selectedPosterActionTarget = target
             }
         }
+        val openPosterMenu: (MetaPreview) -> Unit = { preview -> openPosterActions(PosterActionTarget(preview = preview)) }
         val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
         val launchOverlayProfile = profileState.activeProfile ?: profileState.profiles.firstOrNull()
     val playerSettingsUiState by remember {
@@ -650,6 +660,7 @@ internal fun MainAppContent(
                             SyncManager.requestForegroundPull(syncProfileId)
                         } else {
                             SyncManager.stopPeriodicNuvioSyncPull()
+                            WatchProgressSourceCoordinator.refreshTrackerOnReturn()
                         }
                     }
                     AppVisibility.Background -> SyncManager.stopPeriodicNuvioSyncPull()
@@ -693,6 +704,10 @@ internal fun MainAppContent(
             resumePromptItem = null
         }
     }
+    NewEpisodesNoticeEffect(
+        enabled = ownsAppRuntime && rootContentReady && currentRoute !is PlayerRoute && visiblePlayerEntries == 0,
+        onOpenCalendar = { navController.navigate(CalendarRoute(calendarTitle)) },
+    )
 
         LaunchedEffect(navController) {
             if (!ownsAppRuntime) return@LaunchedEffect
@@ -700,17 +715,17 @@ internal fun MainAppContent(
                 when (deepLink) {
                     is AppDeepLink.Meta -> {
                         activateTab(AppScreenTab.Home)
-                        val routeTitle = runCatching {
-                            MetaDetailsRepository.fetch(deepLink.type, deepLink.id)?.name
-                        }.getOrNull().orEmpty().ifBlank { detailsFallbackTitle }
-                        navController.navigate(
-                            DetailRoute(
-                                type = deepLink.type,
-                                id = deepLink.id,
-                                title = routeTitle,
+                        val openRoute = navController.currentRoute as? DetailRoute
+                        if (openRoute?.type != deepLink.type || openRoute.id != deepLink.id) {
+                            // At once: the page loads the title itself and shows that it is doing so.
+                            navController.navigate(
+                                DetailRoute(
+                                    type = deepLink.type,
+                                    id = deepLink.id,
+                                    title = MetaDetailsRepository.peek(deepLink.type, deepLink.id)?.name
+                                        ?: detailsFallbackTitle,
+                                )
                             )
-                        ) {
-                            launchSingleTop = true
                         }
                         AppDeepLinkRepository.markConsumed(deepLink)
                     }
@@ -795,7 +810,7 @@ internal fun MainAppContent(
         }
 
         fun openDownloadedItem(item: DownloadItem) {
-            val sourceUrl = DownloadsRepository.playableLocalFileUri(item) ?: return
+            val sourceUrl = DownloadsRepository.playableLocalFileUriOrExplain(item) ?: return
             // Looked up by video id only, as before (the stored parent id can differ from the download's).
             val resume = resolveLaunchResumeState(
                 videoId = item.videoId,
@@ -1188,17 +1203,7 @@ internal fun MainAppContent(
 
         val onContinueWatchingRemove: (ContinueWatchingItem) -> Unit = { item ->
             continueWatchingDisintegrationRequests.arm(continueWatchingItemKey(item))
-            if (item.isNextUp) {
-                ContinueWatchingPreferencesRepository.addDismissedNextUpKey(
-                    nextUpDismissKey(
-                        item.parentMetaId,
-                        item.nextUpSeedSeasonNumber,
-                        item.nextUpSeedEpisodeNumber,
-                    ),
-                )
-            } else {
-                WatchProgressRepository.removeProgress(contentId = item.parentMetaId)
-            }
+            removeFromContinueWatchingWithUndo(item, coroutineScope)
         }
 
         val onContinueWatchingLongPress: (ContinueWatchingItem) -> Unit = { item ->
@@ -1211,6 +1216,7 @@ internal fun MainAppContent(
         AppUpdaterHost(
             controller = appUpdaterController,
             modifier = Modifier.fillMaxSize(),
+            playerOpen = navBackStack.lastOrNull() is PlayerRoute,
         ) {
             Box(
                 modifier = Modifier
@@ -1268,6 +1274,8 @@ internal fun MainAppContent(
                         routeDisposalDecorator,
                     ),
                     sharedTransitionScope = this@SharedTransitionLayout,
+                    transitionSpec = if (isDesktop || isIos) defaultTransitionSpec<NavKey>() else shortScreenFade<NavKey>(),
+                    popTransitionSpec = if (isDesktop || isIos) defaultPopTransitionSpec<NavKey>() else shortScreenFade<NavKey>(),
                     entryProvider = entryProvider<NavKey> {
                 entry<TabsRoute> {
                     MainTabsDestination(
@@ -1301,19 +1309,11 @@ internal fun MainAppContent(
                                 onPersonClick = { person -> navController.navigate(PersonDetailRoute(
                                     person.id, person.name, person.photo, preferCrew = person.preferCrew)) },
                                 onCatalogClick = onCatalogClick,
-                                onPosterClick = { meta ->
-                                    navController.navigate(
-                                        DetailRoute(type = meta.type, id = meta.id, title = meta.name),
-                                    )
-                                },
+                                onPosterClick = { meta -> navController.openDetails(meta) },
                                 onPosterLongClick = { meta ->
                                     openPosterActions(PosterActionTarget(preview = meta))
                                 },
-                                onLibraryPosterClick = { item ->
-                                    navController.navigate(
-                                        DetailRoute(type = item.type, id = item.id, title = item.name),
-                                    )
-                                },
+                                onLibraryPosterClick = { item -> navController.openDetails(item.toMetaPreview()) },
                                 onLibraryPosterLongClick = { item, section ->
                                     openPosterActions(
                                         PosterActionTarget(
@@ -1457,12 +1457,13 @@ internal fun MainAppContent(
                         onAddProfileRequested = onSwitchProfile,
                     )
                 }
-                entry<DetailRoute>(metadata = detailScreenTransition()) { route ->
+                entry<DetailRoute> { route ->
                     DetailsDestination(
                         route = route,
                         navController = navController,
                         onPlay = onPlay,
                         onPlayManually = onPlayManually,
+                        onPosterLongClick = openPosterMenu,
                         sharedTransitionScope = this@SharedTransitionLayout,
                         animatedVisibilityScope = LocalNavAnimatedContentScope.current,
                     )
@@ -1471,12 +1472,13 @@ internal fun MainAppContent(
                     PersonDestination(
                         route = route,
                         navController = navController,
+                        onPosterLongClick = openPosterMenu,
                         sharedTransitionScope = this@SharedTransitionLayout,
                         animatedVisibilityScope = LocalNavAnimatedContentScope.current,
                     )
                 }
                 entry<EntityBrowseRoute> { route ->
-                    EntityDestination(route = route, navController = navController)
+                    EntityDestination(route = route, navController = navController, onPosterLongClick = openPosterMenu)
                 }
                 entry<StreamRoute>(
                     metadata = if (isDesktop) {
@@ -1656,7 +1658,7 @@ internal fun MainAppContent(
                         CalendarScreen(
                             onBack = onBack,
                             onSeriesClick = { type, id, title ->
-                                navController.navigate(DetailRoute(type = type, id = id, title = title))
+                                navController.openDetails(MetaPreview(id = id, type = type, name = title))
                             },
                         )
                     }
@@ -1697,9 +1699,7 @@ internal fun MainAppContent(
                         subtitle = preview.releaseInfo
                             ?.takeIf { it.isNotBlank() }
                             ?.let { formatReleaseDateForDisplay(it) }
-                            ?: preview.type.replaceFirstChar { char ->
-                                if (char.isLowerCase()) char.titlecase() else char.toString()
-                            },
+                            ?: titleTypeLabel(preview.type),
                         isWatched = isWatched,
                         anchor = selectedPosterAnchor,
                         actions = listOf(
@@ -1863,13 +1863,7 @@ internal fun MainAppContent(
                                             icon = Icons.Default.Info,
                                             label = stringResource(Res.string.cw_action_go_to_details),
                                             onSelected = {
-                                                navController.navigate(
-                                                    DetailRoute(
-                                                        type = item.parentMetaType,
-                                                        id = item.parentMetaId,
-                                                        title = item.title,
-                                                    ),
-                                                )
+                                                navController.openDetails(item.toDetailsPreview())
                                             },
                                         ),
                                     )
@@ -1919,13 +1913,7 @@ internal fun MainAppContent(
                 onDismiss = { selectedContinueWatchingForActions = null },
                 onOpenDetails = {
                     selectedContinueWatchingForActions?.let { item ->
-                        navController.navigate(
-                            DetailRoute(
-                                type = item.parentMetaType,
-                                id = item.parentMetaId,
-                                title = item.title,
-                            ),
-                        )
+                        navController.openDetails(item.toDetailsPreview())
                     }
                 },
                 onStartFromBeginning = selectedContinueWatchingForActions
@@ -2025,17 +2013,9 @@ internal fun MainAppContent(
                 },
             )
 
-            // A web page or another app can open such a link, so only the user decides.
-            NuvioStatusModal(
-                title = stringResource(Res.string.addon_link_install_title),
-                message = stringResource(
-                    Res.string.addon_link_install_message,
-                    pendingAddonInstallUrl.orEmpty().substringAfter("://").substringBefore('/'),
-                ),
-                isVisible = pendingAddonInstallUrl != null,
-                confirmText = stringResource(Res.string.addon_link_install_confirm),
-                dismissText = stringResource(Res.string.action_cancel),
-                onConfirm = {
+            AddonLinkInstallDialog(
+                manifestUrl = pendingAddonInstallUrl,
+                onInstall = {
                     val manifestUrl = pendingAddonInstallUrl
                     pendingAddonInstallUrl = null
                     if (manifestUrl != null) {
@@ -2098,26 +2078,17 @@ internal fun MainAppContent(
         }
 }
 
-/** How long the details page fades in and out on Android. */
-private const val DETAIL_SCREEN_FADE_MS = 220
+/** How long a screen fades in and out on Android. */
+private const val SCREEN_FADE_MS = 220
 
 /**
- * Android only: the library's own screen change is a 700 ms cross-fade, during which the list and the details page
- * are both composed and drawn in every frame. A short fade keeps the change soft and frees the frames in which the
- * details page loads its content. Desktop and iOS keep their own transitions.
+ * Android only: the library's own screen change is a 700 ms cross-fade, during which the old and the new screen are
+ * both composed and drawn in every frame. A short fade keeps the change soft and frees the frames in which a page
+ * loads its content or the player starts. Desktop and iOS keep their own transitions.
  */
-private fun detailScreenTransition(): Map<String, Any> =
-    if (isDesktop || isIos) {
-        emptyMap()
-    } else {
-        NavDisplay.transitionSpec {
-            fadeIn(animationSpec = tween(DETAIL_SCREEN_FADE_MS)) togetherWith
-                fadeOut(animationSpec = tween(DETAIL_SCREEN_FADE_MS))
-        } + NavDisplay.popTransitionSpec {
-            fadeIn(animationSpec = tween(DETAIL_SCREEN_FADE_MS)) togetherWith
-                fadeOut(animationSpec = tween(DETAIL_SCREEN_FADE_MS))
-        }
-    }
+private fun <T : Any> shortScreenFade(): AnimatedContentTransitionScope<Scene<T>>.() -> ContentTransform = {
+    fadeIn(animationSpec = tween(SCREEN_FADE_MS)) togetherWith fadeOut(animationSpec = tween(SCREEN_FADE_MS))
+}
 
 /** TV: every screen remembers the card that had the remote focus, see [com.nuvio.app.core.ui.TvFocusMemoryHost]. */
 private fun tvFocusMemoryEntry(

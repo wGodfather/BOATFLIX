@@ -22,4 +22,9 @@ actual object WatchProgressStorage {
             ?.putString("${payloadKey}_$profileId", payload)
             ?.apply()
     }
+
+    actual fun keepDamagedPayload(profileId: Int, payload: String) {
+        val key = "${payloadKey}_damaged_$profileId"
+        preferences?.takeUnless { it.contains(key) }?.edit()?.putString(key, payload)?.apply()
+    }
 }

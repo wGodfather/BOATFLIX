@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback_check_title">Playback check</string>
+    <string name="playback_check_description">If nothing plays, run this: it tests the torrent engine, the internet, the torrent network and free space. It contacts torrent servers, which can see your IP address.</string>
+    <string name="playback_check_description_no_engine">If nothing plays, run this: it tests the internet, the torrent network and free space. It contacts torrent servers, which can see your IP address.</string>
+    <string name="playback_check_running">Checking…</string>
+    <string name="playback_check_running_item">%1$s: checking…</string>
+    <string name="playback_check_running_engine">Checking the torrent engine… This can take a minute.</string>
+    <string name="playback_check_engine">Torrent engine</string>
+    <string name="playback_check_engine_ok">Starts and answers.</string>
+    <string name="playback_check_engine_slow">It works, but takes long to start, so films start late too. Your network may be blocking the lookups the engine makes. Check the router, VPN or DNS settings.</string>
+    <string name="playback_check_engine_failed">Could not start. The usual reason is an antivirus blocking or deleting it: if TorrServer is in its quarantine, restore and allow it, then open the app again.</string>
+    <string name="playback_check_internet">Internet</string>
+    <string name="playback_check_internet_ok">The connection works.</string>
+    <string name="playback_check_internet_failed">The server that provides film information cannot be reached. Check your connection, VPN and firewall.</string>
+    <string name="playback_check_network">Torrent network</string>
+    <string name="playback_check_network_ok">The torrent network answers.</string>
+    <string name="playback_check_network_failed">The torrent network does not answer. Your router, firewall, VPN or internet provider may block torrents. Trying your phone's hotspot tells them apart.</string>
+    <string name="playback_check_storage">Free space</string>
+    <string name="playback_check_storage_ok">There is enough room.</string>
+    <string name="playback_check_storage_low">Little room is left. Large films may not start or may stop halfway.</string>
+    <string name="playback_check_storage_failed">Free space could not be read.</string>
+</resources>

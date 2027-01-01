@@ -3,7 +3,6 @@ package com.nuvio.app.features.details.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,16 +33,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
@@ -56,8 +54,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.build.AppFeaturePolicy
-import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
-import com.nuvio.app.core.ui.NuvioDesktopImageScaling
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.DesktopBackdropVerticalBias
 import com.nuvio.app.core.ui.StandardDesktopViewportAspectRatio
@@ -70,6 +66,7 @@ import com.nuvio.app.core.ui.WideDesktopViewportAspectRatio
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.TitleRatingSource
 import com.nuvio.app.features.details.formatRuntimeForDisplay
+import com.nuvio.app.features.details.resolveTitleRating
 import com.nuvio.app.features.tmdb.originalTmdbImageUrl
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.detail_logo_content_description
@@ -91,23 +88,22 @@ fun DesktopDetailBackdrop(
     heroTrailerReady: Boolean,
     heroTrailerPlayWhenReady: Boolean,
     heroTrailerMuted: Boolean,
-    heroGradientColor: Color? = null,
+    backgroundColor: () -> Color,
+    firstPicture: Painter? = null,
     blurBackdrop: Boolean = false,
-    onBackdropLoaded: (Painter) -> Unit = {},
+    onBackdropLoaded: (Painter, ImageBitmap?) -> Unit = { _, _ -> },
     onHeroTrailerReady: () -> Unit,
     onHeroTrailerEnded: () -> Unit,
     onHeroTrailerError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-    val sideGradientColor = heroGradientColor ?: colorScheme.background
     val opacity = NuvioTokens.Opacity
     val trailerAlpha by animateFloatAsState(
         targetValue = if (heroTrailerReady) 1f else 0f,
         animationSpec = tween(durationMillis = NuvioTokens.Motion.sheetEnterMillis),
         label = "desktop_detail_hero_trailer_alpha",
     )
-    val gradientIntensity by animateFloatAsState(
+    val gradientIntensityState = animateFloatAsState(
         targetValue = if (heroTrailerReady) 0.3f else 1f,
         animationSpec = tween(durationMillis = NuvioTokens.Motion.sheetEnterMillis),
         label = "desktop_detail_hero_gradient_intensity",
@@ -115,7 +111,8 @@ fun DesktopDetailBackdrop(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(sideGradientColor),
+            // Read while drawing: the colour fades, and only the backgrounds have to follow it.
+            .drawBehind { drawRect(backgroundColor()) },
     ) {
         val aspectRatio = maxWidth.value / viewportHeight.value
         val useWideArtworkFrame = aspectRatio > StandardDesktopViewportAspectRatio
@@ -131,26 +128,21 @@ fun DesktopDetailBackdrop(
             .fillMaxHeight()
         val artworkModifier = if (blurBackdrop) backdropModifier.blur(30.dp) else backdropModifier
         val bottomSpreadStrength = ((21f / 9f - aspectRatio) / (5f / 9f)).coerceIn(0f, 1f)
-        val baseSideFade = Brush.horizontalGradient(
-            colorStops = arrayOf(
-                0.00f to sideGradientColor,
-                0.12f to sideGradientColor.copy(alpha = 0.98f * gradientIntensity),
-                0.34f to sideGradientColor.copy(alpha = opacity.overlayHeavy * gradientIntensity),
-                0.62f to sideGradientColor.copy(alpha = opacity.overlayLight * gradientIntensity),
-                0.86f to sideGradientColor.copy(alpha = opacity.subtle * gradientIntensity),
-                1.00f to Color.Transparent,
-            ),
-        )
         val imageUrl = meta.background ?: meta.poster
         if (imageUrl != null) {
-            AsyncImage(
-                model = originalTmdbImageUrl(imageUrl),
+            HeroPictureImage(
+                url = originalTmdbImageUrl(imageUrl),
                 contentDescription = meta.name,
+                firstPicture = firstPicture,
                 modifier = artworkModifier,
                 alignment = BiasAlignment(0f, DesktopBackdropVerticalBias),
-                contentScale = if (useWideArtworkFrame && !cropSideBackdrop) ContentScale.Fit else ContentScale.Crop,
-                desktopImageScaling = NuvioDesktopImageScaling.Disabled,
-                onSuccess = { state -> onBackdropLoaded(state.painter) },
+                // A poster stands in for a missing backdrop: fitted, it would be a narrow strip in the middle.
+                contentScale = if (meta.background != null && useWideArtworkFrame && !cropSideBackdrop) {
+                    ContentScale.Fit
+                } else {
+                    ContentScale.Crop
+                },
+                onSuccess = { state -> onBackdropLoaded(state.painter, loadedBackdropImageBitmap(state.result)) },
             )
         } else {
             DesktopStripePlaceholder(modifier = backdropModifier)
@@ -173,6 +165,18 @@ fun DesktopDetailBackdrop(
         Box(
             modifier = backdropModifier
                 .drawWithCache {
+                    val sideGradientColor = backgroundColor()
+                    val gradientIntensity = gradientIntensityState.value
+                    val baseSideFade = Brush.horizontalGradient(
+                        colorStops = arrayOf(
+                            0.00f to sideGradientColor,
+                            0.12f to sideGradientColor.copy(alpha = 0.98f * gradientIntensity),
+                            0.34f to sideGradientColor.copy(alpha = opacity.overlayHeavy * gradientIntensity),
+                            0.62f to sideGradientColor.copy(alpha = opacity.overlayLight * gradientIntensity),
+                            0.86f to sideGradientColor.copy(alpha = opacity.subtle * gradientIntensity),
+                            1.00f to Color.Transparent,
+                        ),
+                    )
                     val bottomSpread = Brush.radialGradient(
                         colorStops = arrayOf(
                             0.00f to sideGradientColor.copy(alpha = 0.12f * gradientIntensity * bottomSpreadStrength),
@@ -209,6 +213,7 @@ fun DesktopDetailHero(
     onWatchedClick: () -> Unit,
     onSaveClick: () -> Unit,
     onSaveLongClick: (() -> Unit)?,
+    isPreview: Boolean = false,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val space = NuvioTokens.Space
@@ -217,7 +222,6 @@ fun DesktopDetailHero(
         animationSpec = tween(durationMillis = NuvioTokens.Motion.sheetEnterMillis),
         label = "desktop_detail_hero_controls_alpha",
     )
-    var logoLoadError by remember(meta.id, meta.logo) { mutableStateOf(false) }
     val logoUrl = meta.logo?.takeIf { it.isNotBlank() }
 
     BoxWithConstraints(
@@ -239,18 +243,15 @@ fun DesktopDetailHero(
                     bottom = space.s40,
                 ),
         ) {
-            if (logoUrl != null && !logoLoadError) {
-                AsyncImage(
-                    model = logoUrl,
-                    contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
-                    modifier = Modifier
-                        .widthIn(max = 560.dp)
-                        .height(120.dp),
-                    alignment = Alignment.CenterStart,
-                    contentScale = ContentScale.Fit,
-                    onError = { logoLoadError = true },
-                )
-            } else {
+            HeroTitle(
+                logoUrl = logoUrl,
+                logoContentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
+                logoModifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .height(120.dp),
+                logoAlignment = Alignment.CenterStart,
+                alignment = Alignment.BottomStart,
+            ) {
                 Text(
                     text = meta.name,
                     style = MaterialTheme.typography.displayLarge.copy(
@@ -265,7 +266,11 @@ fun DesktopDetailHero(
                 )
             }
             Spacer(modifier = Modifier.height(space.s20))
-            DesktopHeroMetaRow(meta = meta, showOverallRatings = showOverallRatings && !isMdbListActive)
+            DesktopHeroMetaRow(
+                meta = meta,
+                showOverallRatings = showOverallRatings && !isMdbListActive,
+                ratingLookupEnabled = !isPreview,
+            )
             if (isMdbListActive && meta.externalRatings.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(space.s12))
                 DetailRatingsRow(
@@ -302,7 +307,10 @@ fun DesktopDetailHero(
                 )
             }
             Spacer(modifier = Modifier.height(space.s28))
-            DetailActionButtons(
+            if (isPreview) {
+                // Playing and marking need the loaded title; the space is kept so that the text above does not move.
+                Spacer(modifier = Modifier.height(detailActionButtonHeight(isTablet = true)))
+            } else DetailActionButtons(
                 modifier = Modifier.widthIn(max = 520.dp),
                 playLabel = playButtonLabel,
                 secondaryActions = listOf(
@@ -390,7 +398,7 @@ fun DesktopDetailHero(
 }
 
 @Composable
-private fun DesktopHeroMetaRow(meta: MetaDetails, showOverallRatings: Boolean) {
+private fun DesktopHeroMetaRow(meta: MetaDetails, showOverallRatings: Boolean, ratingLookupEnabled: Boolean) {
     val colorScheme = MaterialTheme.colorScheme
     val space = NuvioTokens.Space
     val opacity = NuvioTokens.Opacity
@@ -399,7 +407,12 @@ private fun DesktopHeroMetaRow(meta: MetaDetails, showOverallRatings: Boolean) {
         desktopSeasonCountLabel(meta)?.let(::add)
         formatRuntimeForDisplay(meta.runtime)?.let(::add)
     }
-    val titleRating = rememberTitleRating(meta = meta, lookupEnabled = showOverallRatings)
+    val titleRating = if (ratingLookupEnabled) {
+        rememberTitleRating(meta = meta, lookupEnabled = showOverallRatings)
+    } else {
+        // Only what the list knew for certain: a TMDB score shown now could be replaced by the IMDb one a moment later.
+        resolveTitleRating(imdbRating = meta.imdbRating, tmdbRating = null, lookupPending = false, lookedUpImdbRating = null)
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space.s16),

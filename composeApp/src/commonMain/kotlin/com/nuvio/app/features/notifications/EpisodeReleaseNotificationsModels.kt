@@ -28,6 +28,8 @@ data class EpisodeReleaseNotificationsUiState(
 internal data class StoredEpisodeReleaseNotificationsPayload(
     val enabled: Boolean = false,
     val followedShows: List<TrackedFollowedShow> = emptyList(),
+    /** Desktop only: when the start notice last looked for new episodes. */
+    val lastNewEpisodesCheckEpochMs: Long = 0L,
 )
 
 @Serializable
@@ -73,10 +75,23 @@ internal fun buildEpisodeReleaseNotificationId(
     episodeId: String,
     releaseDateIso: String,
 ): String {
-    val contentHash = abs(buildTrackedShowKey(contentType, contentId).hashCode())
     val episodeHash = abs(episodeId.trim().ifBlank { releaseDateIso }.hashCode())
-    return "episode-release-$profileId-$contentHash-$episodeHash-$releaseDateIso"
+    return episodeReleaseNotificationIdPrefix(profileId, contentType, contentId) + "$episodeHash-$releaseDateIso"
 }
+
+/** Start of the ids of every notification of one show. */
+internal fun episodeReleaseNotificationIdPrefix(
+    profileId: Int,
+    contentType: String,
+    contentId: String,
+): String {
+    val contentHash = abs(buildTrackedShowKey(contentType, contentId).hashCode())
+    return "episode-release-$profileId-$contentHash-"
+}
+
+/** The scheduled notifications a new schedule leaves alone; all others are cancelled and set again. */
+internal fun keptNotificationIds(scheduledIds: Set<String>, keepIdPrefixes: Set<String>): Set<String> =
+    scheduledIds.filterTo(mutableSetOf()) { id -> keepIdPrefixes.any(id::startsWith) }
 
 internal fun buildEpisodeReleaseNotificationBody(
     seasonNumber: Int?,

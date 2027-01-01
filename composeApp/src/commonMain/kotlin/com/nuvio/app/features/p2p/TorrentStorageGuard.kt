@@ -18,11 +18,20 @@ internal data class TorrentStorageShortage(val neededBytes: Long, val freeBytes:
 
 /**
  * The shortage for a file of [fileBytes] of which [storedBytes] are on storage already, or null when it fits.
+ * [startFraction] is where playback starts: what lies before it is not downloaded, apart from the container's index.
  * An unknown file size or free space (zero or negative) never blocks playback.
  */
-internal fun torrentStorageShortage(fileBytes: Long, storedBytes: Long, freeBytes: Long): TorrentStorageShortage? {
+internal fun torrentStorageShortage(
+    fileBytes: Long,
+    storedBytes: Long,
+    freeBytes: Long,
+    startFraction: Float = 0f,
+): TorrentStorageShortage? {
     if (fileBytes <= 0L || freeBytes < 0L) return null
-    val neededBytes = fileBytes - storedBytes.coerceIn(0L, fileBytes)
+    val restBytes = fileBytes - storedBytes.coerceIn(0L, fileBytes)
+    // Nobody knows which part is stored, so the two do not add up: each is an upper bound of its own.
+    val fromStartBytes = (fileBytes * (1.0 - startFraction.coerceIn(0f, 1f))).toLong() + fileBytes / 64
+    val neededBytes = minOf(restBytes, fromStartBytes)
     return if (neededBytes + TORRENT_STORAGE_RESERVE_BYTES > freeBytes) {
         TorrentStorageShortage(neededBytes = neededBytes, freeBytes = freeBytes)
     } else {

@@ -37,6 +37,10 @@ internal object WatchProgressCodec {
         decodePayload(payload).entries
 
     fun decodePayload(payload: String): StoredWatchProgressPayload =
+        decodePayloadOrNull(payload) ?: StoredWatchProgressPayload()
+
+    /** Null when [payload] is damaged. */
+    fun decodePayloadOrNull(payload: String): StoredWatchProgressPayload? =
         runCatching {
             json.decodeFromString<StoredWatchProgressPayload>(payload).let { storedPayload ->
                 val migratedEntries = storedPayload.entries
@@ -52,7 +56,7 @@ internal object WatchProgressCodec {
                     pendingDeleteKeys = storedPayload.pendingDeleteKeys.filterKeys { key -> key !in entryKeys },
                 )
             }
-        }.getOrDefault(StoredWatchProgressPayload())
+        }.getOrNull()
 
     fun encodeEntries(entries: Collection<WatchProgressEntry>): String =
         encodePayload(

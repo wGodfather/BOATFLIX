@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v151_sec_certificate_invalid">Bu kaynağın sunucusundaki güvenlik sertifikası geçerli değil, bu yüzden oradan hiçbir şey yüklenmedi. Başka bir kaynak seçin. Her kaynakta oluyorsa cihazınızın tarih ve saatini kontrol edin.</string>
+    <string name="v151_sec_logs_title">Kayıtları sil</string>
+    <string name="v151_sec_logs_description">Uygulamanın sorun giderme için tuttuğu kayıt dosyalarını siler.</string>
+    <string name="v151_sec_logs_description_size">Uygulamanın sorun giderme için tuttuğu kayıt dosyalarını siler. Şu anki boyut: %1$s.</string>
+    <string name="v151_sec_logs_confirm_title">Kayıtlar silinsin mi?</string>
+    <string name="v151_sec_logs_confirm_message">Yalnızca sorun giderme kayıtları silinir. İzleme geçmişiniz, indirdikleriniz ve ayarlarınız yerinde kalır. Destek isteyecekseniz önce tanılamayı dışa aktarın.</string>
+    <string name="v151_sec_logs_deleted">Kayıtlar silindi.</string>
+    <string name="v151_sec_logs_delete_failed">Bazı kayıt dosyaları silinemedi. Uygulamayı kapatıp açın ve yeniden deneyin.</string>
+    <string name="v151_sec_addon_loading">Eklentinin bilgileri yükleniyor…</string>
+    <string name="v151_sec_addon_details">Adı: %1$s\nSundukları: %2$s</string>
+    <string name="v151_sec_addon_failed">Eklentinin adı ve içeriği alınamadı. Adres yanlış olabilir veya şu an ulaşılamıyor olabilir.</string>
+    <string name="v151_sec_addon_offer_catalogs">katalog</string>
+    <string name="v151_sec_addon_offer_details">yapım bilgileri</string>
+    <string name="v151_sec_addon_offer_sources">kaynak</string>
+    <string name="v151_sec_addon_offer_subtitles">altyazı</string>
+    <string name="v151_sec_addon_offer_none">bu uygulamanın kullanabileceği bir şey yok</string>
+</resources>

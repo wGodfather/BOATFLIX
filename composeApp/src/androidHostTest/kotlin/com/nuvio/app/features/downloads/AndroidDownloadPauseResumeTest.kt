@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import android.os.Looper
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.nuvio.app.features.profiles.ProfileRepository
 import java.io.File
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -47,7 +48,7 @@ class AndroidDownloadPauseResumeTest {
     )
 
     private fun loadIntoRepository(item: DownloadItem) {
-        DownloadsStorage.savePayload("""{"items":[${Json.encodeToString(item)}]}""")
+        DownloadsStorage.savePayload(ProfileRepository.activeProfileId, """{"items":[${Json.encodeToString(item)}]}""")
         DownloadsRepository.onProfileChanged()
     }
 

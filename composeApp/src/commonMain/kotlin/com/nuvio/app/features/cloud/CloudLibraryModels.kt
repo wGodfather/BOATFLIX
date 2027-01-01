@@ -16,6 +16,8 @@ data class CloudLibraryFile(
     val mimeType: String? = null,
     val playable: Boolean = true,
     val playbackUrl: String? = null,
+    /** When [playbackUrl] was asked for; null for a link that came with the library listing. */
+    val playbackUrlAtMs: Long? = null,
 ) {
     val stableKey: String
         get() = id ?: name

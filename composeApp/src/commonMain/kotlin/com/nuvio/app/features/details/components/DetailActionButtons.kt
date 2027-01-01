@@ -55,6 +55,8 @@ data class DetailSecondaryAction(
     val onLongClick: (() -> Unit)? = null,
 )
 
+internal fun detailActionButtonHeight(isTablet: Boolean): Dp = if (isTablet) 56.dp else 52.dp
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DetailActionButtons(
@@ -68,7 +70,7 @@ fun DetailActionButtons(
     onPlayLongClick: (() -> Unit)? = null,
 ) {
     val playPainter = appIconPainter(AppIconResource.PlayerPlay)
-    val buttonHeight = if (isTablet) 56.dp else 52.dp
+    val buttonHeight = detailActionButtonHeight(isTablet)
     val iconButtonSize = buttonHeight
     val playShape = RoundedCornerShape(40.dp)
     val hapticFeedback = LocalHapticFeedback.current

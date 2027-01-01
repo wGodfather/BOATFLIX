@@ -48,6 +48,8 @@ data class DiscoverUiState(
     val consecutiveDuplicatePages: Int = 0,
     val emptyStateReason: DiscoverEmptyStateReason? = null,
     val errorMessage: String? = null,
+    /** Why the next page is missing. The list waits for the viewer then instead of asking again by itself. */
+    val loadMoreError: String? = null,
 ) {
     val selectedCatalog: DiscoverCatalogOption?
         get() = catalogOptions.firstOrNull { it.key == selectedCatalogKey }
@@ -56,5 +58,20 @@ data class DiscoverUiState(
         get() = selectedCatalog?.genreOptions.orEmpty()
 
     val canLoadMore: Boolean
-        get() = nextSkip != null
+        get() = nextSkip != null && loadMoreError == null
+
+    /** A failed first page leaves an error page; a failed later one leaves the list as it was, ready for a retry. */
+    fun afterFailedPage(reset: Boolean, message: String?): DiscoverUiState =
+        if (reset) {
+            copy(
+                items = emptyList(),
+                isLoading = false,
+                nextSkip = null,
+                emptyStateReason = DiscoverEmptyStateReason.RequestFailed,
+                errorMessage = message,
+                loadMoreError = null,
+            )
+        } else {
+            copy(isLoading = false, loadMoreError = message.orEmpty())
+        }
 }

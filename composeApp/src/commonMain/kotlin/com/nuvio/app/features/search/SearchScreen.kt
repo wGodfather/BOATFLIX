@@ -241,10 +241,14 @@ fun SearchScreen(
 
                 val normalizedQuery = query.trim()
                 if (normalizedQuery.isBlank()) {
-                    SearchRepository.refreshDiscover(
-                        addons = addonsUiState.addons,
-                        forceRefresh = true,
-                    )
+                    when {
+                        discoverUiState.items.isEmpty() -> SearchRepository.refreshDiscover(
+                            addons = addonsUiState.addons,
+                            forceRefresh = true,
+                        )
+                        // A list that is already there keeps its place and only goes on where it stopped.
+                        discoverUiState.loadMoreError != null -> SearchRepository.loadMoreDiscover()
+                    }
                 } else {
                     SearchRepository.search(
                         query = normalizedQuery,
@@ -396,6 +400,7 @@ fun SearchScreen(
                             )
                         }
                     },
+                    onLoadMore = SearchRepository::loadMoreDiscover,
                     watchedKeys = watchedUiState.watchedKeys,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     onPosterClick = onPosterClick,

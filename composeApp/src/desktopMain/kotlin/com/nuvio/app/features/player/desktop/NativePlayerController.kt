@@ -1,5 +1,8 @@
 package com.nuvio.app.features.player.desktop
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.diagnostics.DesktopDiagnosticsLog
@@ -11,7 +14,12 @@ import com.nuvio.app.features.player.PlayerControlSourceItem
 import com.nuvio.app.features.player.PlayerControlSubtitleCueItem
 import com.nuvio.app.features.player.PlayerControlSubtitleLanguageItem
 import com.nuvio.app.features.player.PlayerControlSubtitleOptionItem
+import com.nuvio.app.features.p2p.P2pSettingsRepository
+import com.nuvio.app.features.p2p.P2pStreamingEngine
+import com.nuvio.app.features.p2p.P2pStreamingState
+import com.nuvio.app.features.p2p.formatP2pSpeed
 import com.nuvio.app.features.player.AudioTrack
+import com.nuvio.app.features.player.ExternalPlayerPlatform
 import com.nuvio.app.features.player.ParentalWarning
 import com.nuvio.app.features.player.PlayerControlsAction
 import com.nuvio.app.features.player.PlayerControlsState
@@ -24,7 +32,9 @@ import com.nuvio.app.features.player.SubtitleColorSwatches
 import com.nuvio.app.features.player.SubtitleOutlineColorSwatches
 import com.nuvio.app.features.player.SubtitleStyleState
 import com.nuvio.app.features.player.SubtitleTrack
+import com.nuvio.app.features.player.headersForSubtitle
 import com.nuvio.app.features.player.inferForcedSubtitleTrack
+import com.nuvio.app.features.player.languageMatchesPreference
 import com.nuvio.app.features.player.toStorageHexString
 import com.nuvio.app.features.player.withMpvEndChecked
 import kotlinx.serialization.Serializable
@@ -33,7 +43,9 @@ import kotlinx.serialization.json.Json
 import java.awt.Component
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
+import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.SwingUtilities
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
@@ -55,9 +67,18 @@ internal typealias NativePlayerCreate = (
 
 internal class NativePlayerController(
     private val host: NativePlayerHost,
-    private val nativeCreate: NativePlayerCreate = NativePlayerBridge::create,
-    private val nativeDispose: (Long) -> Unit = NativePlayerBridge::dispose,
-    private val nativeSeekTo: (Long, Long) -> Unit = NativePlayerBridge::seekTo,
+    // Lambdas, not references to the bridge: a reference loads its library while this controller is composed, and a
+    // library that security software has blocked would then end the app instead of reaching the error screen.
+    private val nativeCreate: NativePlayerCreate = { hostView, url, headers, play, position, page, decoder, rtx, sink ->
+        NativePlayerBridge.create(hostView, url, headers, play, position, page, decoder, rtx, sink)
+    },
+    private val nativeDispose: (Long) -> Unit = { NativePlayerBridge.dispose(it) },
+    private val nativeSeekTo: (Long, Long) -> Unit = { handle, positionMs -> NativePlayerBridge.seekTo(handle, positionMs) },
+    private val nativeShowSubtitle: (Long, String) -> Unit = { handle, file ->
+        NativePlayerBridge.clearExternalSubtitles(handle)
+        NativePlayerBridge.addSubtitleUrl(handle, file)
+    },
+    private val downloadSubtitle: (String, Map<String, String>) -> File = DesktopSubtitleFiles::download,
     private val isHostDisplayable: () -> Boolean = { host.isDisplayable },
     private val resolveHostView: () -> Long = { AwtNativeViewResolver.resolveNativeViewPointer(host) },
     private val createWaitTimeoutMs: Long = 5_000L,
@@ -70,6 +91,8 @@ internal class NativePlayerController(
 
         /** Cap on waiting for the previous player's teardown so a hung one cannot block playback. */
         const val TEARDOWN_WAIT_MS = 5_000L
+
+        const val BUFFERING_TEXT_INTERVAL_MS = 1_000L
 
         @Volatile
         var rememberedVolumeLevel: Float = DesktopPlayerVolumeStorage.loadVolumeLevel() ?: 1f
@@ -84,6 +107,18 @@ internal class NativePlayerController(
     )
 
     private val lifecycleLock = Any()
+
+    /**
+     * There is no native window, and so no panel that could show the error: the black video surface has to make room
+     * for the Compose error screen underneath.
+     */
+    var hasNoWindow: Boolean by mutableStateOf(false)
+        private set
+
+    /** Raised by every subtitle choice and every new source; a download that comes back late is then dropped. */
+    private val subtitleRequest = AtomicInteger()
+
+    private val panelTexts: DesktopPanelTexts by lazy { loadDesktopPanelTexts() }
 
     @Volatile
     private var handle: Long = 0L
@@ -128,6 +163,9 @@ internal class NativePlayerController(
     /** The hold state last pushed to the controls page (part of the structure key). */
     @Volatile
     private var bufferingHoldVisible: Boolean = false
+    /** Shown under the panel's spinner while the hold lasts; renewed about once a second. */
+    private var bufferingText: String = ""
+    private var bufferingTextAtMs: Long = 0L
     private val eventSink = NativePlayerEventSink { type, value ->
         // Read on the native thread, before the hop to the EDT: an error from a player that is
         // being replaced must not be reported against the source that replaces it.
@@ -175,9 +213,11 @@ internal class NativePlayerController(
             }
         }
         if (!accepted) {
-            terminalFailure?.let { message -> SwingUtilities.invokeLater { pending.onError(message) } }
+            terminalFailure?.let { message -> SwingUtilities.invokeLater { reportNoWindow(pending, message) } }
             return
         }
+        hasNoWindow = false
+        subtitleRequest.incrementAndGet()
         log.d {
             "attach requested source=${sourceUrl.toPlaybackLogKey()} headers=${sourceHeaders.size} " +
                 "playWhenReady=$playWhenReady initialPositionMs=$initialPositionMs decoderPriority=$decoderPriority"
@@ -188,12 +228,17 @@ internal class NativePlayerController(
         }
     }
 
+    private fun reportNoWindow(pending: PendingSource, message: String) {
+        hasNoWindow = true
+        pending.onError(message)
+    }
+
     private fun attachPending() {
         val pending = pendingSource ?: return
         SwingUtilities.invokeLater {
             val terminalFailure = synchronized(lifecycleLock) { terminalReleaseFailure }
             if (terminalFailure != null) {
-                if (!releaseRequested && pendingSource === pending) pending.onError(terminalFailure)
+                if (!releaseRequested && pendingSource === pending) reportNoWindow(pending, terminalFailure)
                 return@invokeLater
             }
             if (
@@ -220,7 +265,7 @@ internal class NativePlayerController(
                 SwingUtilities.invokeLater {
                     val terminalFailure = synchronized(lifecycleLock) { terminalReleaseFailure }
                     if (terminalFailure != null) {
-                        if (!releaseRequested && pendingSource === pending) pending.onError(terminalFailure)
+                        if (!releaseRequested && pendingSource === pending) reportNoWindow(pending, terminalFailure)
                         return@invokeLater
                     }
                     if (!releaseRequested && isHostDisplayable() && pendingSource === pending) {
@@ -229,7 +274,7 @@ internal class NativePlayerController(
                         } else {
                             log.w { "attach aborted because previous native teardown exceeded ${TEARDOWN_WAIT_MS}ms" }
                             if (!releaseRequested && pendingSource === pending) {
-                                pending.onError("Previous player is still shutting down. Please try again.")
+                                reportNoWindow(pending, PlayerWindowProblem.Busy.text())
                             }
                         }
                     }
@@ -276,7 +321,7 @@ internal class NativePlayerController(
                     pendingSource to terminalReleaseFailure
                 }
                 if (terminalFailure != null) {
-                    current?.onError(terminalFailure)
+                    current?.let { reportNoWindow(it, terminalFailure) }
                     return@invokeLater
                 }
                 val capturedCreatesRemain = workers.any { create -> create.isAlive }
@@ -284,7 +329,7 @@ internal class NativePlayerController(
                     current == null -> Unit
                     !capturedCreatesRemain -> attachPending()
                     current !== pendingAtWaitStart -> attachPending()
-                    else -> current.onError("Previous player is still starting. Please try again.")
+                    else -> reportNoWindow(current, PlayerWindowProblem.Busy.text())
                 }
             }
         }, "nuvio-player-create-wait").apply { isDaemon = true }
@@ -296,14 +341,14 @@ internal class NativePlayerController(
     private fun createPlayer(pending: PendingSource) {
         val terminalFailure = synchronized(lifecycleLock) { terminalReleaseFailure }
         if (terminalFailure != null) {
-            if (!releaseRequested && pendingSource === pending) pending.onError(terminalFailure)
+            if (!releaseRequested && pendingSource === pending) reportNoWindow(pending, terminalFailure)
             return
         }
         // Resolving the AWT peer must happen on the EDT; everything after it must not.
         val hostViewPtr = runCatching { resolveHostView() }
             .getOrElse { error ->
                 log.w(error) { "attach failed to resolve host source=${pending.sourceUrl.toPlaybackLogKey()}" }
-                if (!releaseRequested && pendingSource === pending) pending.onError(error.message)
+                if (!releaseRequested && pendingSource === pending) reportNoWindow(pending, PlayerWindowProblem.NotCreated.text())
                 return
             }
         val resolvedSource = if (pending.sourceUrl.startsWith("file:", ignoreCase = true)) {
@@ -371,11 +416,12 @@ internal class NativePlayerController(
                         updateControls(controlsState)
                         setResizeMode(rememberedResizeMode)
                         applyPendingSubtitleSettings()
+                        DesktopPlayerPictureInPicture.onPlayerCreated(this)
                     }
                 }.onFailure { error ->
                     log.w(error) { "attach failed source=${pending.sourceUrl.toPlaybackLogKey()}" }
                     SwingUtilities.invokeLater {
-                        if (!releaseRequested && pendingSource === pending) pending.onError(error.message)
+                        if (!releaseRequested && pendingSource === pending) reportNoWindow(pending, PlayerWindowProblem.NotCreated.text())
                     }
                 }
             } finally {
@@ -402,7 +448,7 @@ internal class NativePlayerController(
         if (!admitted) {
             admissionFailure?.let { message ->
                 SwingUtilities.invokeLater {
-                    if (!releaseRequested && pendingSource === pending) pending.onError(message)
+                    if (!releaseRequested && pendingSource === pending) reportNoWindow(pending, message)
                 }
             }
             return
@@ -463,6 +509,7 @@ internal class NativePlayerController(
             isFullscreen = isFullscreen,
             isInPip = DesktopPlayerPictureInPicture.isEnabled,
             bufferingHold = bufferingHoldVisible,
+            bufferingText = bufferingText,
         )
         if (structureKey == lastSentControlsStructureKey) return
         lastSentControlsStructureKey = structureKey
@@ -472,7 +519,13 @@ internal class NativePlayerController(
                 "speed=${stateWithVolume.playbackSpeedLabel} audioLabel=${stateWithVolume.audioLabel} " +
                 "subsLabel=${stateWithVolume.subtitlesLabel} fullscreen=$isFullscreen"
         }
-        NativePlayerBridge.updateControls(current, stateWithVolume.toControlsJson(isFullscreen, bufferingHoldVisible))
+        val panelState = stateWithVolume.copy(
+            showExternalPlayer = stateWithVolume.showExternalPlayer && ExternalPlayerPlatform.hasInstalledPlayer,
+        )
+        NativePlayerBridge.updateControls(
+            current,
+            panelState.toControlsJson(isFullscreen, bufferingHoldVisible, bufferingText, panelTexts.labels),
+        )
     }
 
     fun onDesktopFullscreenChanged() {
@@ -565,6 +618,9 @@ internal class NativePlayerController(
             "setPlaybackSpeedBoost" -> {
                 handle.takeIf { it != 0L }?.let { NativePlayerBridge.setSpeed(it, value.toFloat()) }
             }
+            // The bridge keeps "selectAudioTrack" to itself, and a choice that never gets here is not remembered for the
+            // next episode. The panel therefore uses this name.
+            "chooseAudioTrack" -> onEvent("selectAudioTrack", value)
             // FF/RW media key: the offset grows while the key is held (computed by the controls page).
             "mediaKeySeek" -> {
                 onEvent(type, value)
@@ -705,7 +761,8 @@ internal class NativePlayerController(
             val bufferedPositionMs = NativePlayerBridge.bufferedPositionMs(current)
             // A hold is presented exactly like an mpv stall: loading, not playing, never "paused".
             val isHolding = applyBufferingHold(current, isStalled, isEnded, positionMs, bufferedPositionMs, durationMs)
-            if (isHolding != bufferingHoldVisible) {
+            val textChanged = renewBufferingText(isHolding, aheadMs = bufferedPositionMs - positionMs)
+            if (isHolding != bufferingHoldVisible || textChanged) {
                 // Push at once: the WebView takes paused/loading from native, which cannot see the hold.
                 bufferingHoldVisible = isHolding
                 updateControls(controlsState)
@@ -721,6 +778,28 @@ internal class NativePlayerController(
                 playbackSpeed = NativePlayerBridge.speed(current),
             ).withMpvEndChecked()
         }.getOrDefault(PlayerPlaybackSnapshot(isLoading = true))
+    }
+
+    /** Returns whether the text under the spinner changed. */
+    private fun renewBufferingText(isHolding: Boolean, aheadMs: Long): Boolean {
+        val now = System.currentTimeMillis()
+        if (isHolding && bufferingText.isNotEmpty() && now - bufferingTextAtMs < BUFFERING_TEXT_INTERVAL_MS) return false
+        val text = if (!isHolding) {
+            ""
+        } else {
+            val swarm = (P2pStreamingEngine.state.value as? P2pStreamingState.Streaming)
+                ?.takeUnless { P2pSettingsRepository.uiState.value.hideTorrentStats }
+            panelTexts.bufferingText(
+                fraction = aheadMs.toFloat() / bufferingHold.targetMs,
+                speed = swarm?.let { formatP2pSpeed(it.downloadSpeed) },
+                seeds = swarm?.seeds,
+                peerCount = swarm?.peers,
+            )
+        }
+        bufferingTextAtMs = now
+        if (text == bufferingText) return false
+        bufferingText = text
+        return true
     }
 
     /** Enables the P2P buffering hold for the current source (TorrServer streams only). */
@@ -816,7 +895,7 @@ internal class NativePlayerController(
                     active ?: Thread.currentThread()
                 }
                 active != null && releaseTimedOut -> {
-                    immediateFailure = "Native player is still shutting down. Please retry or quit BOATFLIX."
+                    immediateFailure = PlayerWindowProblem.Busy.text()
                     active
                 }
                 else -> {
@@ -837,7 +916,7 @@ internal class NativePlayerController(
                         runCatching { nativeDispose(current) }
                             .onSuccess { log.d { "pre-navigation dispose completed handle=$current" } }
                             .onFailure { error ->
-                                failureMessage = "Native player shutdown failed. Quit BOATFLIX before removing the player."
+                                failureMessage = PlayerWindowProblem.Stuck.text()
                                 log.w(error) { "pre-navigation dispose failed handle=$current" }
                             }
                     }
@@ -852,7 +931,7 @@ internal class NativePlayerController(
                             val invoke = if (failureMessage == null) {
                                 { pending.onReleased() }
                             } else {
-                                { pending.onFailed(failureMessage) }
+                                { reportReleaseFailed(pending, failureMessage) }
                             }
                             runCatching(invoke)
                                 .onFailure { error -> log.w(error) { "release callback failed" } }
@@ -869,7 +948,7 @@ internal class NativePlayerController(
         }
         if (immediateFailure != null) {
             SwingUtilities.invokeLater {
-                runCatching { callback.onFailed(immediateFailure) }
+                runCatching { reportReleaseFailed(callback, immediateFailure) }
                     .onFailure { error -> log.w(error) { "immediate release failure callback failed" } }
             }
             return
@@ -878,6 +957,12 @@ internal class NativePlayerController(
             worker.start()
             startReleaseWatchdog(worker)
         }
+    }
+
+    /** The panel no longer reaches the app once a release has begun, so its buttons would do nothing. */
+    private fun reportReleaseFailed(callback: ReleaseCallback, message: String) {
+        hasNoWindow = true
+        callback.onFailed(message)
     }
 
     private fun startReleaseWatchdog(worker: Thread) {
@@ -897,7 +982,7 @@ internal class NativePlayerController(
             SwingUtilities.invokeLater {
                 callbacks.forEach { pending ->
                     runCatching {
-                        pending.onFailed("Native player shutdown timed out. Please retry or quit BOATFLIX.")
+                        reportReleaseFailed(pending, PlayerWindowProblem.Busy.text())
                     }.onFailure { error -> log.w(error) { "release timeout callback failed" } }
                 }
             }
@@ -991,8 +1076,9 @@ internal class NativePlayerController(
     }
 
     private fun recordTerminalDisposeFailure(error: Throwable, operation: String, nativeHandle: Long) {
+        val message = PlayerWindowProblem.Stuck.text()
         synchronized(lifecycleLock) {
-            terminalReleaseFailure = "Native player shutdown failed. Quit BOATFLIX before removing the player."
+            terminalReleaseFailure = message
         }
         log.w(error) { "$operation dispose failed handle=$nativeHandle" }
     }
@@ -1123,22 +1209,8 @@ internal class NativePlayerController(
         }
 
     override fun applyAudioLanguagePreferences(languages: List<String>) {
-        val preferredLanguages = languages
-            .map(String::trim)
-            .filter(String::isNotEmpty)
-            .map(String::lowercase)
-        if (preferredLanguages.isEmpty()) return
-        val audioTracks = getAudioTracks()
-        for(preferred in preferredLanguages){
-            val trackIndex = audioTracks.indexOfFirst { track ->
-                val language = track.language?.lowercase() ?: return@indexOfFirst false
-                language == preferred || language.startsWith("$preferred-")
-            }
-            if (trackIndex >= 0) {
-                selectAudioTrack(trackIndex)
-                return
-            }
-        }
+        val preferred = preferredAudioTrack(getAudioTracks(), languages) ?: return
+        if (!preferred.isSelected) selectAudioTrack(preferred.index)
     }
 
     override fun selectAudioTrack(index: Int) {
@@ -1153,6 +1225,7 @@ internal class NativePlayerController(
     }
 
     override fun selectSubtitleTrack(index: Int) {
+        subtitleRequest.incrementAndGet()
         val current = handle.takeIf { it != 0L } ?: return
         if (index < 0) {
             log.d { "selectSubtitleTrack off handle=$current" }
@@ -1171,18 +1244,38 @@ internal class NativePlayerController(
 
     override fun setSubtitleUri(url: String) {
         log.d { "setSubtitleUri ${url.toPlaybackLogKey()} handle=$handle" }
-        handle.takeIf { it != 0L }?.let { current ->
-            NativePlayerBridge.clearExternalSubtitles(current)
-            NativePlayerBridge.addSubtitleUrl(current, url)
+        val request = subtitleRequest.incrementAndGet()
+        val current = handle.takeIf { it != 0L } ?: return
+        if (!url.startsWith("http", ignoreCase = true)) {
+            nativeShowSubtitle(current, url)
+            return
+        }
+        val headers = pendingSource
+            ?.let { headersForSubtitle(url, it.sourceUrl, it.headerLines.toHeaderMap()) }
+            .orEmpty()
+        Thread({
+            val file = runCatching { downloadSubtitle(url, headers) }
+                .onFailure { error -> log.w(error) { "subtitle download failed ${url.toPlaybackLogKey()}" } }
+                .getOrNull() ?: return@Thread
+            SwingUtilities.invokeLater {
+                // Another choice was made, or another player runs, since this download began.
+                if (subtitleRequest.get() != request || handle != current) return@invokeLater
+                nativeShowSubtitle(current, file.absolutePath)
+            }
+        }, "nuvio-subtitle-download").apply {
+            isDaemon = true
+            start()
         }
     }
 
     override fun clearExternalSubtitle() {
+        subtitleRequest.incrementAndGet()
         log.d { "clearExternalSubtitle handle=$handle" }
         handle.takeIf { it != 0L }?.let(NativePlayerBridge::clearExternalSubtitles)
     }
 
     override fun clearExternalSubtitleAndSelect(trackIndex: Int) {
+        subtitleRequest.incrementAndGet()
         val current = handle.takeIf { it != 0L } ?: return
         val trackId = if (trackIndex < 0) {
             -1
@@ -1246,6 +1339,12 @@ internal class NativePlayerController(
         }.getOrDefault(emptyList())
     }
 }
+
+/** The first track in the most preferred language there is; files name it "tur" where the setting says "tr". */
+internal fun preferredAudioTrack(tracks: List<AudioTrack>, languages: List<String>): AudioTrack? =
+    languages.firstNotNullOfOrNull { preferred ->
+        tracks.firstOrNull { track -> languageMatchesPreference(track.language, preferred) }
+    }
 
 private fun String.toPlaybackLogKey(): String {
     val scheme = substringBefore(':', missingDelimiterValue = "unknown")
@@ -1375,11 +1474,23 @@ private data class NativeControlsStructureKey(
     val isFullscreen: Boolean,
     val isInPip: Boolean,
     val bufferingHold: Boolean,
+    val bufferingText: String,
 )
 
-internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, bufferingHold: Boolean = false): String =
+internal fun PlayerControlsState.toControlsJson(
+    isFullscreen: Boolean,
+    bufferingHold: Boolean = false,
+    bufferingText: String = "",
+    panelLabels: Map<String, String> = emptyMap(),
+): String =
     buildString {
         append('{')
+        panelLabels.forEach { (name, label) ->
+            appendJsonField(name, label)
+            append(',')
+        }
+        appendJsonField("bufferingText", bufferingText)
+        append(',')
         // The P2P buffering hold pauses mpv on purpose. Native playerUpdate reports that as "paused" and,
         // once paused-for-cache clears, as "not loading"; controls.js shows it as buffering instead.
         appendJsonField("bufferingHold", bufferingHold)
@@ -1676,6 +1787,8 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, buffering
         appendJsonField("durationMs", durationMs)
         append(',')
         appendJsonField("positionMs", positionMs)
+        append(',')
+        appendJsonField("endTimeLabel", endTimeLabel)
         append(',')
         appendJsonField("sourceIsLoading", sourceIsLoading)
         append(',')

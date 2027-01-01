@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.i18n.titleTypeLabel
 import com.nuvio.app.isDesktop
 import com.nuvio.app.core.ui.FullscreenActionButton
 import com.nuvio.app.core.ui.DesktopBackdropVerticalBias
@@ -81,6 +82,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.nuvio.app.core.ui.tvFocusIndicationOrNull
 import com.nuvio.app.core.ui.TvMode
+import com.nuvio.app.core.ui.tvFocusMemory
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -513,6 +515,7 @@ private fun DefaultHomeHeroFrame(
                                     }
                                     true
                                 }
+                                .tvFocusMemory()
                                 .clickable { onItemClick(currentHeroItem(items, pagerState)) }
                                 // Room for the focus outline, which the slightly enlarged title would cross.
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -907,7 +910,7 @@ private fun HeroContentBlock(
             },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HeroMetaText(text = item.type.replaceFirstChar(Char::uppercase))
+            HeroMetaText(text = titleTypeLabel(item.type))
             item.genres.firstOrNull()?.let { genre ->
                 HeroMetaDot()
                 HeroMetaText(text = genre)
@@ -1056,11 +1059,12 @@ private fun desktopHeroLogoSlotHeight(layout: HomeHeroLayout): Dp =
         else -> 104.dp
     }
 
+@Composable
 private fun desktopHeroGenreText(item: MetaPreview): String =
     item.genres
         .take(3)
         .joinToString(" • ")
-        .ifBlank { item.type.replaceFirstChar(Char::uppercase) }
+        .ifBlank { titleTypeLabel(item.type) }
 
 @Composable
 private fun HeroMetaText(text: String) {

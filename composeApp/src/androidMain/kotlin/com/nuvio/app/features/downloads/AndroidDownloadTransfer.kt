@@ -28,6 +28,8 @@ internal suspend fun transferAndroidDownload(
     directory: File,
     validator: String?,
     client: OkHttpClient = downloadHttpClient,
+    /** How many copies of the arriving bytes storage has to hold. */
+    storedCopies: Int = 1,
     onHeaders: (totalBytes: Long?, validator: String?) -> Unit,
     onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
 ): File = coroutineScope {
@@ -75,6 +77,11 @@ internal suspend fun transferAndroidDownload(
                     val responseValidator = response.header("ETag")?.takeUnless { it.startsWith("W/") }
                         ?: response.header("Last-Modified")
                     onHeaders(totalBytes, responseValidator)
+                    val neededBytes = totalBytes?.let { (it - startingBytes) * storedCopies }
+                    if (!hasRoomForDownload(directory.usableSpace, neededBytes)) {
+                        // Not an IOException: trying again does not make room.
+                        throw IllegalStateException(notEnoughSpaceMessage(neededBytes ?: 0L))
+                    }
                     var downloaded = startingBytes
                     onProgress(downloaded, totalBytes)
                     body.byteStream().use { input ->

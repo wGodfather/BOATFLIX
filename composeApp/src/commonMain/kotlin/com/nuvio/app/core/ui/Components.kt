@@ -46,7 +46,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -471,58 +473,61 @@ fun NuvioStatusModal(
             }
         },
     ) {
-        Surface(
-            modifier = modifier.fillMaxWidth(),
-            color = tokens.colors.surfaceDialog,
-            shape = tokens.shapes.dialog,
-        ) {
-            Column(
-                modifier = Modifier.padding(tokens.spacing.dialogPadding),
+        // The dialog takes the focus for a moment; the screen below still remembers the card it was opened from.
+        CompositionLocalProvider(LocalTvFocusMemory provides null) {
+            Surface(
+                modifier = modifier.fillMaxWidth(),
+                color = tokens.colors.surfaceDialog,
+                shape = tokens.shapes.dialog,
             ) {
-                if (isBusy) {
-                    NuvioLoadingIndicator(
-                        color = tokens.colors.accent,
-                    )
-                    Spacer(modifier = Modifier.height(NuvioTokens.Space.s16))
-                }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = tokens.colors.textPrimary,
-                )
-                Spacer(modifier = Modifier.height(tokens.spacing.controlGap))
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = tokens.colors.textMuted,
-                )
-                Spacer(modifier = Modifier.height(NuvioTokens.Space.s18))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                Column(
+                    modifier = Modifier.padding(tokens.spacing.dialogPadding),
                 ) {
-                    if (!isBusy && dismissText != null && onDismiss != null) {
-                        Button(
-                            onClick = onDismiss,
-                            modifier = if (isDestructive) Modifier.tvInitialFocus() else Modifier,
-                            shape = tokens.shapes.button,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = tokens.colors.surfaceCard,
-                                contentColor = tokens.colors.textPrimary,
-                            ),
-                        ) {
-                            Text(dismissText)
-                        }
-                        Spacer(modifier = Modifier.width(NuvioTokens.Space.s10))
+                    if (isBusy) {
+                        NuvioLoadingIndicator(
+                            color = tokens.colors.accent,
+                        )
+                        Spacer(modifier = Modifier.height(NuvioTokens.Space.s16))
                     }
-                    Button(
-                        onClick = onConfirm,
-                        enabled = !isBusy,
-                        // TV: the dialog opens with nothing focused, so OK would do nothing.
-                        modifier = if (isDestructive) Modifier else Modifier.tvInitialFocus(key = isBusy),
-                        shape = tokens.shapes.button,
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = tokens.colors.textPrimary,
+                    )
+                    Spacer(modifier = Modifier.height(tokens.spacing.controlGap))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = tokens.colors.textMuted,
+                    )
+                    Spacer(modifier = Modifier.height(NuvioTokens.Space.s18))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
                     ) {
-                        Text(confirmText)
+                        if (!isBusy && dismissText != null && onDismiss != null) {
+                            Button(
+                                onClick = onDismiss,
+                                modifier = if (isDestructive) Modifier.tvInitialFocus() else Modifier,
+                                shape = tokens.shapes.button,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = tokens.colors.surfaceCard,
+                                    contentColor = tokens.colors.textPrimary,
+                                ),
+                            ) {
+                                Text(dismissText)
+                            }
+                            Spacer(modifier = Modifier.width(NuvioTokens.Space.s10))
+                        }
+                        Button(
+                            onClick = onConfirm,
+                            enabled = !isBusy,
+                            // TV: the dialog opens with nothing focused, so OK would do nothing.
+                            modifier = if (isDestructive) Modifier else Modifier.tvInitialFocus(key = isBusy),
+                            shape = tokens.shapes.button,
+                        ) {
+                            Text(confirmText)
+                        }
                     }
                 }
             }
@@ -582,12 +587,32 @@ fun NuvioToastHost(
                 tonalElevation = tokens.elevation.raised,
                 shadowElevation = tokens.elevation.overlay,
             ) {
-                Text(
-                    text = currentToast.message,
-                    modifier = Modifier.padding(horizontal = NuvioTokens.Space.s16, vertical = NuvioTokens.Space.s12),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.colors.textPrimary,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = currentToast.message,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(horizontal = NuvioTokens.Space.s16, vertical = NuvioTokens.Space.s12),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.colors.textPrimary,
+                    )
+                    val actionLabel = currentToast.actionLabel
+                    val onAction = currentToast.onAction
+                    if (actionLabel != null && onAction != null) {
+                        TextButton(
+                            onClick = {
+                                // Still clickable while the toast fades out; the action runs once.
+                                if (NuvioToastController.currentToast.value?.id == currentToast.id) {
+                                    NuvioToastController.dismiss(currentToast.id)
+                                    onAction()
+                                }
+                            },
+                            modifier = Modifier.padding(end = NuvioTokens.Space.s8),
+                        ) {
+                            Text(actionLabel)
+                        }
+                    }
+                }
             }
         }
     }
@@ -597,6 +622,8 @@ data class NuvioToastMessage(
     val id: Long,
     val message: String,
     val durationMillis: Long,
+    val actionLabel: String? = null,
+    val onAction: (() -> Unit)? = null,
 )
 
 object NuvioToastController {
@@ -607,12 +634,16 @@ object NuvioToastController {
     fun show(
         message: String,
         durationMillis: Long = 2500L,
+        actionLabel: String? = null,
+        onAction: (() -> Unit)? = null,
     ) {
         nextToastId += 1L
         _currentToast.value = NuvioToastMessage(
             id = nextToastId,
             message = message,
             durationMillis = durationMillis,
+            actionLabel = actionLabel,
+            onAction = onAction,
         )
     }
 

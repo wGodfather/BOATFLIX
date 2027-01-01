@@ -22,4 +22,9 @@ actual object LibraryStorage {
             ?.putString(payloadKey(profileId), payload)
             ?.apply()
     }
+
+    actual fun keepDamagedPayload(profileId: Int, payload: String) {
+        val key = "library_payload_damaged_$profileId"
+        preferences?.takeUnless { it.contains(key) }?.edit()?.putString(key, payload)?.apply()
+    }
 }

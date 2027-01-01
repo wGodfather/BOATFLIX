@@ -55,6 +55,10 @@ private fun TorrentSelectionFile.episodes(): Set<Pair<Int, Int>> {
         while (true) {
             val next = nextEpisode.find(tail) ?: break
             val last = next.groupValues[2].toInt()
+            // "S07E08 - 100" is episode 8 with the title "100". Spaced and without an "e", only the two-digit number of
+            // one of the next few episodes continues it ("S02E07 - 08").
+            val spacedNumber = next.groupValues[1].let { it.length > 1 && !it.endsWith('e') }
+            if (spacedNumber && (next.groupValues[2].length != 2 || last - first !in 1 until maxCombinedEpisodes)) break
             if ('-' in next.groupValues[1] && last >= first && last - first <= 100) {
                 (first..last).forEach { result += season to it }
             } else {
@@ -71,6 +75,15 @@ private fun TorrentSelectionFile.episodes(): Set<Pair<Int, Int>> {
     return result
 }
 
+private fun List<TorrentSelectionFile>.carrying(target: Pair<Int, Int>): List<TorrentSelectionFile> =
+    filter { it.episodes() == setOf(target) }.ifEmpty {
+        filter { file -> file.episodes().let { target in it && it.size in 2..maxCombinedEpisodes } }
+    }
+
+/** Every video that says it is the episode; several when a pack has it in more than one version. */
+internal fun filesOfEpisode(files: List<TorrentSelectionFile>, season: Int, episode: Int): List<TorrentSelectionFile> =
+    files.filter { it.isVideo() }.carrying(season to episode)
+
 /** Episode identity takes precedence over stale addon hints and largest-file fallbacks. */
 internal fun selectTorrentFile(
     files: List<TorrentSelectionFile>,
@@ -85,9 +98,7 @@ internal fun selectTorrentFile(
     // A file of its own for the episode always wins. A combined file ("S02E07E08") starts at its first episode
     // (there is no chapter/time metadata to seek by), so it is offered only when no single-episode file exists
     // and it combines at most [maxCombinedEpisodes].
-    val candidates = if (target == null) videos else videos.filter { it.episodes() == setOf(target) }.ifEmpty {
-        videos.filter { file -> file.episodes().let { target in it && it.size in 2..maxCombinedEpisodes } }
-    }
+    val candidates = if (target == null) videos else videos.carrying(target)
     val hint = filename?.normalizedPath()?.takeIf { it.isNotBlank() }
 
     fun hinted(items: List<TorrentSelectionFile>): TorrentSelectionFile? {

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.downloads
 
 import com.nuvio.app.core.diagnostics.DesktopDiagnosticsLog
+import com.nuvio.app.core.diagnostics.redactLogLine
 import com.nuvio.app.core.i18n.localizedDownloadIncompleteSize
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.features.p2p.P2pStreamingEngine
@@ -30,8 +31,9 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import nuvio.composeapp.generated.resources.Res
-import nuvio.composeapp.generated.resources.downloads_error_not_enough_space
+import nuvio.composeapp.generated.resources.download_failed
 import nuvio.composeapp.generated.resources.downloads_error_stalled
+import nuvio.composeapp.generated.resources.v151_dwn_torrent_not_opened
 import org.jetbrains.compose.resources.getString
 import java.awt.Desktop
 import java.io.File
@@ -72,7 +74,7 @@ internal actual object DownloadsPlatformDownloader {
      * as Paused): it stays Downloading, so the repository starts it again and the transfer resumes
      * its partial file (HTTP range request, torrent identity check, HLS checkpoint).
      */
-    actual fun restoreItem(item: DownloadItem): DownloadItem = restoreDesktopDownloadItem(item)
+    actual fun restoreItem(item: DownloadItem): DownloadItem = restoreDesktopDownloadItem(item, directoryOf(item))
 
     actual fun start(
         request: DownloadPlatformRequest,
@@ -124,7 +126,19 @@ internal actual object DownloadsPlatformDownloader {
                     onPaused()
                     throw CancellationException("Download paused").apply { initCause(error) }
                 }
-                onFailure(error.message ?: "Download failed")
+                // The file name is usually the title of what is watched.
+                val detail = "${error.javaClass.simpleName}: ${error.message}".replace(request.destinationFileName, "<file>")
+                DesktopDiagnosticsLog.append(
+                    "downloads.log",
+                    redactLogLine("Download ${request.item.id} failed: $detail", System.getProperty("user.home")),
+                )
+                // Not cancellable: a pause at this very moment must not lose the report. The checks of an
+                // HLS transfer describe the playlist, which says nothing to the viewer.
+                val message = withContext(NonCancellable) {
+                    if (request.isHlsDownload && error is IllegalStateException) getString(Res.string.download_failed)
+                    else downloadFailureMessage(error)
+                }
+                onFailure(message)
             }
         }
 
@@ -218,7 +232,7 @@ internal actual object DownloadsPlatformDownloader {
             }
 
             torrentHash = P2pStreamingEngine.addTorrent(magnet, request.destinationFileName)
-                ?: error("Failed to add torrent to TorrServer")
+                ?: error(getString(Res.string.v151_dwn_torrent_not_opened))
 
             val fileIdx = P2pStreamingEngine.resolveTorrentFileIndex(
                 hash = torrentHash,
@@ -231,7 +245,7 @@ internal actual object DownloadsPlatformDownloader {
             val streamUrl = P2pStreamingEngine.getTorrentStreamUrl(torrentHash, fileIdx)
             val files = P2pStreamingEngine.torrentFiles(torrentHash)
             val selected = files.singleOrNull { it.id == fileIdx }
-                ?: error("Selected torrent file disappeared from metadata")
+                ?: error(getString(Res.string.v151_dwn_torrent_not_opened))
             request.onTorrentFileSelected(TorrentDownloadSelection(selected.path, fileIdx - 1, selected.length,
                 files.sumOf { it.length }.takeIf { it > 0 }))
             bindTorrentDownloadPartial(tempFile,
@@ -250,7 +264,7 @@ internal actual object DownloadsPlatformDownloader {
                     onProgress(bytes, total ?: selected.length.takeIf { it > 0 })
                 },
                 onSuccess = { uri, total ->
-                    check(selected.length <= 0 || total == selected.length) { "Selected torrent file is incomplete" }
+                    check(selected.length <= 0 || total == selected.length) { localizedDownloadIncompleteSize() }
                     onSuccess(uri, total)
                 },
             )
@@ -341,11 +355,12 @@ internal actual object DownloadsPlatformDownloader {
                         withTimeout(DownloadStallTimeoutMs) { runInterruptible { input.read(buffer) } }
                     } catch (error: TimeoutCancellationException) {
                         ensureActive()
-                        throw IOException(downloadStalledMessage())
+                        // An IllegalStateException with a localized text reaches the viewer as it is.
+                        throw IllegalStateException(downloadStalledMessage())
                     } catch (error: IOException) {
                         ensureActive()
                         if (isDownloadStalled(readStartedAtMs, System.nanoTime() / 1_000_000L)) {
-                            throw IOException(downloadStalledMessage())
+                            throw IllegalStateException(downloadStalledMessage())
                         }
                         throw error
                     }
@@ -683,17 +698,6 @@ internal fun hlsRetryAfterMillis(value: String?, nowEpochMs: Long = System.curre
     return millis.coerceIn(0, 120_000L)
 }
 
-/** Free space kept beyond the download itself (the torrent disk cache and the OS need room too). */
-private const val DownloadDiskReserveBytes = 256L * 1024 * 1024
-
-/**
- * False only when the remaining size is known and does not fit. An unknown size, or a free-space
- * reading of 0 (Java reports 0 when it cannot tell), never blocks a download.
- */
-internal fun hasRoomForDownload(usableBytes: Long, remainingBytes: Long?): Boolean =
-    remainingBytes == null || remainingBytes <= 0L || usableBytes <= 0L ||
-        usableBytes - DownloadDiskReserveBytes >= remainingBytes
-
 /** A transfer that receives no byte for this long is stalled: its attempt fails (and may be retried). */
 internal const val DownloadStallTimeoutMs = 3L * 60L * 1_000L
 
@@ -707,14 +711,24 @@ private fun downloadStalledMessage(): String {
         .getOrDefault("No data arrived for $minutes minutes, so the download stopped. Check the connection or the source and try again.")
 }
 
-/** An interrupted transfer stays Downloading (and restarts); other records are unchanged. */
-internal fun restoreDesktopDownloadItem(item: DownloadItem): DownloadItem =
-    if (item.status == DownloadStatus.Downloading) item.copy(errorMessage = null) else item
-
-private fun notEnoughSpaceMessage(remainingBytes: Long): String {
-    val needed = formatDownloadBytes(remainingBytes + DownloadDiskReserveBytes)
-    return runCatching { runBlocking { getString(Res.string.downloads_error_not_enough_space, needed) } }
-        .getOrDefault("Not enough free disk space for this download. It needs $needed more. Free up space and try again.")
+/**
+ * An interrupted transfer stays Downloading (and restarts); other records are unchanged. A transfer that
+ * finished while another profile was active could not record it: its complete file is in [directory]
+ * without a partial file (giving it its final name is the last step), and is not downloaded again.
+ */
+internal fun restoreDesktopDownloadItem(item: DownloadItem, directory: File? = null): DownloadItem {
+    if (item.status != DownloadStatus.Downloading) return item
+    val file = directory?.let { File(it, item.fileName) }
+    if (file == null || !file.isFile || file.length() <= 0L || File(directory, "${item.fileName}.part").exists()) {
+        return item.copy(errorMessage = null)
+    }
+    return item.withoutSpeedSample().copy(
+        status = DownloadStatus.Completed,
+        localFileUri = file.toURI().toString(),
+        downloadedBytes = file.length(),
+        totalBytes = file.length(),
+        errorMessage = null,
+    )
 }
 
 /**

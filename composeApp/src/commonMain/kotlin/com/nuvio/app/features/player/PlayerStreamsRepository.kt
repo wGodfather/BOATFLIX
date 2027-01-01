@@ -6,7 +6,6 @@ import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.enabledAddons
-import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DebridStreamPresentation
 import com.nuvio.app.features.debrid.DirectDebridStreamPreparer
@@ -25,6 +24,7 @@ import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamLoadCompletion
 import com.nuvio.app.features.streams.StreamParser
 import com.nuvio.app.features.streams.StreamsUiState
+import com.nuvio.app.features.streams.fetchAddonStreamsText
 import com.nuvio.app.features.streams.runCatchingUnlessCancelled
 import com.nuvio.app.features.streams.sortedForSourceListing
 import com.nuvio.app.features.streams.streamAddonInstanceId
@@ -417,7 +417,7 @@ object PlayerStreamsRepository {
                     val displayName = addon.addonName
                     val group = runCatchingUnlessCancelled {
                         log.d { "fetch $panelName request=$requestKey addon=$displayName" }
-                        val payload = fetchAddonResponseText(
+                        val payload = fetchAddonStreamsText(
                             url = url,
                             forceRefresh = forceRefresh,
                         )

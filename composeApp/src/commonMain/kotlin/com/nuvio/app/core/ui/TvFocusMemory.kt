@@ -16,7 +16,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.delay
 
 /** How long a screen that came back waits for its remembered card to show up before it gives up. */
-private const val RESTORE_WINDOW_MS = 1_500L
+private const val RESTORE_WINDOW_MS = 800L
 
 /**
  * TV only: which card of a screen had the remote focus. A screen leaves composition while a details page or the
@@ -30,6 +30,9 @@ internal class TvFocusMemory(initialId: Int) {
 
     /** True from the moment the screen comes back until the remembered card took the focus (or did not show up). */
     var restorePending: Boolean = initialId != 0
+
+    /** True when the remembered card did take the focus; otherwise the screen's usual initial focus applies. */
+    var restored: Boolean = false
 
     val requester = FocusRequester()
 }
@@ -81,5 +84,10 @@ internal fun Modifier.tvFocusMemory(): Modifier {
     }
     return this
         .then(if (restoresHere) Modifier.focusRequester(memory.requester) else Modifier)
-        .onFocusChanged { state -> if (state.isFocused) memory.lastId = id }
+        .onFocusChanged { state ->
+            if (state.isFocused) {
+                memory.lastId = id
+                memory.restored = true
+            }
+        }
 }

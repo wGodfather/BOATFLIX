@@ -177,6 +177,37 @@ class PlayerSubtitleRestoreTest {
         assertTrue(runtime.isUserExplicitSubtitleSelection)
     }
 
+    @Test
+    fun turningSubtitlesOffSurvivesTheNextStall() {
+        val runtime = runtime()
+        val controller = advanceToEpisodeTwo(runtime)
+        runtime.refreshTracks()
+        assertEquals(listOf(episodeTwoSubtitle.url), controller.subtitleUrls)
+
+        runtime.selectBuiltInSubtitle(-1)
+        runtime.refreshTracks()
+        runtime.refreshTracks()
+
+        assertEquals(listOf(episodeTwoSubtitle.url), controller.subtitleUrls)
+        assertEquals(-1, runtime.selectedSubtitleIndex)
+        assertEquals(null, runtime.selectedAddonSubtitleId)
+    }
+
+    @Test
+    fun aSubtitleInAnotherLanguageSurvivesTheNextStall() {
+        val runtime = runtime()
+        val controller = advanceToEpisodeTwo(runtime)
+        val french = episodeTwoSubtitle.copy(url = "https://example.com/episode-2-fr.srt", language = "fr")
+        runtime.addonSubtitles = listOf(episodeTwoSubtitle, french)
+        runtime.refreshTracks()
+
+        runtime.selectAddonSubtitle(french)
+        runtime.refreshTracks()
+
+        assertEquals(listOf(episodeTwoSubtitle.url, french.url), controller.subtitleUrls)
+        assertEquals(french.url, runtime.selectedAddonSubtitleId)
+    }
+
     private fun advanceToEpisodeTwo(runtime: PlayerScreenRuntime): RecordingController {
         runtime.switchToEpisodeStream(
             StreamItem(url = "https://example.com/episode-2.mp4", addonName = "Test", addonId = "test"),

@@ -68,6 +68,7 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 private val playerControlsLog = Logger.withTag("PlayerControls")
+private val UnusedPlayerControlsState = PlayerControlsState()
 
 @Composable
 internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
@@ -173,7 +174,12 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         else -> {
             val bufferedSeconds = ((playbackSnapshot.bufferedPositionMs - playbackSnapshot.positionMs) / 1000L)
                 .coerceAtLeast(0L)
-            "${bufferedSeconds}s buffered · ${p2pPeerInfo.orEmpty()} · ${p2pDownloadSpeed.orEmpty()}"
+            stringResource(
+                Res.string.v151_player_buffered_status,
+                bufferedSeconds.toString(),
+                p2pPeerInfo.orEmpty(),
+                p2pDownloadSpeed.orEmpty(),
+            )
         }
     }
     val p2pRebufferProgress = when {
@@ -199,7 +205,6 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
     } else {
         emptyList()
     }
-    val sleepTimerValueLabel = sleepTimerShortLabel()
     val playerSurfaceSourceUrl = if (isP2pPlaybackActive) p2pResolvedSourceUrl else activeSourceUrl
     val initialPositionRequestKey = currentInitialPositionRequestKey()
     val currentPlayerSurfaceSource = playerSurfaceSourceUrl?.let { sourceUrl ->
@@ -220,6 +225,291 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         releaseInFlight = playerReleaseSurfaceRetention.inFlight,
         desktop = isDesktop,
     )
+    val playerControlsState = if (isDesktop || isIos) {
+        buildPlayerControlsState(
+            displayedPositionMs = displayedPositionMs,
+            p2pInitialLoadingMessage = p2pInitialLoadingMessage,
+            p2pInitialLoadingProgress = p2pInitialLoadingProgress,
+            statsOverlayLines = statsOverlayLines,
+        )
+    } else {
+        UnusedPlayerControlsState
+    }
+    val gestureCallbacks = rememberSurfaceGestureCallbacks()
+    val playbackGesturesEnabled = initialLoadCompleted && errorMessage == null
+
+    // TV: the remote always needs a focused element. Whenever nothing in the player holds focus (controls
+    // hidden, a menu or prompt closed), focus goes to play/pause if the controls are showing, otherwise to
+    // an invisible key catcher that reveals the controls (OK/Up/Down) and seeks (Left/Right).
+    val tvSurfaceFocus = remember { FocusRequester() }
+    val tvPlayPauseFocus = remember { FocusRequester() }
+    var tvPlayerHasFocus by remember { mutableStateOf(false) }
+    var tvSurfaceFocused by remember { mutableStateOf(false) }
+    var tvBackHidControls by remember { mutableStateOf(false) }
+    // Seen by the preview handler below before any child, so a held key is counted whichever element has focus.
+    val tvKeyRepeat = remember { HeldKeyRepeatCounter<Key>() }
+    val tvMenuOpen = tvOverlayOpen
+    if (TvMode.isTv) {
+        LaunchedEffect(tvPlayerHasFocus, tvMenuOpen) {
+            if (tvPlayerHasFocus || tvMenuOpen || hasLeft) return@LaunchedEffect
+            withFrameNanos { }
+            if (controlsVisible) runCatching { tvPlayPauseFocus.requestFocus() }
+            if (!tvPlayerHasFocus) runCatching { tvSurfaceFocus.requestFocus() }
+        }
+        LaunchedEffect(controlsVisible) {
+            if (!controlsVisible || tvMenuOpen) return@LaunchedEffect
+            withFrameNanos { }
+            // Only take focus from the key catcher (or from nowhere), never from a prompt the user is on.
+            if (!tvPlayerHasFocus || tvSurfaceFocused) runCatching { tvPlayPauseFocus.requestFocus() }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { layoutSize = it }
+            .then(
+                if (TvMode.isTv) {
+                    Modifier
+                        .onFocusChanged { tvPlayerHasFocus = it.hasFocus }
+                        .onPreviewKeyEvent { event ->
+                            // Any remote key keeps the controls from auto-hiding while the user navigates them.
+                            if (event.type == KeyEventType.KeyDown) controlsActivityTick += 1
+                            when (event.type) {
+                                KeyEventType.KeyDown -> tvKeyRepeat.onKeyDown(event.key)
+                                KeyEventType.KeyUp -> tvKeyRepeat.onKeyUp(event.key)
+                            }
+                            // Media keys are handled here so the runtime play state stays in sync; the media
+                            // session would pause the engine directly and leave shouldPlay stale.
+                            val mediaKeyAction = playerMediaKeyAction(event.key)
+                            if (mediaKeyAction != null) {
+                                if (event.type == KeyEventType.KeyDown) {
+                                    mediaKeyAction.targetIsPlaying(isPlaybackRequested)?.let { play ->
+                                        if (play != isPlaybackRequested) togglePlayback()
+                                    }
+                                    // Seek like Left/Right: the seek feedback shows the target, the controls stay as they were.
+                                    mediaKeyAction.seekOffsetMs(tvKeyRepeat.repeatCount)?.let { offsetMs -> remoteSeekBy(offsetMs) }
+                                }
+                                return@onPreviewKeyEvent true
+                            }
+                            // Number keys jump to that tenth of the video; an open menu or form keeps its keys.
+                            val tenth = remoteSeekTenth(event.key)
+                            if (tenth != null && !tvMenuOpen && !showSubmitIntroModal) {
+                                if (event.type == KeyEventType.KeyDown && tvKeyRepeat.repeatCount == 0) remoteSeekToTenth(tenth)
+                                return@onPreviewKeyEvent true
+                            }
+                            when (event.key) {
+                                // BACK hides the controls first; the next BACK leaves the player. The matching
+                                // KeyUp is consumed too, because the system handles BACK on KeyUp.
+                                Key.Back -> when {
+                                    // A seek that is still being aimed is taken back first.
+                                    event.type == KeyEventType.KeyDown && cancelRemoteSeek() -> {
+                                        tvBackHidControls = true
+                                        true
+                                    }
+                                    event.type == KeyEventType.KeyDown && controlsVisible && !tvMenuOpen -> {
+                                        controlsVisible = false
+                                        tvBackHidControls = true
+                                        true
+                                    }
+                                    event.type == KeyEventType.KeyUp && tvBackHidControls -> {
+                                        tvBackHidControls = false
+                                        true
+                                    }
+                                    else -> false
+                                }
+                                // A prompt over hidden controls (skip, next episode) has nothing above or below it:
+                                // Up/Down bring up the controls, the focus stays on the prompt.
+                                Key.DirectionUp, Key.DirectionDown -> if (
+                                    event.type == KeyEventType.KeyDown &&
+                                    !controlsVisible && !tvMenuOpen && !tvSurfaceFocused
+                                ) {
+                                    controlsVisible = true
+                                    true
+                                } else {
+                                    false
+                                }
+                                else -> false
+                            }
+                        }
+                } else {
+                    Modifier
+                },
+            )
+            .playerSurfaceTapGestures(
+                layoutSize = layoutSize,
+                playbackGesturesEnabled = playbackGesturesEnabled,
+                playerControlsLockedState = gestureCallbacks.playerControlsLocked,
+                onSurfaceTap = gestureCallbacks.onSurfaceTap,
+                onSurfaceDoubleTap = gestureCallbacks.onSurfaceDoubleTap,
+                activateHoldToSpeedState = gestureCallbacks.activateHoldToSpeed,
+                deactivateHoldToSpeedState = gestureCallbacks.deactivateHoldToSpeed,
+                revealLockedOverlayState = gestureCallbacks.revealLockedOverlay,
+            )
+            .playerSurfaceDragGestures(
+                gestureController = gestureController,
+                layoutSize = layoutSize,
+                playbackGesturesEnabled = playbackGesturesEnabled,
+                sideGestureSystemEdgeExclusionPx = sideGestureSystemEdgeExclusionPx,
+                playerControlsLockedState = gestureCallbacks.playerControlsLocked,
+                touchGesturesEnabledState = gestureCallbacks.touchGesturesEnabled,
+                isHoldToSpeedGestureActiveState = gestureCallbacks.isHoldToSpeedGestureActive,
+                currentPositionMsState = gestureCallbacks.currentPositionMs,
+                currentDurationMsState = gestureCallbacks.currentDurationMs,
+                deactivateHoldToSpeedState = gestureCallbacks.deactivateHoldToSpeed,
+                showHorizontalSeekPreviewState = gestureCallbacks.showHorizontalSeekPreview,
+                showBrightnessFeedbackState = gestureCallbacks.showBrightnessFeedback,
+                showVolumeFeedbackState = gestureCallbacks.showVolumeFeedback,
+                clearLiveGestureFeedbackState = gestureCallbacks.clearLiveGestureFeedback,
+                revealLockedOverlayState = gestureCallbacks.revealLockedOverlay,
+                commitHorizontalSeekState = gestureCallbacks.commitHorizontalSeek,
+            ),
+    ) {
+        if (TvMode.isTv) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .focusRequester(tvSurfaceFocus)
+                    .focusProperties { canFocus = !tvMenuOpen }
+                    .onFocusChanged { tvSurfaceFocused = it.isFocused }
+                    .onKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                        when (event.key) {
+                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionUp, Key.DirectionDown -> {
+                                if (controlsVisible) {
+                                    runCatching { tvPlayPauseFocus.requestFocus() }
+                                } else {
+                                    controlsVisible = true
+                                }
+                                true
+                            }
+                            Key.DirectionLeft, Key.DirectionRight -> {
+                                // Seek without bringing up the controls; the seek feedback shows the target.
+                                val stepMs = remoteSeekStepMs(tvKeyRepeat.repeatCount)
+                                remoteSeekBy(if (event.key == Key.DirectionRight) stepMs else -stepMs)
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                    .focusable(),
+            )
+        }
+        if (renderPlayerSurface) {
+            val surfaceSource = currentPlayerSurfaceSource
+            val sourceAvailable = surfaceSource != null
+            val playbackCutShortMessage = org.jetbrains.compose.resources.stringResource(
+                nuvio.composeapp.generated.resources.Res.string.player_playback_cut_short,
+            )
+            PlatformPlayerSurface(
+                sourceUrl = surfaceSource?.sourceUrl.orEmpty(),
+                sourceAvailable = sourceAvailable,
+                sourceAudioUrl = surfaceSource?.sourceAudioUrl,
+                sourceHeaders = surfaceSource?.sourceHeaders.orEmpty(),
+                sourceResponseHeaders = surfaceSource?.sourceResponseHeaders.orEmpty(),
+                externalSubtitles = surfaceSource?.externalSubtitles.orEmpty(),
+                streamType = surfaceSource?.streamType,
+                modifier = Modifier.fillMaxSize(),
+                playWhenReady = shouldPlay && sourceAvailable,
+                initialPositionMs = surfaceSource?.initialPositionMs,
+                initialPositionRequestKey = surfaceSource?.initialPositionRequestKey,
+                resizeMode = resizeMode,
+                playerControlsState = playerControlsState,
+                onPlayerControlsAction = { action -> handlePlayerControlsAction(action) },
+                onPlayerControlsEvent = { type, value -> handlePlayerControlsEvent(type, value) },
+                onPlayerControlsScrubChange = { positionMs ->
+                    handlePlayerControlsScrubChange(positionMs)
+                    true
+                },
+                onPlayerControlsScrubFinished = { positionMs ->
+                    handlePlayerControlsScrubFinished(positionMs)
+                    true
+                },
+                onInitialPositionHandled = { key, handled ->
+                    if (key == currentInitialPositionRequestKey()) {
+                        initialSeekApplied = handled
+                    }
+                },
+                onControllerReady = { controller ->
+                    // A new source gets a new engine, which starts at 1x: keep the speed chosen in this session.
+                    // Desktop reports the same controller on every recomposition and keeps the speed itself
+                    // across its sources, so it only needs the session speed when the controller is new.
+                    if (sourceAvailable && (!isDesktop || controller !== playerLifecycleController)) {
+                        playbackSpeedForNewController(sessionPlaybackSpeed)?.let(controller::setPlaybackSpeed)
+                    }
+                    onControllerReplaced(controller, surfaceSource?.sourceUrl)
+                    playerController = controller.takeIf { sourceAvailable }
+                    playerLifecycleController = controller
+                    playerControllerSourceUrl = surfaceSource?.sourceUrl
+                },
+                onSnapshot = { snapshot -> onPlaybackSnapshot(snapshot, playbackCutShortMessage) },
+                onError = { message -> handlePlaybackError(message) },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = playerSettingsUiState.pauseOverlayEnabled && pausedOverlayVisible && !controlsVisible && !playerControlsLocked,
+            enter = fadeIn(animationSpec = tween(durationMillis = 220)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 180)),
+        ) {
+            PauseMetadataOverlay(
+                title = title,
+                logo = logo,
+                isEpisode = isEpisode,
+                seasonNumber = activeSeasonNumber,
+                episodeNumber = activeEpisodeNumber,
+                episodeTitle = activeEpisodeTitle,
+                pauseDescription = activePauseDescription ?: activeStreamSubtitle,
+                providerName = activeProviderName,
+                metrics = metrics,
+                horizontalSafePadding = horizontalSafePadding,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        if (!isDesktop) {
+            RenderPlayerControls(
+                displayedPositionMs = displayedPositionMs,
+                isEpisode = isEpisode,
+                playPauseFocusRequester = tvPlayPauseFocus,
+            )
+        }
+        RenderPlaybackOverlays(
+            runtime = runtime,
+            displayedPositionMs = displayedPositionMs,
+            currentGestureFeedback = currentGestureFeedback,
+            p2pInitialLoadingMessage = p2pInitialLoadingMessage,
+            p2pInitialLoadingProgress = p2pInitialLoadingProgress,
+            showP2pRebufferStats = showP2pRebufferStats,
+            p2pRebufferMessage = p2pRebufferMessage,
+            p2pRebufferProgress = p2pRebufferProgress,
+            suppressOpeningOverlay = isDesktop && playerSurfaceSourceUrl != null,
+        )
+        // Desktop draws the overlay in its HTML controls, above the native video surface.
+        if (statsOverlayVisible && !isDesktop && !isInPip) {
+            PlayerStatsOverlay(
+                lines = statsOverlayLines,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = horizontalSafePadding + 12.dp, top = 12.dp),
+            )
+        }
+        RenderPlayerModals(displayedPositionMs = displayedPositionMs)
+    }
+}
+
+/** What the player's own controls on desktop and iOS show. Android draws its controls in Compose and reads none of it. */
+@Composable
+private fun PlayerScreenRuntime.buildPlayerControlsState(
+    displayedPositionMs: Long,
+    p2pInitialLoadingMessage: String?,
+    p2pInitialLoadingProgress: Float?,
+    statsOverlayLines: List<String>,
+): PlayerControlsState {
+    val seasonNumber = activeSeasonNumber
+    val episodeNumber = activeEpisodeNumber
+    val episodeTitle = activeEpisodeTitle
+    val sleepTimerValueLabel = sleepTimerShortLabel()
     val openingOverlayWanted = (playerSettingsUiState.showLoadingOverlay || startStallOffered) &&
         !initialLoadCompleted &&
         errorMessage == null
@@ -281,7 +571,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
             )
         else -> ""
     }
-    val playerControlsState = PlayerControlsState(
+    return PlayerControlsState(
         title = title,
         episodeText = episodeText,
         streamTitle = activeStreamTitle,
@@ -358,7 +648,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         customSubtitleStyleLabel = stringResource(Res.string.compose_player_use_custom_styling),
         forcedLabel = stringResource(Res.string.settings_playback_option_forced),
         noneLabel = stringResource(Res.string.compose_player_none),
-        fetchSubtitlesLabel = stringResource(Res.string.compose_player_fetch_subtitles),
+        fetchSubtitlesLabel = stringResource(subtitleFetchHint.labelRes),
         subtitleDelayLabel = stringResource(Res.string.compose_player_subtitle_delay),
         resetLabel = stringResource(Res.string.compose_player_reset),
         autoSyncLabel = stringResource(Res.string.compose_player_auto_sync),
@@ -417,6 +707,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         showExternalPlayer = args.onOpenInExternalPlayer != null,
         durationMs = playbackSnapshot.durationMs,
         positionMs = displayedPositionMs,
+        endTimeLabel = playbackEndLabel(playbackSnapshot, displayedPositionMs).orEmpty(),
         sourceIsLoading = sourceStreamsState.isAnyLoading,
         sourceFilters = sourceFilters,
         sourceItems = sourceItems,
@@ -497,260 +788,6 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         statsOverlayVisible = statsOverlayVisible,
         statsOverlayLines = statsOverlayLines,
     )
-    val gestureCallbacks = rememberSurfaceGestureCallbacks()
-    val playbackGesturesEnabled = initialLoadCompleted && errorMessage == null
-
-    // TV: the remote always needs a focused element. Whenever nothing in the player holds focus (controls
-    // hidden, a menu or prompt closed), focus goes to play/pause if the controls are showing, otherwise to
-    // an invisible key catcher that reveals the controls (OK/Up/Down) and seeks (Left/Right).
-    val tvSurfaceFocus = remember { FocusRequester() }
-    val tvPlayPauseFocus = remember { FocusRequester() }
-    var tvPlayerHasFocus by remember { mutableStateOf(false) }
-    var tvSurfaceFocused by remember { mutableStateOf(false) }
-    var tvBackHidControls by remember { mutableStateOf(false) }
-    // Seen by the preview handler below before any child, so a held key is counted whichever element has focus.
-    val tvKeyRepeat = remember { HeldKeyRepeatCounter<Key>() }
-    val tvMenuOpen = tvOverlayOpen
-    if (TvMode.isTv) {
-        LaunchedEffect(tvPlayerHasFocus, tvMenuOpen) {
-            if (tvPlayerHasFocus || tvMenuOpen) return@LaunchedEffect
-            withFrameNanos { }
-            if (controlsVisible) runCatching { tvPlayPauseFocus.requestFocus() }
-            if (!tvPlayerHasFocus) runCatching { tvSurfaceFocus.requestFocus() }
-        }
-        LaunchedEffect(controlsVisible) {
-            if (!controlsVisible || tvMenuOpen) return@LaunchedEffect
-            withFrameNanos { }
-            // Only take focus from the key catcher (or from nowhere), never from a prompt the user is on.
-            if (!tvPlayerHasFocus || tvSurfaceFocused) runCatching { tvPlayPauseFocus.requestFocus() }
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .onSizeChanged { layoutSize = it }
-            .then(
-                if (TvMode.isTv) {
-                    Modifier
-                        .onFocusChanged { tvPlayerHasFocus = it.hasFocus }
-                        .onPreviewKeyEvent { event ->
-                            // Any remote key keeps the controls from auto-hiding while the user navigates them.
-                            if (event.type == KeyEventType.KeyDown) controlsActivityTick += 1
-                            when (event.type) {
-                                KeyEventType.KeyDown -> tvKeyRepeat.onKeyDown(event.key)
-                                KeyEventType.KeyUp -> tvKeyRepeat.onKeyUp(event.key)
-                            }
-                            // Media keys are handled here so the runtime play state stays in sync; the media
-                            // session would pause the engine directly and leave shouldPlay stale.
-                            val mediaKeyAction = playerMediaKeyAction(event.key)
-                            if (mediaKeyAction != null) {
-                                if (event.type == KeyEventType.KeyDown) {
-                                    mediaKeyAction.targetIsPlaying(playbackSnapshot.isPlaying)?.let { play ->
-                                        if (play != playbackSnapshot.isPlaying) togglePlayback()
-                                    }
-                                    mediaKeyAction.seekOffsetMs(tvKeyRepeat.repeatCount)?.let { offsetMs ->
-                                        // Seek like Left/Right: the seek feedback shows the jump, the controls stay as they were.
-                                        val wasVisible = controlsVisible
-                                        seekBy(offsetMs)
-                                        controlsVisible = wasVisible
-                                    }
-                                }
-                                return@onPreviewKeyEvent true
-                            }
-                            when (event.key) {
-                                // BACK hides the controls first; the next BACK leaves the player. The matching
-                                // KeyUp is consumed too, because the system handles BACK on KeyUp.
-                                Key.Back -> when {
-                                    event.type == KeyEventType.KeyDown && controlsVisible && !tvMenuOpen -> {
-                                        controlsVisible = false
-                                        tvBackHidControls = true
-                                        true
-                                    }
-                                    event.type == KeyEventType.KeyUp && tvBackHidControls -> {
-                                        tvBackHidControls = false
-                                        true
-                                    }
-                                    else -> false
-                                }
-                                else -> false
-                            }
-                        }
-                } else {
-                    Modifier
-                },
-            )
-            .playerSurfaceTapGestures(
-                layoutSize = layoutSize,
-                playbackGesturesEnabled = playbackGesturesEnabled,
-                playerControlsLockedState = gestureCallbacks.playerControlsLocked,
-                onSurfaceTap = gestureCallbacks.onSurfaceTap,
-                onSurfaceDoubleTap = gestureCallbacks.onSurfaceDoubleTap,
-                activateHoldToSpeedState = gestureCallbacks.activateHoldToSpeed,
-                deactivateHoldToSpeedState = gestureCallbacks.deactivateHoldToSpeed,
-                revealLockedOverlayState = gestureCallbacks.revealLockedOverlay,
-            )
-            .playerSurfaceDragGestures(
-                gestureController = gestureController,
-                layoutSize = layoutSize,
-                playbackGesturesEnabled = playbackGesturesEnabled,
-                sideGestureSystemEdgeExclusionPx = sideGestureSystemEdgeExclusionPx,
-                playerControlsLockedState = gestureCallbacks.playerControlsLocked,
-                touchGesturesEnabledState = gestureCallbacks.touchGesturesEnabled,
-                isHoldToSpeedGestureActiveState = gestureCallbacks.isHoldToSpeedGestureActive,
-                currentPositionMsState = gestureCallbacks.currentPositionMs,
-                currentDurationMsState = gestureCallbacks.currentDurationMs,
-                deactivateHoldToSpeedState = gestureCallbacks.deactivateHoldToSpeed,
-                showHorizontalSeekPreviewState = gestureCallbacks.showHorizontalSeekPreview,
-                showBrightnessFeedbackState = gestureCallbacks.showBrightnessFeedback,
-                showVolumeFeedbackState = gestureCallbacks.showVolumeFeedback,
-                clearLiveGestureFeedbackState = gestureCallbacks.clearLiveGestureFeedback,
-                revealLockedOverlayState = gestureCallbacks.revealLockedOverlay,
-                commitHorizontalSeekState = gestureCallbacks.commitHorizontalSeek,
-            ),
-    ) {
-        if (TvMode.isTv) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .focusRequester(tvSurfaceFocus)
-                    .focusProperties { canFocus = !tvMenuOpen }
-                    .onFocusChanged { tvSurfaceFocused = it.isFocused }
-                    .onKeyEvent { event ->
-                        if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                        when (event.key) {
-                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionUp, Key.DirectionDown -> {
-                                if (controlsVisible) {
-                                    runCatching { tvPlayPauseFocus.requestFocus() }
-                                } else {
-                                    controlsVisible = true
-                                }
-                                true
-                            }
-                            Key.DirectionLeft, Key.DirectionRight -> {
-                                // Seek without bringing up the controls; the seek feedback shows the jump.
-                                val wasVisible = controlsVisible
-                                val stepMs = remoteSeekStepMs(tvKeyRepeat.repeatCount)
-                                seekBy(if (event.key == Key.DirectionRight) stepMs else -stepMs)
-                                controlsVisible = wasVisible
-                                true
-                            }
-                            else -> false
-                        }
-                    }
-                    .focusable(),
-            )
-        }
-        if (renderPlayerSurface) {
-            val surfaceSource = currentPlayerSurfaceSource
-            val sourceAvailable = surfaceSource != null
-            val playbackCutShortMessage = org.jetbrains.compose.resources.stringResource(
-                nuvio.composeapp.generated.resources.Res.string.player_playback_cut_short,
-            )
-            PlatformPlayerSurface(
-                sourceUrl = surfaceSource?.sourceUrl.orEmpty(),
-                sourceAvailable = sourceAvailable,
-                sourceAudioUrl = surfaceSource?.sourceAudioUrl,
-                sourceHeaders = surfaceSource?.sourceHeaders.orEmpty(),
-                sourceResponseHeaders = surfaceSource?.sourceResponseHeaders.orEmpty(),
-                externalSubtitles = surfaceSource?.externalSubtitles.orEmpty(),
-                streamType = surfaceSource?.streamType,
-                modifier = Modifier.fillMaxSize(),
-                playWhenReady = shouldPlay && sourceAvailable,
-                initialPositionMs = surfaceSource?.initialPositionMs,
-                initialPositionRequestKey = surfaceSource?.initialPositionRequestKey,
-                resizeMode = resizeMode,
-                playerControlsState = playerControlsState,
-                onPlayerControlsAction = { action -> handlePlayerControlsAction(action) },
-                onPlayerControlsEvent = { type, value -> handlePlayerControlsEvent(type, value) },
-                onPlayerControlsScrubChange = { positionMs ->
-                    handlePlayerControlsScrubChange(positionMs)
-                    true
-                },
-                onPlayerControlsScrubFinished = { positionMs ->
-                    handlePlayerControlsScrubFinished(positionMs)
-                    true
-                },
-                onInitialPositionHandled = { key, handled ->
-                    if (key == currentInitialPositionRequestKey()) {
-                        initialSeekApplied = handled
-                    }
-                },
-                onControllerReady = { controller ->
-                    // A new source gets a new engine, which starts at 1x: keep the speed chosen in this session.
-                    // Desktop reports the same controller on every recomposition and keeps the speed itself
-                    // across its sources, so it only needs the session speed when the controller is new.
-                    if (sourceAvailable && (!isDesktop || controller !== playerLifecycleController)) {
-                        playbackSpeedForNewController(sessionPlaybackSpeed)?.let(controller::setPlaybackSpeed)
-                    }
-                    playerController = controller.takeIf { sourceAvailable }
-                    playerLifecycleController = controller
-                    playerControllerSourceUrl = surfaceSource?.sourceUrl
-                },
-                onSnapshot = { snapshot ->
-                    val wasCutShort = playbackSnapshot.isCutShort
-                    if (!updatePlaybackSnapshot(snapshot)) return@PlatformPlayerSurface
-                    if (snapshot.isCutShort && !wasCutShort) handlePlaybackError(playbackCutShortMessage)
-                    refreshAudioTracksIfChanged()
-                    if (!snapshot.isLoading) initialLoadCompleted = true
-                    if (snapshot.isEnded) {
-                        shouldPlay = false
-                        controlsVisible = !playerControlsLocked
-                    }
-                },
-                onError = { message -> handlePlaybackError(message) },
-            )
-        }
-
-        AnimatedVisibility(
-            visible = playerSettingsUiState.pauseOverlayEnabled && pausedOverlayVisible && !controlsVisible && !playerControlsLocked,
-            enter = fadeIn(animationSpec = tween(durationMillis = 220)),
-            exit = fadeOut(animationSpec = tween(durationMillis = 180)),
-        ) {
-            PauseMetadataOverlay(
-                title = title,
-                logo = logo,
-                isEpisode = isEpisode,
-                seasonNumber = activeSeasonNumber,
-                episodeNumber = activeEpisodeNumber,
-                episodeTitle = activeEpisodeTitle,
-                pauseDescription = activePauseDescription ?: activeStreamSubtitle,
-                providerName = activeProviderName,
-                metrics = metrics,
-                horizontalSafePadding = horizontalSafePadding,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
-        if (!isDesktop) {
-            RenderPlayerControls(
-                displayedPositionMs = displayedPositionMs,
-                isEpisode = isEpisode,
-                playPauseFocusRequester = tvPlayPauseFocus,
-            )
-        }
-        RenderPlaybackOverlays(
-            runtime = runtime,
-            displayedPositionMs = displayedPositionMs,
-            currentGestureFeedback = currentGestureFeedback,
-            p2pInitialLoadingMessage = p2pInitialLoadingMessage,
-            p2pInitialLoadingProgress = p2pInitialLoadingProgress,
-            showP2pRebufferStats = showP2pRebufferStats,
-            p2pRebufferMessage = p2pRebufferMessage,
-            p2pRebufferProgress = p2pRebufferProgress,
-            suppressOpeningOverlay = isDesktop && playerSurfaceSourceUrl != null,
-        )
-        // Desktop draws the overlay in its HTML controls, above the native video surface.
-        if (statsOverlayVisible && !isDesktop && !isInPip) {
-            PlayerStatsOverlay(
-                lines = statsOverlayLines,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = horizontalSafePadding + 12.dp, top = 12.dp),
-            )
-        }
-        RenderPlayerModals(displayedPositionMs = displayedPositionMs)
-    }
 }
 
 @Composable
@@ -760,6 +797,9 @@ private fun p2pConnectingPhaseLabel(phase: String): String = when (phase) {
     )
     "prepare_stream", "attach_route" -> org.jetbrains.compose.resources.stringResource(
         nuvio.composeapp.generated.resources.Res.string.player_torrent_preparing_stream,
+    )
+    com.nuvio.app.features.p2p.P2P_PHASE_ENGINE_SLOW -> org.jetbrains.compose.resources.stringResource(
+        nuvio.composeapp.generated.resources.Res.string.v151_dsk_engine_starting_slow,
     )
     else -> org.jetbrains.compose.resources.stringResource(
         nuvio.composeapp.generated.resources.Res.string.player_torrent_starting_engine,
@@ -931,6 +971,7 @@ internal fun releaseRetainedPlayerBeforeNavigation(
 }
 
 private fun PlayerScreenRuntime.requestBack() {
+    cancelRemoteSeek()
     flushWatchProgress()
     val exitingController = playerLifecycleController
     args.onBack { afterRelease, releaseFailed ->
@@ -948,12 +989,14 @@ private fun PlayerScreenRuntime.requestBack() {
                     if (playerController === exitingController) {
                         playerController = null
                     }
+                    hasLeft = true
                     afterRelease()
                 },
                 onReleaseFailed = { message ->
                     if (!playerReleaseSurfaceRetention.finish(releaseAttemptId)) {
                         return@releaseRetainedPlayerBeforeNavigation
                     }
+                    leaveFailed = true
                     errorMessage = message
                     releaseFailed(message)
                 },
@@ -1152,6 +1195,12 @@ private fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: D
                 playNextEpisode()
             }
         }
+        // The desktop panel closed the card or stopped its countdown.
+        "dismissNextEpisode" -> {
+            cancelNextEpisodeAutoPlay()
+            nextEpisodeCardDismissed = true
+            showNextEpisodeCard = false
+        }
         "enableP2pForPlayerControls" -> enableP2pForPlayerControls()
         "cancelP2pForPlayerControls" -> {
             playerControlsPendingP2pSwitch = null
@@ -1169,15 +1218,7 @@ private fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: D
             playerControlsLog.d {
                 "selectBuiltInSubtitleTrack index=$index wasCustom=$wasCustom tracks=${subtitleTracks.size} ${playerControlLogContext()}"
             }
-            selectedSubtitleIndex = index
-            selectedAddonSubtitleId = null
-            useCustomSubtitles = false
-            persistInternalSubtitlePreference(subtitleTracks.firstOrNull { it.index == index })
-            if (wasCustom) {
-                playerController?.clearExternalSubtitleAndSelect(index)
-            } else {
-                playerController?.selectSubtitleTrack(index)
-            }
+            selectBuiltInSubtitle(index)
         }
         "selectAudioTrack" -> {
             // The controls webview sends the track id (trackIdValue); map it back
@@ -1200,11 +1241,7 @@ private fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: D
             playerControlsLog.d {
                 "selectAddonSubtitle index=${value.toInt()} addonId=${addon.id} language=${addon.language} ${playerControlLogContext()}"
             }
-            selectedAddonSubtitleId = addon.id
-            selectedSubtitleIndex = -1
-            useCustomSubtitles = true
-            persistAddonSubtitlePreference(addon)
-            playerController?.setSubtitleUri(addon.url)
+            selectAddonSubtitle(addon)
         }
         "subtitleDelayDelta" -> setSubtitleDelay((subtitleDelayMs + value.toInt()).coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS))
         "subtitleDelayReset" -> setSubtitleDelay(0)
@@ -1257,7 +1294,7 @@ private fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: D
         "toggleStatsOverlay" -> toggleStatsOverlay()
         // The desktop controller applies the speed itself; the runtime only remembers it for the next controller.
         "setPlaybackSpeed" -> {
-            value.toFloat().takeIf { it.isFinite() && it > 0f }?.let { sessionPlaybackSpeed = it }
+            value.toFloat().takeIf { it.isFinite() && it > 0f }?.let { keepPlaybackSpeed(it) }
         }
         // A desktop media key seek (FF/RW): the desktop controller seeks, the runtime shows the feedback.
         "mediaKeySeek" -> prepareSeekByForNativeFallback(value.toLong(), revealControls = false)
@@ -1368,7 +1405,7 @@ private fun PlayerScreenRuntime.submitIntroFromPlayerControls() {
     val start = submitIntroStartTimeSec
     val end = submitIntroEndTimeSec
     if (imdbId.isNullOrBlank() || season == null || episode == null || start == null || end == null || end <= start) {
-        submitIntroStatusMessage = "Check the start and end times."
+        scope.launch { submitIntroStatusMessage = getString(Res.string.v151_player_intro_times_invalid) }
         return
     }
     isSubmitIntroSubmitting = true
@@ -1393,7 +1430,7 @@ private fun PlayerScreenRuntime.submitIntroFromPlayerControls() {
             playerControlsCloseModalsToken += 1
             playerControlsSubmitIntroSuccessToken += 1
         } else {
-            submitIntroStatusMessage = "Unable to submit timestamps."
+            submitIntroStatusMessage = getString(Res.string.v151_player_intro_submit_failed)
         }
     }
 }
@@ -1675,6 +1712,7 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
         secondaryPreferredLanguage = playerSettingsUiState.secondaryPreferredSubtitleLanguage,
         showOnlyPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages,
         selectedLanguageKey = selectedLanguageKey,
+        deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
     )
     val noneLabel = stringResource(Res.string.compose_player_none)
     val unknownLabel = stringResource(Res.string.subtitle_language_unknown)
@@ -1767,6 +1805,7 @@ private fun formatPlayerControlsCueTimestamp(timeMs: Long): String {
 
 @Composable
 private fun PlayerScreenRuntime.buildPlayerControlEpisodeItems(): List<PlayerControlEpisodeItem> {
+    val progressByVideoId = remember(watchProgressUiState.entries) { watchProgressUiState.byVideoId }
     val items = mutableListOf<PlayerControlEpisodeItem>()
     for ((index, video) in playerMetaVideos.withIndex()) {
         if (video.season == null && video.episode == null) continue
@@ -1776,7 +1815,7 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeItems(): List<PlayerCon
             episodeNumber = video.episode,
             fallbackVideoId = video.id,
         )
-        val isWatched = watchProgressUiState.byVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
+        val isWatched = progressByVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
             WatchingState.isEpisodeWatched(
                 watchedKeys = watchedUiState.watchedKeys,
                 metaType = parentMetaType,
@@ -1927,8 +1966,12 @@ private fun BoxScope.RenderPlaybackOverlays(
             },
             errorMessage = errorMessage,
             onDismissError = { requestBack() },
-            onRetryAfterError = if (canRetryAfterPlaybackError) { { retryAfterPlaybackError() } } else null,
-            onTryAnotherSourceAfterError = if (activeVideoId != null) { { openSourcesPanel() } } else null,
+            onRetryAfterError = when {
+                leaveFailed -> { { errorMessage = null; requestBack() } }
+                canRetryAfterPlaybackError -> { { retryAfterPlaybackError() } }
+                else -> null
+            },
+            onTryAnotherSourceAfterError = if (activeVideoId != null && !leaveFailed) { { openSourcesPanel() } } else null,
         )
     }
 }
@@ -1964,33 +2007,13 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         addonSubtitles = visibleAddonSubtitles,
         selectedAddonSubtitleId = selectedAddonSubtitleId,
         isLoadingAddonSubtitles = isLoadingAddonSubtitles,
+        subtitleFetchHint = subtitleFetchHint,
         subtitleStyle = subtitleStyle,
         subtitleDelayMs = subtitleDelayMs,
         selectedAddonSubtitle = selectedAddonSubtitle,
         subtitleAutoSyncState = subtitleAutoSyncState,
-        onBuiltInSubtitleTrackSelected = { index ->
-            val wasCustom = useCustomSubtitles
-            isUserExplicitSubtitleSelection = true
-            preferredSubtitleSelectionApplied = true
-            selectedSubtitleIndex = index
-            selectedAddonSubtitleId = null
-            useCustomSubtitles = false
-            persistInternalSubtitlePreference(subtitleTracks.firstOrNull { it.index == index })
-            if (wasCustom) {
-                playerController?.clearExternalSubtitleAndSelect(index)
-            } else {
-                playerController?.selectSubtitleTrack(index)
-            }
-        },
-        onAddonSubtitleSelected = { addon ->
-            isUserExplicitSubtitleSelection = true
-            selectedAddonSubtitleId = addon.selectionKey
-            selectedSubtitleIndex = -1
-            useCustomSubtitles = true
-            preferredSubtitleSelectionApplied = true
-            persistAddonSubtitlePreference(addon)
-            playerController?.setSubtitleUri(addon.url)
-        },
+        onBuiltInSubtitleTrackSelected = { index -> selectBuiltInSubtitle(index) },
+        onAddonSubtitleSelected = { addon -> selectAddonSubtitle(addon) },
         onFetchAddonSubtitles = { fetchAddonSubtitlesForActiveItem() },
         onSubtitleStyleChanged = PlayerSettingsRepository::setSubtitleStyle,
         onSubtitleDelayChanged = { delayMs -> setSubtitleDelay(delayMs) },
@@ -2010,6 +2033,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         contentTitle = title,
         activeEpisodeTitle = activeEpisodeTitle,
         activeSourceUrl = activeSourceUrl,
+        activeSourceIdentityKey = activeSourceIdentityKey,
         activeStreamTitle = activeStreamTitle,
         onSourceFilterSelected = PlayerStreamsRepository::selectSourceFilter,
         onSourceStreamSelected = { stream -> switchToSource(stream) },
@@ -2037,7 +2061,9 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         parentMetaId = parentMetaId,
         activeSeasonNumber = activeSeasonNumber,
         activeEpisodeNumber = activeEpisodeNumber,
-        watchProgressByVideoId = watchProgressUiState.byVideoIdForContent(parentMetaId),
+        watchProgressByVideoId = remember(watchProgressUiState.entries, parentMetaId) {
+            watchProgressUiState.byVideoIdForContent(parentMetaId)
+        },
         watchedKeys = watchedUiState.watchedKeys,
         blurUnwatchedEpisodes = metaScreenSettingsUiState.blurUnwatchedEpisodes,
         episodeStreamsPanelState = episodeStreamsPanelState,

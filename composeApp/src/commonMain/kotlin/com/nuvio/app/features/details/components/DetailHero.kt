@@ -33,11 +33,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -49,9 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.graphicsLayer
-import com.nuvio.app.core.ui.NuvioDesktopImageScaling
 import com.nuvio.app.core.ui.TvMode
-import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.desktopPageHorizontalPaddingForWidth
 import com.nuvio.app.core.ui.heroStretchHeight
 import com.nuvio.app.core.ui.heroStretchZoom
@@ -75,7 +72,8 @@ fun DetailHero(
     heroTrailerReady: Boolean = false,
     heroTrailerPlayWhenReady: () -> Boolean = { false },
     heroTrailerMuted: Boolean = true,
-    heroGradientColor: Color? = null,
+    backgroundColor: () -> Color,
+    firstPicture: Painter? = null,
     onBackdropLoaded: (Painter, ImageBitmap?) -> Unit = { _, _ -> },
     onHeroTrailerMuteToggle: () -> Unit = {},
     onHeroTrailerReady: () -> Unit = {},
@@ -103,10 +101,6 @@ fun DetailHero(
         val heroChromeTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
             8.dp +
             ((40.dp - muteIconSize) / 2)
-        val bottomGradientColor = heroGradientColor ?: MaterialTheme.colorScheme.background
-        var logoLoadError by remember(meta.id, meta.logo) {
-            mutableStateOf(false)
-        }
         val logoUrl = meta.logo?.takeIf { it.isNotBlank() }
 
         val heroBaseHeightPx = with(LocalDensity.current) { heroHeight.roundToPx() }
@@ -128,9 +122,10 @@ fun DetailHero(
                 val imageUrl = meta.background ?: meta.poster
                 val backdropScale = if (isTablet) 1f else 1.08f
                 if (imageUrl != null) {
-                    AsyncImage(
-                        model = if (isDesktop) originalTmdbImageUrl(imageUrl) else imageUrl,
+                    HeroPictureImage(
+                        url = if (isDesktop) originalTmdbImageUrl(imageUrl) else imageUrl,
                         contentDescription = meta.name,
+                        firstPicture = firstPicture,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
@@ -143,7 +138,6 @@ fun DetailHero(
                             },
                         alignment = if (isTablet) Alignment.TopCenter else Alignment.Center,
                         contentScale = ContentScale.Crop,
-                        desktopImageScaling = NuvioDesktopImageScaling.Disabled,
                         onSuccess = { state ->
                             onBackdropLoaded(
                                 state.painter,
@@ -233,8 +227,9 @@ fun DetailHero(
                         .fillMaxWidth()
                         .height(if (isTablet) 360.dp else 320.dp)
                         .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
+                        .drawWithCache {
+                            val bottomGradientColor = backgroundColor()
+                            val brush = Brush.verticalGradient(
                                 colorStops = arrayOf(
                                     0.00f to Color.Transparent,
                                     0.16f to bottomGradientColor.copy(alpha = 0.04f),
@@ -244,8 +239,9 @@ fun DetailHero(
                                     0.84f to bottomGradientColor.copy(alpha = 0.84f),
                                     1.00f to bottomGradientColor,
                                 ),
-                            ),
-                        ),
+                            )
+                            onDrawBehind { drawRect(brush) }
+                        },
                 )
 
                 Column(
@@ -255,19 +251,16 @@ fun DetailHero(
                         .padding(bottom = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (logoUrl != null && !logoLoadError) {
-                        AsyncImage(
-                            model = logoUrl,
-                            contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
-                            modifier = Modifier
-                                .fillMaxWidth(if (isTablet) 0.56f else 0.6f)
-                                .widthIn(max = contentMaxWidth)
-                                .height(if (isTablet) 72.dp else 80.dp),
-                            alignment = Alignment.Center,
-                            contentScale = ContentScale.Fit,
-                            onError = { logoLoadError = true },
-                        )
-                    } else {
+                    HeroTitle(
+                        logoUrl = logoUrl,
+                        logoContentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
+                        logoModifier = Modifier
+                            .fillMaxWidth(if (isTablet) 0.56f else 0.6f)
+                            .widthIn(max = contentMaxWidth)
+                            .height(if (isTablet) 72.dp else 80.dp),
+                        logoAlignment = Alignment.Center,
+                        alignment = Alignment.BottomCenter,
+                    ) {
                         Text(
                             text = meta.name,
                             style = if (isTablet) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayLarge,

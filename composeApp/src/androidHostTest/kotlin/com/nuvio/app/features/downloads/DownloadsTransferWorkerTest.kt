@@ -25,6 +25,36 @@ import kotlin.test.assertNotNull
 @Config(sdk = [26, 34])
 class DownloadsTransferWorkerTest {
     @Test
+    fun aRefusedForegroundServiceDoesNotFailTheDownload(): Unit = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val scheduler = DownloadsPlatformDownloader.scheduler(context)
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("complete video"))
+            val id = UUID.randomUUID().toString()
+            val item = downloadItem(server.url("/video").toString(), id).copy(fileName = "$id.mkv")
+            val transfer = scheduler.store.begin(item)
+            val worker = TestListenableWorkerBuilder<DownloadsTransferWorker>(context)
+                .setInputData(workDataOf(
+                    AndroidDownloadScheduler.FILE_NAME to item.fileName,
+                    AndroidDownloadScheduler.GENERATION to transfer.generation,
+                ))
+                .setForegroundUpdater { _, _, _ ->
+                    SettableFuture.create<Void>().apply {
+                        // What Android 12 and later answer while the app is in the background.
+                        setException(IllegalStateException("startForegroundService() not allowed"))
+                    }
+                }
+                .build()
+
+            assertEquals(ListenableWorker.Result.success(), worker.doWork())
+
+            val completed = assertNotNull(scheduler.store.get(item.fileName)).item
+            assertEquals(DownloadStatus.Completed, completed.status)
+            assertEquals("complete video", File(scheduler.directory, item.fileName).readText())
+        }
+    }
+
+    @Test
     fun completesDownloadsWithTheDistributionForegroundPolicy(): Unit = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val scheduler = DownloadsPlatformDownloader.scheduler(context)

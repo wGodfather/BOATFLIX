@@ -23,6 +23,19 @@ class AddonTransportUrlsTest {
     }
 
     @Test
+    fun `a pasted address leads to the manifest`() {
+        val expected = "https://addon.example/cfg=1/manifest.json"
+        for (pasted in listOf(
+            "https://addon.example/cfg=1/manifest.json", "https://addon.example/cfg=1", "addon.example/cfg=1/",
+            "stremio://addon.example/cfg=1/manifest.json", "HTTPS://addon.example/cfg=1/manifest.json",
+            // What the browser shows on the addon's settings page.
+            "https://addon.example/cfg=1/configure", " https://addon.example/cfg=1/configure/ ",
+        )) assertEquals(expected, normalizeManifestUrl(pasted), pasted)
+        assertEquals("http://192.168.1.5:7000/manifest.json", normalizeManifestUrl("Http://192.168.1.5:7000/configure"))
+        assertEquals("https://addon.example/manifest.json?key=a", normalizeManifestUrl("https://addon.example/configure?key=a"))
+    }
+
+    @Test
     fun `unsafe url encoding does not double encode existing escapes`() {
         val manifestUrl = "https://torrentio.strem.fun/realdebrid=abc%7Cpremiumize=xyz/manifest.json"
 

@@ -88,7 +88,8 @@ internal fun PlayerDestination(
         contentLanguage = launch.contentLanguage,
         onBack = onBack,
         onSystemBackHandlerChanged = registerSystemBack,
-        onOpenInExternalPlayer = if (externalPlayerSupported) { { request ->
+        // Desktop has no external player settings; its panel offers the handover when it finds an installed player.
+        onOpenInExternalPlayer = if (externalPlayerSupported || isDesktop) { { request ->
             onExternalPlayerLaunch(launch.forExternalPlayback(request))
             val intentResult = ExternalPlayerPlatform.buildIntent(
                 request = request,

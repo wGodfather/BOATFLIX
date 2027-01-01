@@ -41,6 +41,24 @@ class TorrentStorageGuardTest {
     }
 
     @Test
+    fun `resuming near the end needs room for the rest only`() {
+        assertNull(torrentStorageShortage(fileBytes = 20 * gib, storedBytes = 0L, freeBytes = 4 * gib, startFraction = 0.9f))
+        assertEquals(
+            TorrentStorageShortage(neededBytes = 20 * gib, freeBytes = 4 * gib),
+            torrentStorageShortage(fileBytes = 20 * gib, storedBytes = 0L, freeBytes = 4 * gib, startFraction = 0f),
+        )
+    }
+
+    @Test
+    fun `the stored part and the skipped part are not counted twice`() {
+        // Half is stored and playback starts in the middle: the stored half may well be the one before the start.
+        assertEquals(
+            TorrentStorageShortage(neededBytes = 10 * gib, freeBytes = 4 * gib),
+            torrentStorageShortage(fileBytes = 20 * gib, storedBytes = 10 * gib, freeBytes = 4 * gib, startFraction = 0.5f),
+        )
+    }
+
+    @Test
     fun `a stored size beyond the file counts as the whole file`() {
         assertNull(torrentStorageShortage(fileBytes = 2 * gib, storedBytes = 3 * gib, freeBytes = 300 * mib))
     }

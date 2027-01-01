@@ -22,6 +22,7 @@ import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.ui.NuvioDropdownChip
 import com.nuvio.app.core.ui.NuvioDropdownOption
 import com.nuvio.app.core.ui.NuvioNetworkOfflineCard
+import com.nuvio.app.features.catalog.LoadMoreErrorFooter
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.PosterGridRow
 import com.nuvio.app.features.home.components.PosterGridSkeletonRow
@@ -38,6 +39,7 @@ internal fun LazyListScope.discoverContent(
     onCatalogSelected: (String) -> Unit,
     onGenreSelected: (String?) -> Unit,
     onRetry: (() -> Unit)? = null,
+    onLoadMore: () -> Unit = {},
     watchedKeys: Set<String> = emptySet(),
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
     onPosterClick: ((MetaPreview) -> Unit)? = null,
@@ -111,6 +113,15 @@ internal fun LazyListScope.discoverContent(
             if (state.isLoading) {
                 item {
                     CatalogLoadingFooter(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+            }
+            state.loadMoreError?.let { message ->
+                item {
+                    LoadMoreErrorFooter(
+                        message = message,
+                        onRetry = onLoadMore,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }

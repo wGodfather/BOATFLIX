@@ -7,15 +7,51 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.features.p2p.P2pLoadingStatus
 import com.nuvio.app.features.player.skip.NextEpisodeCard
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
 import com.nuvio.app.features.player.skip.SkipIntroButton
 import com.nuvio.app.features.player.skip.SkipInterval
+import com.nuvio.app.isDesktop
+import kotlinx.coroutines.delay
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.player_loading_buffering
+import org.jetbrains.compose.resources.stringResource
+
+internal const val PlayerWaitingIndicatorDelayMs = 600L
+
+/** Shown when the video waits for data for longer than a normal seek takes. */
+@Composable
+private fun PlayerWaitingIndicator(waiting: Boolean, size: Dp, modifier: Modifier = Modifier) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(waiting) {
+        visible = false
+        if (waiting) {
+            delay(PlayerWaitingIndicatorDelayMs)
+            visible = true
+        }
+    }
+    if (!waiting || !visible) return
+    val description = stringResource(Res.string.player_loading_buffering)
+    NuvioLoadingIndicator(
+        color = Color.White,
+        size = size,
+        modifier = modifier.semantics { contentDescription = description },
+    )
+}
 
 @Composable
 internal fun BoxScope.PlayerPlaybackOverlays(
@@ -99,6 +135,13 @@ internal fun BoxScope.PlayerPlaybackOverlays(
             stall = openingStall,
         )
     }
+
+    // The controls show the wait in the play button and the desktop player in its own controls.
+    PlayerWaitingIndicator(
+        waiting = !isDesktop && playbackSnapshot.isLoading && !controlsVisible && !showOpeningOverlay && errorMessage == null,
+        size = metrics.playIconSize,
+        modifier = Modifier.align(Alignment.Center),
+    )
 
     P2pLoadingStatus(
         visible = showP2pRebufferStats && errorMessage == null,

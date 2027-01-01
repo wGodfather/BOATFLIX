@@ -12,6 +12,8 @@ import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.PluginsUiState
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 internal fun AddonManifest.supportsStream(type: String, videoId: String): Boolean =
     resources.any { resource ->
@@ -25,7 +27,10 @@ internal fun hasCompatiblePlaybackSource(
     plugins: PluginsUiState,
     type: String,
     videoId: String,
-): Boolean = addons.any { it.enabled && it.manifest?.supportsStream(type, videoId) == true } ||
+): Boolean = addons.any { addon ->
+    // A manifest that is still loading may bring a source: the sources screen waits for it and then knows.
+    addon.enabled && (addon.manifest?.supportsStream(type, videoId) ?: addon.isRefreshing)
+} ||
     (plugins.pluginsEnabled && plugins.scrapers.any { it.enabled && it.supportsType(type) })
 
 internal class PlaybackAvailability(
@@ -50,14 +55,17 @@ internal class PlaybackAvailability(
     ) != null
 
     companion object {
-        fun current(): PlaybackAvailability = PlaybackAvailability(
-            addons = AddonRepository.uiState.value.addons,
-            plugins = if (AppFeaturePolicy.pluginsEnabled) {
-                PluginRepository.uiState.value
-            } else {
-                PluginsUiState(pluginsEnabled = false)
-            },
-        )
+        fun current(): PlaybackAvailability {
+            AddonRepository.retryFailedManifests()
+            return PlaybackAvailability(
+                addons = AddonRepository.uiState.value.addons,
+                plugins = if (AppFeaturePolicy.pluginsEnabled) {
+                    PluginRepository.uiState.value
+                } else {
+                    PluginsUiState(pluginsEnabled = false)
+                },
+            )
+        }
     }
 }
 
@@ -76,11 +84,13 @@ internal fun rememberPlaybackAvailability(): PlaybackAvailability {
     } else {
         PluginsUiState(pluginsEnabled = false)
     }
-    val downloads by remember {
+    // Only a finished or removed download changes what can be played. The progress of a running one, published all the
+    // time, must not recompose the caller (the whole app content).
+    val playableDownloads by remember {
         DownloadsRepository.ensureLoaded()
-        DownloadsRepository.uiState
-    }.collectAsStateWithLifecycle()
-    return remember(addons, plugins, downloads) {
+        DownloadsRepository.uiState.map { state -> state.completedItems }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = remember { DownloadsRepository.uiState.value.completedItems })
+    return remember(addons, plugins, playableDownloads) {
         PlaybackAvailability(addons.addons, plugins)
     }
 }

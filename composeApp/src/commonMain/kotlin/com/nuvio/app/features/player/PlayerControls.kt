@@ -139,6 +139,7 @@ internal fun PlayerControlsShell(
 ) {
     val density = LocalDensity.current
     var timelineHeight by remember { mutableStateOf(0.dp) }
+    val endTimeLabel = playbackEndLabel(playbackSnapshot, displayedPositionMs)
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val centerControlHeight = metrics.playIconSize + maxOf(metrics.playButtonPadding, metrics.sideButtonPadding) * 2
         val centerBottomPadding = if (useLegacyLayout) metrics.centerLift else maxOf(
@@ -273,6 +274,7 @@ internal fun PlayerControlsShell(
                 ProgressControls(
                     playbackSnapshot = playbackSnapshot,
                     displayedPositionMs = displayedPositionMs,
+                    endTimeLabel = endTimeLabel,
                     metrics = metrics,
                     resizeMode = resizeMode,
                     onScrubChange = onScrubChange,
@@ -326,6 +328,7 @@ internal fun PlayerControlsShell(
                     PlayerControlActions(
                         playbackSnapshot = playbackSnapshot,
                         displayedPositionMs = displayedPositionMs,
+                        endTimeLabel = endTimeLabel,
                         showRemainingTime = showRemainingTime,
                         onRuntimeClick = onRuntimeClick,
                         metrics = metrics,
@@ -677,6 +680,7 @@ internal fun PlayPauseControlButton(
 private fun ProgressControls(
     playbackSnapshot: PlayerPlaybackSnapshot,
     displayedPositionMs: Long,
+    endTimeLabel: String?,
     metrics: PlayerLayoutMetrics,
     resizeMode: PlayerResizeMode,
     onScrubChange: (Long) -> Unit,
@@ -704,6 +708,7 @@ private fun ProgressControls(
             metrics = metrics,
             onScrubChange = onScrubChange,
             onScrubFinished = onScrubFinished,
+            endTimeLabel = endTimeLabel,
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -778,6 +783,7 @@ internal fun PlayerSeekBar(
     onScrubChange: (Long) -> Unit,
     onScrubFinished: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    endTimeLabel: String? = null,
 ) {
     val seekDurationMs = durationMs.coerceAtLeast(1L)
     val seekDescription = stringResource(Res.string.player_seek_position)
@@ -815,6 +821,7 @@ internal fun PlayerSeekBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TimePill(text = formatPlaybackTime(displayedPositionMs), fontSize = metrics.timeSize)
+            endTimeLabel?.let { TimePill(text = it, fontSize = metrics.timeSize) }
             TimePill(text = formatPlaybackTime(durationMs), fontSize = metrics.timeSize)
         }
     }

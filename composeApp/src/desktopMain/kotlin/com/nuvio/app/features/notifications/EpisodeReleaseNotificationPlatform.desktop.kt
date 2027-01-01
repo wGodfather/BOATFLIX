@@ -7,6 +7,7 @@ internal actual object EpisodeReleaseNotificationPlatform {
 
     actual suspend fun scheduleEpisodeReleaseNotifications(
         requests: List<EpisodeReleaseNotificationRequest>,
+        keepIdPrefixes: Set<String>,
     ) = Unit
 
     actual suspend fun clearScheduledEpisodeReleaseNotifications() = Unit

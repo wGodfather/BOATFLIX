@@ -55,8 +55,24 @@ fun NetworkCondition.messageForEmptyState(): String =
         else -> stringResource(Res.string.network_please_check_connection)
     }
 
+/**
+ * What the probes say. Without an account server the internet is all the app needs: there is no server
+ * whose absence could be reported, and everything that waits for [NetworkCondition.Online] must run.
+ */
+internal suspend fun networkConditionFor(
+    internetReachable: Boolean,
+    accountServerUrls: List<String>,
+    isReachable: suspend (url: String) -> Boolean,
+): NetworkCondition = when {
+    !internetReachable -> NetworkCondition.NoInternet
+    accountServerUrls.isEmpty() -> NetworkCondition.Online
+    accountServerUrls.any { isReachable(it) } -> NetworkCondition.Online
+    else -> NetworkCondition.ServersUnreachable
+}
+
 object NetworkStatusRepository {
     private const val REQUEST_TIMEOUT_MS = 4_500L
+    private const val OFFLINE_RECHECK_DELAY_MS = 15_000L
     private const val FOREGROUND_REFRESH_DELAY_MS = 6_000L
     private const val FOREGROUND_FAILURE_CONFIRM_DELAY_MS = 2_000L
     private const val PUBLIC_PROBE_PRIMARY = "https://www.gstatic.com/generate_204"
@@ -71,6 +87,7 @@ object NetworkStatusRepository {
     private var pendingProbeAfterCurrent = false
     private var pendingProbeConfirmFailures = false
     private var foregroundRefreshJob: Job? = null
+    private var offlineRecheckJob: Job? = null
 
     fun ensureStarted() {
         if (started) return
@@ -108,8 +125,21 @@ object NetworkStatusRepository {
                 runProbe(confirmFailures = runConfirmFailures)
                 probeInFlight = false
             } while (pendingProbeAfterCurrent)
+            scheduleOfflineRecheck()
         }
     }
+
+    /** Nothing else reports that the connection is back while the viewer simply looks at the app. */
+    private fun scheduleOfflineRecheck() {
+        offlineRecheckJob?.cancel()
+        offlineRecheckJob = if (_uiState.value.condition != NetworkCondition.NoInternet) null else scope.launch {
+            delay(OFFLINE_RECHECK_DELAY_MS)
+            requestRefresh()
+        }
+    }
+
+    /** One probe of the public internet, without changing [uiState]. */
+    internal suspend fun isInternetReachable(): Boolean = probePublicInternet()
 
     private suspend fun runProbe(confirmFailures: Boolean) {
         if (_uiState.value.condition == NetworkCondition.Unknown) {
@@ -130,24 +160,16 @@ object NetworkStatusRepository {
         _uiState.value = NetworkStatusUiState(condition = nextCondition)
     }
 
-    private suspend fun probeCondition(): NetworkCondition {
-        val internetReachable = probePublicInternet()
-        if (!internetReachable) {
-            return NetworkCondition.NoInternet
-        }
-
-        val supabaseReachable = SupabaseEndpointConfig.restEndpointUrls().any { url ->
+    private suspend fun probeCondition(): NetworkCondition =
+        networkConditionFor(
+            internetReachable = probePublicInternet(),
+            accountServerUrls = SupabaseEndpointConfig.restEndpointUrls(),
+        ) { url ->
             probeReachable(
                 url = url,
                 headers = mapOf("apikey" to ServerConfigurationRepository.active.value.publishableKey),
             )
         }
-        if (!supabaseReachable) {
-            return NetworkCondition.ServersUnreachable
-        }
-
-        return NetworkCondition.Online
-    }
 
     private suspend fun probePublicInternet(): Boolean =
         probeReachable(PUBLIC_PROBE_PRIMARY) || probeReachable(PUBLIC_PROBE_FALLBACK)

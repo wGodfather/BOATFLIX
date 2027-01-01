@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 
 /**
  * TV only: moves the remote focus to this element when it appears (and again when [key] changes).
@@ -21,11 +22,18 @@ fun Modifier.tvInitialFocus(key: Any? = Unit): Modifier {
     val focusMemory = LocalTvFocusMemory.current
     LaunchedEffect(key) {
         withFrameNanos { } // wait until the element is laid out (dialog windows attach a frame later)
-        // A screen that came back puts the focus on the card that was opened; do not take it away from there.
-        if (focusMemory?.restorePending == true) return@LaunchedEffect
+        // A screen that came back puts the focus on the card that was opened; do not take it away from there. If
+        // that card is gone or not on screen, the focus has to land here after all: without it OK would do nothing.
+        if (focusMemory?.restorePending == true) {
+            while (focusMemory.restorePending) withFrameNanos { }
+            if (focusMemory.restored) return@LaunchedEffect
+        }
         runCatching { requester.requestFocus() }
     }
-    return this.focusRequester(requester)
+    return this
+        .focusRequester(requester)
+        // Leaving from here (Play) must bring the viewer back here, not to a card visited before.
+        .onFocusChanged { state -> if (state.isFocused) focusMemory?.lastId = 0 }
 }
 
 /**

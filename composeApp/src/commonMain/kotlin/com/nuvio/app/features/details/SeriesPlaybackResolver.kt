@@ -181,13 +181,14 @@ internal fun MetaDetails.seriesPrimaryAction(
     todayIsoDate: String,
     preferFurthestEpisode: Boolean = true,
     showUnairedNextUp: Boolean = false,
-): SeriesPrimaryAction? =
-    decideSeriesPrimaryAction(
+): SeriesPrimaryAction? {
+    // Collected once: the history of all titles must not be searched again for each of a thousand episodes.
+    val excludedSeasons: Set<Int> = entries
+        .filter { entry -> entry.parentMetaId == content.id && entry.parentMetaType.equals(content.type, true) }
+        .flatMapTo(mutableSetOf()) { entry -> entry.excludedNextUpSeasons }
+    return decideSeriesPrimaryAction(
         content = content,
-        episodes = videos.filterNot { video ->
-            entries.any { entry -> entry.parentMetaId == content.id && entry.parentMetaType.equals(content.type, true) &&
-                video.season in entry.excludedNextUpSeasons }
-        }.map(MetaVideo::toDomainReleasedEpisode),
+        episodes = videos.filterNot { video -> video.season in excludedSeasons }.map(MetaVideo::toDomainReleasedEpisode),
         progressRecords = entries.map(WatchProgressEntry::toDomainProgressRecord),
         watchedRecords = watchedItems.map(WatchedItem::toDomainWatchedRecord),
         todayIsoDate = todayIsoDate,
@@ -195,6 +196,7 @@ internal fun MetaDetails.seriesPrimaryAction(
         showUnairedNextUp = showUnairedNextUp,
         defaultVideoId = defaultVideoId,
     )?.toLegacySeriesPrimaryAction()
+}
 
 internal fun MetaVideo.playLabel(): String =
     playLabel(seasonNumber = season, episodeNumber = episode)

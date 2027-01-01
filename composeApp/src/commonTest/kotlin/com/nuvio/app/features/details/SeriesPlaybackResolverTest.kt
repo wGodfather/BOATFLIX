@@ -234,4 +234,40 @@ class SeriesPlaybackResolverTest {
 
         assertEquals(listOf("s1e1"), filtered.map(MetaVideo::id))
     }
+
+    @Test
+    fun seriesPrimaryAction_skips_only_the_seasons_excluded_for_this_title() {
+        val meta = MetaDetails(
+            id = "show",
+            type = "series",
+            name = "Show",
+            videos = listOf(
+                MetaVideo(id = "s1e1", title = "1x1", season = 1, episode = 1, released = "2026-03-01"),
+                MetaVideo(id = "s2e1", title = "2x1", season = 2, episode = 1, released = "2026-03-08"),
+                MetaVideo(id = "s3e1", title = "3x1", season = 3, episode = 1, released = "2026-03-15"),
+            ),
+        )
+        fun history(id: String, excluded: Set<Int>) = WatchProgressEntry(
+            contentType = "series",
+            parentMetaId = id,
+            parentMetaType = "series",
+            videoId = "$id:1:1",
+            title = id,
+            seasonNumber = 1,
+            episodeNumber = 1,
+            lastPositionMs = 0L,
+            durationMs = 0L,
+            lastUpdatedEpochMs = 5L,
+            isCompleted = true,
+            excludedNextUpSeasons = excluded,
+        )
+
+        val action = meta.seriesPrimaryAction(
+            entries = listOf(history("show", setOf(2)), history("other", setOf(3))),
+            watchedItems = emptyList(),
+            todayIsoDate = "2026-03-30",
+        )
+
+        assertEquals(3, action?.seasonNumber)
+    }
 }

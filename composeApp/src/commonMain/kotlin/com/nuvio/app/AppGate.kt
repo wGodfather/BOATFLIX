@@ -95,6 +95,13 @@ private enum class AppGateScreen {
     Main,
 }
 
+/**
+ * Deleting the open profile makes another one active in its place. If that one has a PIN it was never asked for, so the
+ * profile page has to behave as it does at startup: no way back into the app, and the PIN before the profile opens.
+ */
+internal fun opensLockedProfile(active: NuvioProfile?, activeBeforeEdit: Int?): Boolean =
+    active != null && active.pinEnabled && active.profileIndex != activeBeforeEdit
+
 @Composable
 internal fun AppGate(
     initialTab: AppScreenTab,
@@ -189,6 +196,7 @@ internal fun AppGate(
 
     var gateScreen by rememberSaveable { mutableStateOf(AppGateScreen.Loading.name) }
     var editingProfile by remember { mutableStateOf<NuvioProfile?>(null) }
+    var activeProfileBeforeEdit by remember { mutableStateOf<Int?>(null) }
     var autoSkipProfileSelection by rememberSaveable { mutableStateOf(false) }
     var profileSelectionLoading by rememberSaveable { mutableStateOf(false) }
     var profileSelectionTransitionActive by rememberSaveable { mutableStateOf(false) }
@@ -493,13 +501,19 @@ internal fun AppGate(
                     )
                 }
                 AppGateScreen.ProfileEdit.name -> {
-                    PlatformBackHandler(enabled = gateScreen == AppGateScreen.ProfileEdit.name) {
+                    val leaveProfileEdit = {
+                        if (opensLockedProfile(ProfileRepository.state.value.activeProfile, activeProfileBeforeEdit)) {
+                            autoSkipProfileSelection = true
+                        }
                         gateScreen = AppGateScreen.ProfileSelection.name
+                    }
+                    PlatformBackHandler(enabled = gateScreen == AppGateScreen.ProfileEdit.name) {
+                        leaveProfileEdit()
                     }
                     ProfileEditScreen(
                         profile = editingProfile,
-                        onBack = { gateScreen = AppGateScreen.ProfileSelection.name },
-                        onSaved = { gateScreen = AppGateScreen.ProfileSelection.name },
+                        onBack = leaveProfileEdit,
+                        onSaved = leaveProfileEdit,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -576,7 +590,9 @@ internal fun AppGate(
                     null
                 }
                 PlatformBackHandler(
-                    enabled = gateScreen == AppGateScreen.ProfileSelection.name && !profileSelectionLoading,
+                    // At startup there is nothing to go back to: leave BACK to the system instead of swallowing it.
+                    enabled = onBack != null &&
+                        gateScreen == AppGateScreen.ProfileSelection.name && !profileSelectionLoading,
                 ) {
                     onBack?.invoke()
                 }
@@ -603,11 +619,13 @@ internal fun AppGate(
                     },
                     onEditProfile = { profile ->
                         editingProfile = profile
+                        activeProfileBeforeEdit = ProfileRepository.activeProfileId
                         skipProfileSelectionEnterAnimation = false
                         gateScreen = AppGateScreen.ProfileEdit.name
                     },
                     onAddProfile = {
                         editingProfile = null
+                        activeProfileBeforeEdit = ProfileRepository.activeProfileId
                         skipProfileSelectionEnterAnimation = false
                         gateScreen = AppGateScreen.ProfileEdit.name
                     },

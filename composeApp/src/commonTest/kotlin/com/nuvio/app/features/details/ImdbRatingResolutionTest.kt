@@ -70,8 +70,8 @@ class ImdbRatingResolutionTest {
     @Test
     fun `catalog card labels a TMDB score as TMDB and a real IMDb rating as IMDb`() {
         val tmdbOnly = MetaPreview(id = "tt1", type = "movie", name = "A", tmdbRating = "7.3")
-        assertEquals("Movie • TMDB 7.3", tmdbOnly.previewMetadataLine(tmdbLabel = "TMDB"))
+        assertEquals("Movie • TMDB 7.3", tmdbOnly.previewMetadataLine(typeLabel = "Movie", tmdbLabel = "TMDB"))
         val both = tmdbOnly.copy(imdbRating = "8.0")
-        assertEquals("Movie • IMDb 8.0", both.previewMetadataLine(tmdbLabel = "TMDB"))
+        assertEquals("Movie • IMDb 8.0", both.previewMetadataLine(typeLabel = "Movie", tmdbLabel = "TMDB"))
     }
 }

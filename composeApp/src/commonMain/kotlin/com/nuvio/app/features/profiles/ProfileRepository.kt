@@ -333,6 +333,7 @@ object ProfileRepository {
     private suspend fun removeProfileLocally(profileIndex: Int) {
         profileSwitchMutex.withLock {
             withContext(Dispatchers.Default) {
+                val wasLocked = _state.value.profiles.any { it.profileIndex == profileIndex && it.pinEnabled }
                 val remaining = _state.value.profiles.filter { it.profileIndex != profileIndex }
                 _state.value = _state.value.copy(
                     profiles = remaining,
@@ -346,6 +347,10 @@ object ProfileRepository {
                     persist()
                 }
                 removeStoredData(profileIndex)
+                // The next new profile gets the same number, and would show what the PIN kept to itself.
+                if (wasLocked) {
+                    DownloadsRepository.removeAllOfDeletedProfile(profileIndex, remaining.map { it.profileIndex })
+                }
             }
         }
     }
@@ -356,7 +361,8 @@ object ProfileRepository {
     }
 
     suspend fun verifyPin(profileIndex: Int, pin: String): PinVerifyResult {
-        if (AuthRepository.state.value !is AuthState.Authenticated) {
+        val authState = AuthRepository.state.value
+        if (authState !is AuthState.Authenticated || authState.isAnonymous) {
             return verifyPinLocally(profileIndex, pin)
         }
 
@@ -382,6 +388,13 @@ object ProfileRepository {
         if (AuthRepository.state.value !is AuthState.Authenticated) {
             return PinVerifyResult(unlocked = false, message = getString(Res.string.profile_pin_set_requires_internet))
         }
+        if (AuthRepository.state.value.isAnonymous) {
+            val current = verifyPinLocally(profileIndex, currentPin.orEmpty())
+            if (!current.unlocked) return current
+            withContext(Dispatchers.Default) { rememberVerifiedPin(profileIndex = profileIndex, pin = pin) }
+            setPinEnabledLocally(profileIndex, true)
+            return PinVerifyResult(unlocked = true)
+        }
 
         return runCatching {
             val params = buildJsonObject {
@@ -403,6 +416,14 @@ object ProfileRepository {
     suspend fun clearPin(profileIndex: Int, currentPin: String? = null): PinVerifyResult {
         if (AuthRepository.state.value !is AuthState.Authenticated) {
             return PinVerifyResult(unlocked = false, message = getString(Res.string.profile_pin_clear_requires_internet))
+        }
+        if (AuthRepository.state.value.isAnonymous) {
+            val current = verifyPinLocally(profileIndex, currentPin.orEmpty())
+            if (current.unlocked) {
+                setPinEnabledLocally(profileIndex, false)
+                ProfilePinCacheStorage.removePayload(profileIndex)
+            }
+            return current
         }
 
         return runCatching {
@@ -447,6 +468,7 @@ object ProfileRepository {
 
     private fun applyPayloadsLocally(payloads: List<ProfilePushPayload>) {
         val authState = AuthRepository.state.value as? AuthState.Authenticated ?: return
+        val lockedProfiles = _state.value.profiles.filter { it.pinEnabled }.map { it.profileIndex }.toSet()
         val profiles = payloads.map { p ->
             NuvioProfile(
                 id = "",
@@ -460,6 +482,8 @@ object ProfileRepository {
                 profileBackgroundUrl = p.profileBackgroundUrl,
                 usesPrimaryAddons = p.usesPrimaryAddons,
                 usesPrimaryPlugins = p.usesPrimaryPlugins,
+                // The payload is what the account server accepts and has no PIN; an edit must not remove the lock.
+                pinEnabled = p.profileIndex in lockedProfiles,
             )
         }.sortedBy { it.profileIndex }
         _state.value = _state.value.copy(
@@ -499,23 +523,41 @@ object ProfileRepository {
 
     private fun rememberVerifiedPin(profileIndex: Int, pin: String) {
         val profile = _state.value.profiles.find { it.profileIndex == profileIndex }
-        val salt = generateProfilePinSalt()
-        val payload = CachedProfilePinPayload(
-            salt = salt,
-            digest = hashProfilePin(profileIndex = profileIndex, salt = salt, pin = pin),
+        val payload = createProfilePinPayload(
+            profileIndex = profileIndex,
+            pin = pin,
             profileUpdatedAt = profile?.updatedAt.orEmpty(),
         )
-        ProfilePinCacheStorage.savePayload(profileIndex, json.encodeToString(payload))
+        storePin(profileIndex, payload)
     }
 
-    private fun verifyPinLocally(profileIndex: Int, pin: String): PinVerifyResult {
+    /** Turns the lock of a profile without an account on or off. Call it after the PIN itself is stored. */
+    private fun setPinEnabledLocally(profileIndex: Int, enabled: Boolean) {
+        val profiles = _state.value.profiles.map { profile ->
+            if (profile.profileIndex == profileIndex) profile.copy(pinEnabled = enabled) else profile
+        }
+        _state.value = _state.value.copy(
+            profiles = profiles,
+            activeProfile = profiles.find { it.profileIndex == _state.value.activeProfile?.profileIndex },
+        )
+        persist()
+    }
+
+    /** Hashing the PIN takes a moment on purpose, so not on the caller's thread. */
+    private suspend fun verifyPinLocally(profileIndex: Int, pin: String): PinVerifyResult =
+        withContext(Dispatchers.Default) { verifyStoredPin(profileIndex, pin) }
+
+    private fun verifyStoredPin(profileIndex: Int, pin: String): PinVerifyResult {
         val profile = _state.value.profiles.find { it.profileIndex == profileIndex }
         if (profile?.pinEnabled != true) {
             return PinVerifyResult(unlocked = true)
         }
+        val isGuest = AuthRepository.state.value.isAnonymous
 
         val payload = ProfilePinCacheStorage.loadPayload(profileIndex).orEmpty().trim()
         if (payload.isEmpty()) {
+            // Without an account nothing could ever verify this PIN again: do not lock the viewer out for good.
+            if (isGuest) return unlockedWithoutStoredPin(profileIndex)
             return PinVerifyResult(
                 unlocked = false,
                 message = localizedString(Res.string.profile_pin_offline_verification_requires_online),
@@ -524,7 +566,7 @@ object ProfileRepository {
 
         val cached = runCatching {
             json.decodeFromString<CachedProfilePinPayload>(payload)
-        }.getOrNull() ?: return PinVerifyResult(
+        }.getOrNull() ?: return if (isGuest) unlockedWithoutStoredPin(profileIndex) else PinVerifyResult(
             unlocked = false,
             message = localizedString(Res.string.profile_pin_offline_verification_requires_online),
         )
@@ -541,12 +583,35 @@ object ProfileRepository {
             )
         }
 
-        val digest = hashProfilePin(profileIndex = profileIndex, salt = cached.salt, pin = pin)
-        return if (digest == cached.digest) {
-            PinVerifyResult(unlocked = true)
+        val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        val lockedMs = cached.remainingLockMs(now)
+        if (lockedMs > 0L) return lockedPinResult(lockedMs)
+
+        if (cached.matchesPin(profileIndex, pin)) {
+            if (cached.failedAttempts > 0) storePin(profileIndex, cached.copy(failedAttempts = 0, lockedUntilEpochMs = 0L))
+            return PinVerifyResult(unlocked = true)
+        }
+        // Stored, so that closing the app does not give new attempts.
+        val failed = cached.afterWrongPin(now)
+        storePin(profileIndex, failed)
+        val lockMs = failed.remainingLockMs(now)
+        return if (lockMs > 0L) {
+            lockedPinResult(lockMs)
         } else {
             PinVerifyResult(unlocked = false, message = localizedString(Res.string.pin_incorrect))
         }
+    }
+
+    private fun lockedPinResult(lockedMs: Long) =
+        PinVerifyResult(unlocked = false, retryAfterSeconds = ((lockedMs + 999L) / 1000L).toInt())
+
+    private fun unlockedWithoutStoredPin(profileIndex: Int): PinVerifyResult {
+        setPinEnabledLocally(profileIndex, false)
+        return PinVerifyResult(unlocked = true)
+    }
+
+    private fun storePin(profileIndex: Int, payload: CachedProfilePinPayload) {
+        ProfilePinCacheStorage.savePayload(profileIndex, json.encodeToString(payload))
     }
 
     private fun syncPinCache(profiles: List<NuvioProfile>) {

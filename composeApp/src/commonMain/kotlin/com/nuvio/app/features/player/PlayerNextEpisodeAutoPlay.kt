@@ -6,6 +6,7 @@ import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
+import com.nuvio.app.features.debrid.callsForReload
 import com.nuvio.app.features.debrid.toastMessage
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.downloads.DownloadItem
@@ -23,6 +24,7 @@ import com.nuvio.app.features.streams.streamListingThresholds
 import com.nuvio.app.features.streams.streamRanking
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -43,6 +45,70 @@ internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
     )
 }
 
+private const val NextEpisodeSearchLeadMs = 180_000L
+private const val NextEpisodeSearchFraction = 0.95
+
+/** The last 3 minutes or the last 5 % of an episode, whichever is shorter. */
+internal fun isNextEpisodeSearchDue(positionMs: Long, durationMs: Long): Boolean =
+    durationMs > 0L &&
+        positionMs >= maxOf(durationMs - NextEpisodeSearchLeadMs, (durationMs * NextEpisodeSearchFraction).toLong())
+
+/**
+ * Looks up the sources of the next episode while this one is ending, so that they are there when auto-play moves on
+ * or the card is tapped: the same request finds the running or finished search. Nothing is shown or started here,
+ * and auto-play still begins at its own threshold.
+ */
+internal fun PlayerScreenRuntime.searchNextEpisodeSourcesIfDue() {
+    if (showEpisodesPanel || episodeStreamsPanelState.showStreams) {
+        // The panel shows and replaces the same result list; look again after it closes.
+        nextEpisodeSearchedVideoId = null
+        return
+    }
+    if (playbackSnapshotKey != activePlaybackKey || playbackSnapshot.isLoading ||
+        !initialSeekApplied || isScrubbingTimeline || errorMessage != null
+    ) return
+    if (nextEpisodeCardDismissed || sleepTimer.blocksAutomaticNextEpisode) return
+    if (nextEpisodeAutoPlaySearching || nextEpisodeAutoPlayCountdown != null) return
+    val nextVideoId = nextEpisodeInfo?.takeIf { it.hasAired }?.videoId ?: return
+    if (nextEpisodeSearchedVideoId == nextVideoId) return
+    if (!isNextEpisodeSearchDue(playbackSnapshot.positionMs, playbackSnapshot.durationMs)) return
+    val nextVideo = playerMetaVideos.firstOrNull { it.id == nextVideoId } ?: return
+    nextEpisodeSearchedVideoId = nextVideoId
+    val downloaded = DownloadsRepository.findPlayableDownload(
+        parentMetaId = parentMetaId,
+        seasonNumber = nextVideo.season,
+        episodeNumber = nextVideo.episode,
+        videoId = nextVideo.id,
+    )
+    if (downloaded != null) return
+    scope.launch {
+        PlayerStreamsRepository.loadEpisodeStreams(
+            type = contentType ?: parentMetaType,
+            videoId = nextVideo.id,
+            season = nextVideo.season,
+            episode = nextVideo.episode,
+        )
+    }
+}
+
+/**
+ * A viewer who asked for the next episode gets the list at once when only the running source's own release group
+ * would be accepted and it names none: waiting for every addon cannot change that.
+ */
+internal fun opensNextEpisodeListAtOnce(
+    automatic: Boolean,
+    bingeGroupOnly: Boolean,
+    preferredBingeGroup: String?,
+): Boolean = !automatic && bingeGroupOnly && preferredBingeGroup.isNullOrBlank()
+
+/**
+ * The time sources get to arrive. A viewer who asked for the next episode need not wait once one is chosen; an
+ * automatic start keeps the full wait, so that sources found ahead of time do not cut off more of the ending.
+ */
+internal suspend fun waitForNextEpisodeSource(automatic: Boolean, timeoutMs: Long, chosen: Deferred<Unit>) {
+    if (automatic) delay(timeoutMs) else withTimeoutOrNull(timeoutMs) { chosen.await() }
+}
+
 internal fun PlayerScreenRuntime.cancelNextEpisodeAutoPlay() {
     nextEpisodeAutoPlayJob?.cancel()
     nextEpisodeAutoPlayJob = null
@@ -61,8 +127,11 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
     contentType: String?,
     settings: PlayerSettingsUiState,
     currentStreamBingeGroup: String?,
+    /** Started by the end of the episode, not by the viewer. */
+    automatic: Boolean,
     onDownloadedEpisodeSelected: (DownloadItem, MetaVideo) -> Unit,
-    onEpisodeStreamSelected: (StreamItem, MetaVideo) -> Unit,
+    /** The source to play, and the ready ones after it, best first (automatic start only). */
+    onEpisodeStreamSelected: (StreamItem, MetaVideo, List<StreamItem>) -> Unit,
     onManualSelectionRequired: (MetaVideo) -> Unit,
     onSearchingChanged: (Boolean) -> Unit,
     onSourceNameChanged: (String?) -> Unit,
@@ -142,7 +211,9 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             episode = nextVideo.episode,
         )
 
-        if (effectiveMode == StreamAutoPlayMode.MANUAL) {
+        if (effectiveMode == StreamAutoPlayMode.MANUAL ||
+            opensNextEpisodeListAtOnce(automatic, bingeGroupOnlyManualMode, preferredBingeGroup)
+        ) {
             onSearchingChanged(false)
             onNextEpisodeCardVisibleChanged(false)
             onManualSelectionRequired(nextVideo)
@@ -184,8 +255,8 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
         // The episode panel's sources are not filtered like the sources screen: without the listing filter a
         // source the sources screen hides (too few seeders, too small, below the minimum resolution) could win.
         val listingThresholds = settings.streamListingThresholds().forRequest(isEpisode = true)
-        fun trySelectStream(streams: List<StreamItem>): StreamItem? =
-            StreamAutoPlaySelector.selectAutoPlayStream(
+        fun evaluateStreams(streams: List<StreamItem>) =
+            StreamAutoPlaySelector.evaluateAutoPlayStream(
                 streams = streams
                     .filter { StreamListingPolicy.rejectionBeforeVerification(it, listingThresholds) == null }
                     .ifEmpty { streams },
@@ -203,6 +274,8 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                 ranking = ranking,
                 maxFileBytes = maxFileBytes,
             )
+
+        fun trySelectStream(streams: List<StreamItem>): StreamItem? = evaluateStreams(streams).stream
 
         fun tryBingeGroupOnly(streams: List<StreamItem>): StreamItem? {
             if (preferredBingeGroup == null || !settings.streamAutoPlayPreferBingeGroup) return null
@@ -246,7 +319,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
         val isBoundedTimeout = timeoutSeconds in 1..30
 
         if (isBoundedTimeout) {
-            delay(timeoutMs)
+            waitForNextEpisodeSource(automatic, timeoutMs, autoSelectSettled)
         }
         applySelectionDecision(
             selectionCoordinator.onSelectionDelayElapsed(PlayerStreamsRepository.episodeStreamsState.value),
@@ -263,13 +336,16 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                 is DirectDebridPlayableResult.Success -> result.stream
                 else -> {
                     result.toastMessage()?.let { NuvioToastController.show(it) }
-                    PlayerStreamsRepository.loadEpisodeStreams(
-                        type = type,
-                        videoId = nextVideo.id,
-                        season = nextVideo.season,
-                        episode = nextVideo.episode,
-                        forceRefresh = true,
-                    )
+                    // Only an expired link gets better by asking every addon again.
+                    if (result.callsForReload()) {
+                        PlayerStreamsRepository.loadEpisodeStreams(
+                            type = type,
+                            videoId = nextVideo.id,
+                            season = nextVideo.season,
+                            episode = nextVideo.episode,
+                            forceRefresh = true,
+                        )
+                    }
                     null
                 }
             }
@@ -281,7 +357,13 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                 onCountdownChanged(i)
                 delay(1000)
             }
-            onEpisodeStreamSelected(selected, nextVideo)
+            val otherSources = if (automatic) {
+                evaluateStreams(PlayerStreamsRepository.episodeStreamsState.value.groups.flatMap { it.streams })
+                    .readyStreams.filterNot { it == selectedStream }
+            } else {
+                emptyList()
+            }
+            onEpisodeStreamSelected(selected, nextVideo, otherSources)
             onNextEpisodeCardVisibleChanged(false)
             onCountdownChanged(null)
             onSourceNameChanged(null)

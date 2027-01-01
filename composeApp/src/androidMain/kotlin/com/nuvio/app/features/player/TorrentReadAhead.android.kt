@@ -10,16 +10,12 @@ import androidx.media3.datasource.TransferListener
 import com.nuvio.app.core.diagnostics.DiagLog
 import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
 import java.util.concurrent.atomic.AtomicLong
+import okhttp3.Call
 
 private const val TAG = "NuvioReadAhead"
 private const val POLL_MS = 250L
 private const val IDLE_CLOSE_MS = 5_000L
-private const val CONNECT_TIMEOUT_MS = 10_000
-
-// The engine waits up to 60 s for a missing piece before it closes a request.
-private const val READ_TIMEOUT_MS = 65_000
 private const val MAXIMUM_BACKOFF_MS = 5_000L
 
 /**
@@ -43,9 +39,11 @@ internal class TorrentReadAhead(
     private val fileBytes = AtomicLong(-1L)
     private val durationMs = AtomicLong(-1L)
 
+    /** Where this reader stands; -1 before it started. */
+    @Volatile private var position = -1L
     @Volatile private var thread: Thread? = null
     @Volatile private var closed = false
-    @Volatile private var connection: HttpURLConnection? = null
+    @Volatile private var call: Call? = null
 
     /** The film's duration, once the player knows it: the distance is counted in seconds of film from then on. */
     fun onDuration(value: Long) {
@@ -59,12 +57,22 @@ internal class TorrentReadAhead(
     fun close() {
         closed = true
         thread?.interrupt()
-        runCatching { connection?.disconnect() }
+        call?.cancel()
     }
 
-    private fun onReaderOpened(position: Long, length: Long) {
-        readerPosition.set(position)
-        if (length > 0L) fileBytes.accumulateAndGet(position + length, ::maxOf)
+    private fun targetFrom(pilot: Long): TorrentReadAheadTarget? = torrentReadAheadTarget(
+        readerPosition = readerPosition.get(),
+        pilotPosition = pilot.takeIf { it >= 0L },
+        fileBytes = fileBytes.get(),
+        leadBytes = torrentReadAheadLeadBytes(fileBytes.get(), durationMs.get(), metered),
+    )
+
+    private fun onReaderOpened(openedAt: Long, length: Long) {
+        readerPosition.set(openedAt)
+        if (length > 0L) fileBytes.accumulateAndGet(openedAt + length, ::maxOf)
+        // The player jumped. This reader may wait up to a minute for a piece of the place the player left.
+        val pilot = position
+        if (pilot >= 0L && targetFrom(pilot).let { it != null && it.position != pilot }) call?.cancel()
         if (closed || thread != null) return
         synchronized(this) {
             if (closed || thread != null) return
@@ -78,28 +86,22 @@ internal class TorrentReadAhead(
 
     private fun run() {
         val buffer = ByteArray(64 * 1024)
-        var position = -1L
         var input: InputStream? = null
         var idleSinceMs = 0L
         var failures = 0
         var pulledBytes = 0L
 
         fun drop() {
+            // First: closing alone would read on for a moment to reuse the connection.
+            call?.cancel()
             runCatching { input?.close() }
-            runCatching { connection?.disconnect() }
             input = null
-            connection = null
+            call = null
         }
         DiagLog.i(TAG, "started metered=$metered")
         try {
             while (!closed) {
-                val lead = torrentReadAheadLeadBytes(fileBytes.get(), durationMs.get(), metered)
-                val target = torrentReadAheadTarget(
-                    readerPosition = readerPosition.get(),
-                    pilotPosition = position.takeIf { it >= 0L },
-                    fileBytes = fileBytes.get(),
-                    leadBytes = lead,
-                )
+                val target = targetFrom(position)
                 if (target == null || target.position >= target.readUntil) {
                     // Nothing to pull in now. An idle request would keep one of the engine's few HTTP workers busy.
                     val nowMs = SystemClock.elapsedRealtime()
@@ -145,6 +147,9 @@ internal class TorrentReadAhead(
             }
         } catch (_: InterruptedException) {
             // close()
+        } catch (error: RuntimeException) {
+            // The film plays on without reading ahead; an uncaught error on this thread would end the app.
+            DiagLog.w(TAG, "stopped by an error", error)
         } finally {
             drop()
             DiagLog.i(TAG, "stopped pulledBytes=$pulledBytes position=$position")
@@ -154,22 +159,16 @@ internal class TorrentReadAhead(
     private fun backoffMs(failures: Int): Long = (500L * failures).coerceIn(500L, MAXIMUM_BACKOFF_MS)
 
     private fun open(position: Long): InputStream {
-        val opened = PlayerPlaybackNetworking.openConnection(
-            url = streamUrl,
-            headers = emptyMap(),
-            method = "GET",
-            connectTimeoutMs = CONNECT_TIMEOUT_MS,
-            readTimeoutMs = READ_TIMEOUT_MS,
-            range = "bytes=$position-",
-        )
-        connection = opened
-        val status = opened.responseCode
-        val ranged = status == HttpURLConnection.HTTP_PARTIAL
-        if (!ranged && !(status == HttpURLConnection.HTTP_OK && position == 0L)) {
-            opened.disconnect()
-            throw IOException("HTTP $status")
+        val opened = PlayerPlaybackNetworking.newReadAheadCall(streamUrl, position)
+        call = opened
+        if (closed) throw IOException("closed")
+        val response = opened.execute()
+        val body = response.body
+        if (body == null || !(response.code == 206 || (response.code == 200 && position == 0L))) {
+            response.close()
+            throw IOException("HTTP ${response.code}")
         }
-        return opened.inputStream
+        return body.byteStream()
     }
 
     private inner class TrackingDataSource(private val upstream: DataSource) : DataSource {

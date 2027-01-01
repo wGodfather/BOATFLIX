@@ -5,6 +5,7 @@ import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.library.LibraryItem
+import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +66,7 @@ object TraktLibraryRepository {
     private val refreshMutex = Mutex()
     private var lastRefreshAtMs: Long = 0L
     private var lastListTabsRefreshAtMs: Long = 0L
+    private val refreshOwner = TraktLibraryRefreshOwner { ProfileRepository.activeProfileId }
 
     fun ensureLoaded() {
         if (hasLoaded) return
@@ -85,6 +87,7 @@ object TraktLibraryRepository {
     }
 
     fun onProfileChanged() {
+        refreshOwner.invalidate()
         hasLoaded = false
         lastRefreshAtMs = 0L
         lastListTabsRefreshAtMs = 0L
@@ -93,6 +96,7 @@ object TraktLibraryRepository {
     }
 
     fun clearLocalState() {
+        refreshOwner.invalidate()
         hasLoaded = false
         lastRefreshAtMs = 0L
         lastListTabsRefreshAtMs = 0L
@@ -133,6 +137,7 @@ object TraktLibraryRepository {
     private suspend fun refresh(force: Boolean) {
         ensureLoaded()
         refreshMutex.withLock {
+            val owner = refreshOwner.current()
             val now = TraktPlatformClock.nowEpochMs()
             val current = _uiState.value
             val cacheWindowMs = if (force) FORCE_REFRESH_DEDUP_MS else SNAPSHOT_CACHE_TTL_MS
@@ -145,8 +150,13 @@ object TraktLibraryRepository {
             }
 
             val headers = TraktAuthRepository.authorizedHeaders()
+            if (!refreshOwner.isCurrent(owner)) return
             if (headers == null) {
-                _uiState.value = TraktLibraryUiState()
+                _uiState.value = traktLibraryStateWithoutHeaders(
+                    current = current,
+                    isAuthenticated = TraktAuthRepository.isAuthenticated.value,
+                    errorMessage = getString(Res.string.trakt_library_load_failed),
+                )
                 lastRefreshAtMs = 0L
                 lastListTabsRefreshAtMs = 0L
                 return
@@ -156,12 +166,19 @@ object TraktLibraryRepository {
 
             val result = runCatching {
                 fetchSnapshot(headers) { partialState ->
-                    _uiState.value = partialState.copy(
-                        isLoading = true,
-                        hasLoaded = true,
-                        errorMessage = null,
-                    )
+                    if (refreshOwner.isCurrent(owner)) {
+                        _uiState.value = partialState.copy(
+                            isLoading = true,
+                            hasLoaded = true,
+                            errorMessage = null,
+                        )
+                    }
                 }
+            }
+            // The profile changed meanwhile: this is the library of the previous one.
+            if (!refreshOwner.isCurrent(owner)) {
+                (result.exceptionOrNull() as? CancellationException)?.let { throw it }
+                return
             }
             result.exceptionOrNull()?.let { error ->
                 if (error is CancellationException) throw error
@@ -830,6 +847,35 @@ object TraktLibraryRepository {
             imdb = imdb,
             tmdb = tmdb,
         )
+}
+
+/**
+ * Request headers are missing without an account, but also when an expired token could not be
+ * refreshed (offline, Trakt down). Only the first means that there is no library to show.
+ */
+internal fun traktLibraryStateWithoutHeaders(
+    current: TraktLibraryUiState,
+    isAuthenticated: Boolean,
+    errorMessage: String,
+): TraktLibraryUiState = if (isAuthenticated) {
+    current.copy(isLoading = false, hasLoaded = true, errorMessage = errorMessage)
+} else {
+    TraktLibraryUiState()
+}
+
+/** Ties a refresh to the profile it was started for, so its result is never shown or saved for another one. */
+internal class TraktLibraryRefreshOwner(private val activeProfileId: () -> Int) {
+    data class Token(val profileId: Int, val generation: Long)
+
+    private var generation = 0L
+
+    fun current() = Token(profileId = activeProfileId(), generation = generation)
+
+    fun isCurrent(token: Token): Boolean = token == current()
+
+    fun invalidate() {
+        generation += 1L
+    }
 }
 
 @Serializable

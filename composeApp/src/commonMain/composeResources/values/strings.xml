@@ -1346,7 +1346,7 @@
     <string name="settings_tracking_nuvio_library_description">Keep saved titles in your BOATFLIX library.</string>
     <string name="settings_tracking_trakt_library_description">Use your Trakt watchlist and personal lists.</string>
     <string name="settings_tracking_simkl_library_description">Use your Simkl plan-to-watch and status lists.</string>
-    <string name="settings_tracking_nuvio_progress_description">Resume with progress stored by Nuvio Sync.</string>
+    <string name="settings_tracking_nuvio_progress_description">Resume with the progress saved in BOATFLIX.</string>
     <string name="settings_tracking_trakt_progress_description">Resume with playback progress from Trakt.</string>
     <string name="settings_tracking_trakt_progress_required">Available when Trakt is the Watch Progress source</string>
     <string name="settings_tracking_simkl_progress_description">Resume with playback progress from Simkl.</string>
@@ -1378,7 +1378,7 @@
     <string name="settings_simkl_open_pin">Open Simkl PIN</string>
     <string name="settings_simkl_open_login">Open Simkl Login</string>
     <string name="settings_simkl_sign_in_description">Connect Simkl to sync lists, watched history, playback progress, and scrobbles.</string>
-    <string name="settings_simkl_missing_credentials">Missing SIMKL_CLIENT_ID</string>
+    <string name="settings_simkl_missing_credentials">Simkl account connection is not configured in this build.</string>
     <string name="settings_simkl_visit">Visit Simkl</string>
     <string name="settings_simkl_invalid_callback">Simkl did not accept the sign-in callback. Please try again.</string>
     <string name="settings_simkl_authorization_expired">Simkl code expired. Start again.</string>
@@ -1410,7 +1410,7 @@
     <string name="trakt_watch_progress_dialog_title">Watch Progress</string>
     <string name="trakt_watch_progress_dialog_subtitle">Choose whether resume and continue watching should use Trakt or Nuvio Sync while Trakt scrobbling stays active.</string>
     <string name="trakt_watch_progress_source_trakt">Trakt</string>
-    <string name="trakt_watch_progress_source_nuvio">Nuvio Sync</string>
+    <string name="trakt_watch_progress_source_nuvio">BOATFLIX</string>
     <string name="trakt_watch_progress_trakt_selected">Watch progress source set to Trakt</string>
     <string name="trakt_watch_progress_nuvio_selected">Watch progress source set to Nuvio Sync</string>
     <string name="trakt_more_like_this_source_title">More Like This source</string>
@@ -2205,7 +2205,7 @@
     <string name="cloud_library_playback_disabled">Cloud library is disabled.</string>
     <!-- IntroDB settings -->
     <string name="settings_playback_introdb_invalid_api_key">Invalid API Key or connection failed</string>
-    <string name="addons_manifest_missing_field">Manifest missing \"%1$s\"</string>
+    <string name="addons_manifest_missing_field">Manifest missing "%1$s"</string>
     <string name="collections_editor_tmdb_collection_title_format">TMDB Collection %1$s</string>
     <string name="collections_editor_tmdb_director_title_format">TMDB Director %1$s</string>
     <string name="collections_editor_tmdb_discover_title">TMDB Discover</string>
@@ -2415,7 +2415,7 @@
     <string name="player_torrent_peer_info">%1$d seeds · %2$d peers</string>
     <string name="player_torrent_buffered_status">%1$s buffered · %2$s · %3$s</string>
     <string name="player_torrent_status">%1$s · %2$s</string>
-    <string name="player_torrent_stats">%1$d peers · %2$d seeds · %3$d%%</string>
+    <string name="player_torrent_stats">%1$d peers · %2$d seeds · %3$d%</string>
     <string name="player_torrent_connecting_peers">Connecting to peers…</string>
     <string name="player_torrent_starting_engine">Starting P2P engine…</string>
     <string name="player_torrent_fetching_metadata">Fetching torrent metadata…</string>
@@ -2433,13 +2433,13 @@
     <string name="entity_browse_type">Type</string>
     <string name="entity_browse_catalogue">Catalogue</string>
     <string name="entity_browse_about">About</string>
-    <string name="entity_browse_title_count_one">%d title</string>
-    <string name="entity_browse_title_count_other">%d titles</string>
+    <string name="entity_browse_title_count_one">%1$d title</string>
+    <string name="entity_browse_title_count_other">%1$d titles</string>
     <string name="player_external_loading_subtitles">Loading subtitles from addons…</string>
     <string name="player_external_downloading_subtitles">Downloading subtitles...</string>
     <plurals name="entity_browse_title_count">
-        <item quantity="one">%d title</item>
-        <item quantity="other">%d titles</item>
+        <item quantity="one">%1$d title</item>
+        <item quantity="other">%1$d titles</item>
     </plurals>
     <string name="settings_playback_auto_skip_movie_credits">End Credits</string>
     <string name="settings_playback_auto_skip_movie_credits_description">Skip movie credits, keeping post-credits scenes.</string>
@@ -2584,7 +2584,7 @@
     <string name="settings_backup_error_wrong_file">This file is not a settings backup.</string>
     <string name="settings_backup_error_newer_version">This backup was made by a newer version of the app. Update the app and try again.</string>
     <string name="settings_backup_error_unreadable">The file could not be read or is damaged. Nothing was changed.</string>
-    <string name="settings_advanced_section_logs">LOGS</string>
+    <string name="settings_advanced_section_logs">TROUBLESHOOTING</string>
     <string name="settings_advanced_export_diagnostics">Export diagnostics</string>
     <string name="settings_advanced_export_diagnostics_description">Saves the app logs as a zip file you can share for support. Magnet links, link paths, IP addresses and your user folder are removed.</string>
     <string name="settings_advanced_export_diagnostics_in_progress">Exporting…</string>

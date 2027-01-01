@@ -50,7 +50,6 @@ import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.addon_title
 import nuvio.composeapp.generated.resources.compose_player_built_in
-import nuvio.composeapp.generated.resources.compose_player_fetch_subtitles
 import nuvio.composeapp.generated.resources.compose_player_languages
 import nuvio.composeapp.generated.resources.compose_player_none
 import nuvio.composeapp.generated.resources.compose_player_style
@@ -60,13 +59,14 @@ import nuvio.composeapp.generated.resources.subtitle_language_unknown
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun SubtitleModal(
+internal fun SubtitleModal(
     visible: Boolean,
     subtitleTracks: List<SubtitleTrack>,
     selectedSubtitleIndex: Int,
     addonSubtitles: List<AddonSubtitle>,
     selectedAddonSubtitleId: String?,
     isLoadingAddonSubtitles: Boolean,
+    fetchHint: SubtitleFetchHint,
     preferredSubtitleLanguage: String,
     secondaryPreferredSubtitleLanguage: String?,
     subtitleStyle: SubtitleStyleState,
@@ -114,6 +114,7 @@ fun SubtitleModal(
             secondaryPreferredLanguage = secondaryPreferredSubtitleLanguage,
             showOnlyPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages,
             selectedLanguageKey = playbackLanguageKey,
+            deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
         )
     }
     var activeLanguageKey by remember(visible) {
@@ -244,8 +245,8 @@ fun SubtitleModal(
 
                                     SubtitleOptionsRailEmptyContent.FETCH -> {
                                         SubtitleRailEmptyState(
-                                            text = stringResource(Res.string.compose_player_fetch_subtitles),
-                                            onClick = onFetchAddonSubtitles,
+                                            text = stringResource(fetchHint.labelRes),
+                                            onClick = onFetchAddonSubtitles.takeIf { fetchHint.canFetch },
                                         )
                                     }
                                 }

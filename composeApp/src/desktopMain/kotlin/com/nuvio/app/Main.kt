@@ -30,7 +30,9 @@ import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.ui.DesktopIntroSoundPreload
 import com.nuvio.app.core.ui.LocalNuvioSystemFontScale
 import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.core.ui.installInterfaceScaleShortcuts
 import com.nuvio.app.features.discordrpc.DiscordPresenceManager
+import com.nuvio.app.features.downloads.CloseWhileDownloading
 import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.plugins.configureDesktopQuickJsLibrary
 import com.nuvio.app.features.player.PlatformPlayerSurface
@@ -42,10 +44,12 @@ import com.nuvio.app.features.player.desktop.DesktopWindowPlacementSaver
 import com.nuvio.app.features.player.desktop.NativePlayerBridge
 import com.nuvio.app.features.player.desktop.applyNativeDesktopWindowChrome
 import com.nuvio.app.features.player.desktop.configureMacosWindowBeforePeer
+import com.nuvio.app.features.player.desktop.desktopScreenAreas
 import com.nuvio.app.features.player.desktop.installDesktopAppFullscreenShortcuts
 import com.nuvio.app.features.player.desktop.preloadNativePlayerBridgeAsync
 import com.nuvio.app.features.player.desktop.registerDesktopAppFullscreenToggle
 import com.nuvio.app.features.player.desktop.trackMaximizedBoundsForCurrentScreen
+import com.nuvio.app.features.player.desktop.visibleWindowGeometry
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.AppIconRepository
 import com.nuvio.app.features.settings.applyDesktopRendererPreference
@@ -124,7 +128,9 @@ fun main(args: Array<String>) {
             ?.takeIf { it.isNotBlank() }
         val wasFullscreenOnLastExit = remember { DesktopWindowModeStorage.loadWasFullscreen() }
         val wasMaximizedOnLastExit = remember { DesktopWindowModeStorage.loadWasMaximized() }
-        val savedGeometry = remember { DesktopWindowModeStorage.loadWindowedGeometry() }
+        val savedGeometry = remember {
+            DesktopWindowModeStorage.loadWindowedGeometry()?.let { visibleWindowGeometry(it, desktopScreenAreas()) }
+        }
         val restoresMaximizedWindowPlacement = DesktopHostOs.current != DesktopHostOs.MACOS
         val initialPlacement = when {
             wasFullscreenOnLastExit && DesktopHostOs.current != DesktopHostOs.WINDOWS -> {
@@ -167,16 +173,22 @@ fun main(args: Array<String>) {
         val fullscreenController = remember { DesktopAppFullscreenController() }
         val placementSaver = remember { DesktopWindowPlacementSaver() }
 
+        val closeWhileDownloading = remember {
+            CloseWhileDownloading(
+                close = {
+                    singleInstance?.stopAccepting()
+                    placementSaver.flush()
+                    P2pStreamingEngine.shutdown()
+                    DiscordPresenceManager.shutdown()
+                    SentryInitializer.close()
+                    exitApplication()
+                },
+            )
+        }
+
         LocalReviewWindowDiagnostics {
         SwingWindow(
-            onCloseRequest = {
-                singleInstance?.stopAccepting()
-                placementSaver.flush()
-                P2pStreamingEngine.shutdown()
-                DiscordPresenceManager.shutdown()
-                SentryInitializer.close()
-                exitApplication()
-            },
+            onCloseRequest = closeWhileDownloading::request,
             title = if (smokePlayerUrl != null) "BOATFLIX Player Smoke"
                 else if (System.getProperty("boatflix.local.review") == "true") "BOATFLIX — Yerel önizleme" else "BOATFLIX",
             state = windowState,
@@ -268,10 +280,12 @@ fun main(args: Array<String>) {
                     },
                 )
                 val uninstallFullscreenShortcuts = installDesktopAppFullscreenShortcuts(window)
+                val uninstallInterfaceScaleShortcuts = installInterfaceScaleShortcuts(window)
                 val untrackMaximizedBounds = window.trackMaximizedBoundsForCurrentScreen()
                 onDispose {
                     fullscreenController.dispose(window)
                     uninstallFullscreenShortcuts()
+                    uninstallInterfaceScaleShortcuts()
                     untrackMaximizedBounds()
                     unregisterFullscreenToggle()
                 }
@@ -281,6 +295,7 @@ fun main(args: Array<String>) {
                 val windowsTextScale by WindowsTextScale.scale.collectAsState()
                 CompositionLocalProvider(LocalNuvioSystemFontScale provides windowsTextScale) {
                     App()
+                    closeWhileDownloading.Content()
                 }
             } else {
                 // The player surface reads LocalNuvioPlatformDensity, which only

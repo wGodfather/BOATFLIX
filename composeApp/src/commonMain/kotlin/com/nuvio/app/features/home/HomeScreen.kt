@@ -201,6 +201,8 @@ fun HomeScreen(
             NetworkCondition.Online -> {
                 if (observedOfflineState) {
                     observedOfflineState = false
+                    // An addon that could not be read offline has no catalogs to refresh yet.
+                    if (addonsUiState.addons.firstEnabledManifestError() != null) AddonRepository.refreshAll()
                     HomeRepository.refresh(addonsUiState.addons.enabledAddons(), force = true)
                 }
             }
@@ -546,7 +548,11 @@ fun HomeScreen(
     }
     val hasContinueWatchingRows = continueWatchingItems.isNotEmpty() || upcomingItems.isNotEmpty()
 
+    // Only for another profile: Home is composed again after every title and keeps its place then.
+    var rowsProfileId by rememberSaveable { mutableStateOf(activeProfileId) }
     LaunchedEffect(activeProfileId) {
+        if (rowsProfileId == activeProfileId) return@LaunchedEffect
+        rowsProfileId = activeProfileId
         hasUserScrolledContinueWatching = false
         hasUserScrolledUpcoming = false
         continueWatchingListState.scrollToItem(0)
@@ -655,8 +661,24 @@ fun HomeScreen(
                 }
                 candidate.content.id to cached
             }.toMap()
+            val todayIsoDate = CurrentDateProvider.todayIsoDate()
+            val nextUpInputs = homeNextUpInputs(
+                candidates = completedSeriesCandidates,
+                progressEntries = watchProgressUiState.entries,
+                watchedItems = nextUpWatchedItems,
+                todayIsoDate = todayIsoDate,
+                preferFurthestEpisode = continueWatchingPreferences.upNextFromFurthestEpisode,
+                showUnairedNextUp = continueWatchingPreferences.showUnairedNextUp,
+                dismissedNextUpKeys = continueWatchingPreferences.dismissedNextUpKeys,
+                providerOwnsCompletedHistory = progressProviderOwnsCompletedHistory,
+            )
+            val knownWithoutNextUp = homeNextUpMemory.withoutNextUp(
+                profileId = activeProfileId,
+                source = effectiveWatchProgressSource,
+                inputsByContentId = nextUpInputs,
+            )
             val candidatesToResolve = completedSeriesCandidates.filter { candidate ->
-                candidate.content.id !in cachedResolvedNextUpItems
+                candidate.content.id !in cachedResolvedNextUpItems && candidate.content.id !in knownWithoutNextUp
             }
             val resolutionPlan = planHomeNextUpResolutionCandidates(candidatesToResolve)
             val resolutionCandidates = resolutionPlan.initialCandidates
@@ -666,11 +688,11 @@ fun HomeScreen(
                 val cachedResults = mergeHomeNextUpItemsWithCache(
                     resolvedItems = cachedResolvedNextUpItems,
                     cachedItems = cachedNextUpItems,
-                    conclusivelyProcessedContentIds = cachedResolvedNextUpItems.keys,
+                    conclusivelyProcessedContentIds = cachedResolvedNextUpItems.keys + knownWithoutNextUp,
                 )
                 withContext(Dispatchers.Main) {
                     nextUpItemsBySeries = cachedResults
-                    processedNextUpContentIds = cachedResolvedNextUpItems.keys
+                    processedNextUpContentIds = cachedResolvedNextUpItems.keys + knownWithoutNextUp
                 }
                 saveContinueWatchingSnapshots(
                     profileId = activeProfileId,
@@ -678,16 +700,15 @@ fun HomeScreen(
                     cacheGeneration = cwCacheGeneration,
                     nextUpItemsBySeries = cachedResults,
                     visibleContinueWatchingEntries = visibleContinueWatchingEntries,
-                    todayIsoDate = CurrentDateProvider.todayIsoDate(),
+                    todayIsoDate = todayIsoDate,
                     seedLastWatchedMap = seedLastWatchedMap,
                 )
                 return@withContext
             }
 
-            val todayIsoDate = CurrentDateProvider.todayIsoDate()
             val semaphore = Semaphore(NEXT_UP_RESOLUTION_CONCURRENCY)
             val freshResults = mutableMapOf<String, Pair<Long, ContinueWatchingItem>>()
-            val processedFreshContentIds = mutableSetOf<String>()
+            val processedFreshContentIds = knownWithoutNextUp.toMutableSet()
 
             suspend fun resolveCandidatesStreaming(
                 candidates: List<CompletedSeriesCandidate>,
@@ -727,7 +748,16 @@ fun HomeScreen(
                 repeat(candidates.size) {
                     val resolution = results.receive()
                     if (resolution.attempt.isConclusive) {
-                        processedFreshContentIds += resolution.candidate.content.id
+                        val contentId = resolution.candidate.content.id
+                        processedFreshContentIds += contentId
+                        if (resolution.attempt.resolved == null) {
+                            homeNextUpMemory.remember(
+                                profileId = activeProfileId,
+                                source = effectiveWatchProgressSource,
+                                contentId = contentId,
+                                inputs = nextUpInputs.getValue(contentId),
+                            )
+                        }
                     }
 
                     var changed = false

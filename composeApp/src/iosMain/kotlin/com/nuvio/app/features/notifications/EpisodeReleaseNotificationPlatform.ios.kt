@@ -64,11 +64,19 @@ internal actual object EpisodeReleaseNotificationPlatform {
         }
     }
 
-    actual suspend fun scheduleEpisodeReleaseNotifications(requests: List<EpisodeReleaseNotificationRequest>) {
-        clearScheduledEpisodeReleaseNotifications()
-
+    actual suspend fun scheduleEpisodeReleaseNotifications(
+        requests: List<EpisodeReleaseNotificationRequest>,
+        keepIdPrefixes: Set<String>,
+    ) {
         val center = UNUserNotificationCenter.currentNotificationCenter()
-        val scheduledIds = mutableListOf<String>()
+        val trackedIds = trackedScheduledIds().toSet()
+        val keptIds = keptNotificationIds(trackedIds, keepIdPrefixes)
+        val cancelledIds = trackedIds - keptIds
+        if (cancelledIds.isNotEmpty()) {
+            center.removePendingNotificationRequestsWithIdentifiers(cancelledIds.toList())
+        }
+
+        val scheduledIds = keptIds.toMutableList()
 
         requests.forEach { request ->
             val dateComponents = buildDateComponents(request.releaseDateIso) ?: return@forEach

@@ -11,6 +11,12 @@ internal interface DiagnosticsExporter {
 
     /** Writes the archive to [target] and returns the saved file's absolute path; throws on failure. */
     suspend fun export(target: String): String
+
+    /** Size of the log files on this device. */
+    suspend fun logSizeBytes(): Long
+
+    /** Deletes the log files and nothing else; false when one of them is still there with its lines. */
+    suspend fun clearLogs(): Boolean
 }
 
 /** The desktop and Android apps install an exporter at start-up; elsewhere the settings row stays hidden. */

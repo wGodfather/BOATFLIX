@@ -64,15 +64,19 @@ internal fun labelQualityRank(text: String): Int {
     val lower = text.lowercase()
     val source = when {
         "remux" in lower -> 6
-        Regex("blu[ ._-]?ray|bdrip|brrip").containsMatchIn(lower) -> 5
-        Regex("web[ ._-]?dl").containsMatchIn(lower) -> 4
-        Regex("web[ ._-]?rip").containsMatchIn(lower) -> 3
+        bluRayLabel.containsMatchIn(lower) -> 5
+        webDlLabel.containsMatchIn(lower) -> 4
+        webRipLabel.containsMatchIn(lower) -> 3
         "hdtv" in lower || "hdrip" in lower -> 2
         "dvdrip" in lower -> 1
         else -> 0
     }
     return if (source == 0 && hasCamReleaseAbbreviation(text, tokens)) CAM_RELEASE_QUALITY_RANK else source
 }
+
+private val bluRayLabel = Regex("blu[ ._-]?ray|bdrip|brrip")
+private val webDlLabel = Regex("web[ ._-]?dl")
+private val webRipLabel = Regex("web[ ._-]?rip")
 
 private val camReleaseWords = setOf(
     "camrip", "hdcam", "hdcamrip", "hqcam", "telesync", "hdts", "tsrip", "hdtc", "dvdscr", "dvdscreener", "bdscr",

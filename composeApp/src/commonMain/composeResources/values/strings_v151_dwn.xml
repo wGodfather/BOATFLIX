@@ -1,0 +1,18 @@
+<resources>
+    <string name="v151_dwn_file_missing">The file was not found. It may have been moved or deleted. Retry to download it again.</string>
+    <string name="v151_dwn_waiting_for_internet">Waiting for the internet</string>
+    <string name="v151_dwn_torrent_not_opened">The torrent could not be opened. Try again later or choose another source.</string>
+    <string name="v151_dwn_source_refused">The source does not hand out this file; its link may have expired. Remove the download and choose another source.</string>
+    <string name="v151_dwn_source_unreachable">The source could not be reached. Try again later or choose another source.</string>
+    <string name="v151_dwn_android_not_started">Android could not start the download. Open the app and try again.</string>
+    <string name="v151_dwn_skip_version">Skip this version</string>
+    <string name="v151_dwn_pause_all">Pause all</string>
+    <string name="v151_dwn_resume_all">Resume all</string>
+    <string name="v151_dwn_retry_failed">Retry failed</string>
+    <string name="v151_dwn_close_title">Downloads are running</string>
+    <string name="v151_dwn_close_message">Unfinished downloads: %1$d. If you close now, they stop and continue where they left off the next time you open the app.</string>
+    <string name="v151_dwn_close_now">Close now</string>
+    <string name="v151_dwn_close_when_done">Close when done</string>
+    <string name="v151_dwn_close_when_done_set">BOATFLIX will close on its own when the downloads are done.</string>
+    <string name="v151_dwn_finished">Downloaded: %1$s</string>
+</resources>

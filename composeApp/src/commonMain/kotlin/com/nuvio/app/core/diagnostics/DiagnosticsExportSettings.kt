@@ -8,6 +8,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.settings.SettingsGroup
+import com.nuvio.app.features.settings.SettingsGroupDivider
 import com.nuvio.app.features.settings.SettingsNavigationRow
 import com.nuvio.app.features.settings.SettingsSection
 import kotlinx.coroutines.CancellationException
@@ -38,6 +39,10 @@ internal fun DiagnosticsExportSettingsSection(isTablet: Boolean) {
         isTablet = isTablet,
     ) {
         SettingsGroup(isTablet = isTablet) {
+            PlaybackCheck.probe?.let { probe ->
+                PlaybackCheckSettingsRow(probe = probe, isTablet = isTablet)
+                SettingsGroupDivider(isTablet = isTablet)
+            }
             SettingsNavigationRow(
                 title = title,
                 description = stringResource(
@@ -84,6 +89,8 @@ internal fun DiagnosticsExportSettingsSection(isTablet: Boolean) {
                     }
                 },
             )
+            SettingsGroupDivider(isTablet = isTablet)
+            DiagnosticsClearLogsRow(exporter = exporter, isTablet = isTablet)
         }
     }
 }

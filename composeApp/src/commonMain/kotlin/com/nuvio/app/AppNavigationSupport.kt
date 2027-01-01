@@ -56,7 +56,7 @@ internal val navigationSavedStateConfiguration = SavedStateConfiguration {
 internal fun disposeRouteResources(route: AppRoute) {
     when (route) {
         is StreamRoute -> {
-            StreamsRepository.clear()
+            StreamsRepository.clear(keepFinished = true)
             StreamLaunchStore.remove(route.launchId)
         }
 

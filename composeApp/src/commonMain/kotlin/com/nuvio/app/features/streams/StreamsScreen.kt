@@ -53,6 +53,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import com.nuvio.app.core.ui.TvMode
+import com.nuvio.app.core.ui.LocalTvFocusMemory
+import com.nuvio.app.core.ui.tvFocusMemory
 import com.nuvio.app.core.ui.tvInitialFocus
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -220,6 +222,8 @@ fun StreamsScreen(
             season = seasonNumber,
             episode = episodeNumber,
             manualSelection = manualSelection,
+            title = title,
+            parentMetaType = parentMetaType,
         )
     }
 
@@ -271,6 +275,8 @@ fun StreamsScreen(
             season = seasonNumber,
             episode = episodeNumber,
             manualSelection = manualSelection,
+            title = title,
+            parentMetaType = parentMetaType,
         )
     }
 
@@ -889,17 +895,38 @@ internal fun StreamList(
     val anyLoading = filteredGroups.any { it.isLoading }
     val torrentSourcesText = stringResource(Res.string.streams_torrent_sources)
     val directSourcesText = stringResource(Res.string.streams_direct_sources)
-    val qualityFilteredSectionText = stringResource(Res.string.streams_quality_filtered_section)
+    // "Below the quality filters" is not true for a source the debrid service does not have ready.
+    val hidesUncached = uiState.filteredStreams.any { it.reason == StreamFilterReason.NotCached }
+    val qualityFilteredSectionText = stringResource(
+        if (hidesUncached) Res.string.v151_sources_hidden_section else Res.string.streams_quality_filtered_section,
+    )
     val listingThresholds = uiState.listingThresholds
     val ranking = uiState.ranking
     // Part of the order, and may be answered after the first sources are listed.
     val deviceDecoders = ranking.deviceDecoders?.collectAsStateWithLifecycle()?.value
+    val listedStreams = remember(filteredGroups, revealedStreams, listingThresholds) {
+        filteredGroups.flatMap { it.streams }
+            .filter { StreamListingPolicy.rejectionAfterVerification(it, listingThresholds) == null } + revealedStreams
+    }
+    val quickFilters = remember(listedStreams, ranking.preferredLanguage) { quickFiltersFor(listedStreams, ranking.preferredLanguage) }
+    var chosenQuickFilter by remember(uiState.requestToken) { mutableStateOf<StreamQuickFilter?>(null) }
+    val quickFilter = chosenQuickFilter?.takeIf { it in quickFilters }
+    LaunchedEffect(uiState.qualityFilterReveal) {
+        // "Show" asks for the hidden sources; a quick filter would hide them again at once.
+        if (uiState.qualityFilterReveal == QualityFilterReveal.Revealed) chosenQuickFilter = null
+    }
+    // The mark tells sources apart, so it is left out when all of them, or none, are of that release.
+    val lastReleaseGroup = remember(listedStreams, ranking.lastReleaseGroup) {
+        ranking.lastReleaseGroup.takeIf { group -> listedStreams.count { it.isSameReleaseAs(group) } in 1 until listedStreams.size }
+    }
     val streamSections = remember(
         filteredGroups, torrentSourcesText, directSourcesText, listingThresholds, ranking, revealedStreams, qualityFilteredSectionText,
-        deviceDecoders,
+        deviceDecoders, quickFilter,
     ) {
+        fun List<StreamItem>.narrowed() = if (quickFilter == null) this else filter { it.matches(quickFilter, ranking.preferredLanguage) }
         buildStreamSectionRenderModels(
-            filteredGroups, torrentSourcesText, directSourcesText, listingThresholds, ranking, revealedStreams, qualityFilteredSectionText,
+            filteredGroups.map { it.copy(streams = it.streams.narrowed()) }, torrentSourcesText, directSourcesText, listingThresholds,
+            ranking, revealedStreams.narrowed(), qualityFilteredSectionText,
         )
     }
     val qualityFilteredCount = uiState.filteredStreams.qualityThresholdCount()
@@ -907,10 +934,16 @@ internal fun StreamList(
     val tvFirstStreamFocus = remember { FocusRequester() }
     val tvFirstStreamKey = if (TvMode.isTv) streamSections.firstOrNull()?.sources?.firstOrNull()?.streams?.firstOrNull()?.lazyKey else null
     var tvInitialFocusDone by remember { mutableStateOf(false) }
+    val tvFocusMemory = LocalTvFocusMemory.current
+    // Back from the player, the source that was opened takes the focus itself; true when it did.
+    suspend fun openedSourceTookFocus(): Boolean {
+        while (tvFocusMemory?.restorePending == true) withFrameNanos { }
+        return tvFocusMemory?.restored == true
+    }
     LaunchedEffect(tvFirstStreamKey) {
         if (tvFirstStreamKey != null && !tvInitialFocusDone) {
             withFrameNanos { } // wait until the item is laid out and attached
-            tvInitialFocusDone = runCatching { tvFirstStreamFocus.requestFocus() }.isSuccess
+            tvInitialFocusDone = openedSourceTookFocus() || runCatching { tvFirstStreamFocus.requestFocus() }.isSuccess
         }
     }
     // TV: the focused "Show" control disappears once the sources are revealed; hand focus to the first of them.
@@ -920,14 +953,16 @@ internal fun StreamList(
             ?.sources?.firstOrNull()?.streams?.firstOrNull()?.lazyKey
     } else null
     var tvRevealedFocusDone by remember { mutableStateOf(false) }
+    val tvRevealedBefore = remember { tvFirstRevealedKey != null }
     LaunchedEffect(tvFirstRevealedKey) {
         if (tvFirstRevealedKey != null && !tvRevealedFocusDone) {
             withFrameNanos { }
-            tvRevealedFocusDone = runCatching { tvRevealedFocus.requestFocus() }.isSuccess
+            tvRevealedFocusDone = (tvRevealedBefore && openedSourceTookFocus()) || runCatching { tvRevealedFocus.requestFocus() }.isSuccess
         }
     }
     val torrentNotSupportedText = stringResource(Res.string.streams_torrent_not_supported)
     val listState = rememberLazyListState()
+    val listScope = rememberCoroutineScope()
     val fetchingText = stringResource(Res.string.streams_fetching)
     val findingStreamsText = stringResource(Res.string.streams_finding_streams)
     val checkingMoreAddonsText = stringResource(Res.string.streams_checking_more_addons)
@@ -938,7 +973,19 @@ internal fun StreamList(
     }.collectAsStateWithLifecycle()
 
     CompositionLocalProvider(LocalStreamSizeLabelFormat provides formatStreamSize) {
-    Box(modifier = modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth()) {
+    if (quickFilters.isNotEmpty()) {
+        StreamQuickFilterRow(
+            filters = quickFilters,
+            selected = quickFilter,
+            language = ranking.preferredLanguage,
+            onSelected = { filter ->
+                chosenQuickFilter = filter
+                listScope.launch { listState.scrollToItem(0) }
+            },
+        )
+    }
+    Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -976,6 +1023,12 @@ internal fun StreamList(
                             filteredStreams = uiState.filteredStreams,
                             qualityFilterReveal = uiState.qualityFilterReveal,
                             thresholds = listingThresholds,
+                            onShowNonTorrent = onRetry?.let { reload ->
+                                {
+                                    PlayerSettingsRepository.setStreamShowNonTorrentSources(true)
+                                    reload()
+                                }
+                            },
                         )
                     }
                 }
@@ -999,6 +1052,7 @@ internal fun StreamList(
                             resumeProgressFraction = resumeProgressFraction,
                             tvFocusKey = if (section.group.addonId == QUALITY_FILTERED_SECTION_ID) tvFirstRevealedKey else tvFirstStreamKey,
                             tvFocusRequester = if (section.group.addonId == QUALITY_FILTERED_SECTION_ID) tvRevealedFocus else tvFirstStreamFocus,
+                            lastReleaseGroup = lastReleaseGroup,
                         )
                     }
                     if (!uiState.isAnyLoading && qualityFilteredCount > 0) {
@@ -1007,7 +1061,7 @@ internal fun StreamList(
                                 key = "streams_quality_filtered",
                                 contentType = STREAM_CONTENT_TYPE_QUALITY_FILTERED,
                             ) {
-                                QualityFilteredFooter(count = qualityFilteredCount)
+                                QualityFilteredFooter(count = qualityFilteredCount, hidesUncached = hidesUncached)
                             }
                             QualityFilterReveal.Revealing -> item(
                                 key = "streams_quality_filtered_loading",
@@ -1042,6 +1096,7 @@ internal fun StreamList(
                 .fillMaxHeight()
                 .padding(vertical = 8.dp, horizontal = 4.dp),
         )
+    }
     }
     }
 }
@@ -1123,6 +1178,7 @@ private fun LazyListScope.streamSection(
     resumeProgressFraction: Float?,
     tvFocusKey: String? = null,
     tvFocusRequester: FocusRequester? = null,
+    lastReleaseGroup: String? = null,
 ) {
     val group = section.group
     if (group.streams.isEmpty() && !group.isLoading) return
@@ -1185,11 +1241,12 @@ private fun LazyListScope.streamSection(
                         onStreamSecondaryClick(stream, position)
                     }
                 },
-                modifier = if (tvFocusRequester != null && renderItem.lazyKey == tvFocusKey) {
+                modifier = (if (tvFocusRequester != null && renderItem.lazyKey == tvFocusKey) {
                     Modifier.focusRequester(tvFocusRequester)
                 } else {
                     Modifier
-                },
+                }).tvFocusMemory(),
+                isSameRelease = stream.isSameReleaseAs(lastReleaseGroup),
             )
             Spacer(modifier = Modifier.height(10.dp))
         }
@@ -1686,6 +1743,7 @@ private fun EmptyStateBlock(
     filteredStreams: List<FilteredStream> = emptyList(),
     qualityFilterReveal: QualityFilterReveal = QualityFilterReveal.Hidden,
     thresholds: StreamListingThresholds = StreamListingThresholds(),
+    onShowNonTorrent: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val title: String
@@ -1760,6 +1818,22 @@ private fun EmptyStateBlock(
                 QualityFilterReveal.Revealed -> Unit
             }
         }
+        if (reason == StreamsEmptyStateReason.AllStreamsFiltered && onShowNonTorrent != null && !thresholds.showNonTorrent &&
+            filteredStreams.any { it.reason == StreamFilterReason.NotTorrent }
+        ) {
+            Spacer(modifier = Modifier.height(8.dp))
+            ShowQualityFilteredButton(
+                text = stringResource(Res.string.settings_streams_show_non_torrent_title),
+                modifier = if (filteredStreams.qualityThresholdCount() > 0) Modifier else Modifier.tvInitialFocus(),
+                onClick = onShowNonTorrent,
+            )
+            Text(
+                text = stringResource(Res.string.v151_sources_non_torrent_hint),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
@@ -1774,6 +1848,7 @@ private fun StreamFilterReason.label(count: Int, thresholds: StreamListingThresh
         stringResource(Res.string.streams_filtered_reason_min_size, streamSizeLabel((thresholds.minimumBytes / 1_048_576L).toInt()), count)
     StreamFilterReason.NotTorrent -> stringResource(Res.string.streams_filtered_reason_not_torrent, count)
     StreamFilterReason.FailedVerification -> stringResource(Res.string.streams_filtered_reason_verification, count)
+    StreamFilterReason.NotCached -> stringResource(Res.string.v151_sources_filtered_not_cached, count)
 }
 
 /** Addons that errored or timed out; the rest of the list is still valid, so this is one compact line with a retry. */
@@ -1814,6 +1889,7 @@ private fun FailedAddonsNotice(
 @Composable
 private fun QualityFilteredFooter(
     count: Int,
+    hidesUncached: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -1824,7 +1900,9 @@ private fun QualityFilteredFooter(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = pluralStringResource(Res.plurals.streams_quality_filtered_hidden, count, count),
+            text = pluralStringResource(
+                if (hidesUncached) Res.plurals.v151_sources_hidden else Res.plurals.streams_quality_filtered_hidden, count, count,
+            ),
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
@@ -1838,6 +1916,7 @@ private fun QualityFilteredFooter(
 private fun ShowQualityFilteredButton(
     text: String,
     modifier: Modifier = Modifier,
+    onClick: () -> Unit = { StreamsRepository.showQualityFilteredStreams() },
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     Box(
@@ -1848,7 +1927,7 @@ private fun ShowQualityFilteredButton(
             .clickable(
                 interactionSource = interactionSource,
                 indication = tvFocusIndicationOrNull(),
-                onClick = { StreamsRepository.showQualityFilteredStreams() },
+                onClick = onClick,
             )
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,

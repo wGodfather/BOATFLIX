@@ -1,5 +1,8 @@
 package com.nuvio.app.features.debrid
 
+import com.nuvio.app.features.p2p.TorrentSelectionFile
+import com.nuvio.app.features.p2p.filesOfEpisode
+import com.nuvio.app.features.p2p.selectTorrentFile
 import com.nuvio.app.features.streams.StreamClientResolve
 
 internal class TorboxFileSelector {
@@ -12,22 +15,14 @@ internal class TorboxFileSelector {
         val playable = files.filter { it.isPlayableVideo() }
         if (playable.isEmpty()) return null
 
-        val episodePatterns = buildEpisodePatterns(
-            season = season ?: resolve.season,
-            episode = episode ?: resolve.episode,
-        )
-        val names = resolve.specificFileNames(episodePatterns)
+        val wantedSeason = season ?: resolve.season
+        val wantedEpisode = episode ?: resolve.episode
+        if (wantedSeason != null && wantedEpisode != null) {
+            return files.episodeFile(playable, resolve, wantedSeason, wantedEpisode, path = { it.fullPath() }, size = { it.size })
+        }
+        val names = resolve.specificFileNames()
         if (names.isNotEmpty()) {
             playable.firstNameMatch(names) { it.displayName() }?.let {
-                return it
-            }
-        }
-
-        if (episodePatterns.isNotEmpty()) {
-            playable.firstOrNull { file ->
-                val fileName = file.displayName().lowercase()
-                episodePatterns.any { pattern -> fileName.contains(pattern) }
-            }?.let {
                 return it
             }
         }
@@ -66,22 +61,14 @@ internal class RealDebridFileSelector {
         val playable = files.filter { it.isPlayableVideo() }
         if (playable.isEmpty()) return null
 
-        val episodePatterns = buildEpisodePatterns(
-            season = season ?: resolve.season,
-            episode = episode ?: resolve.episode,
-        )
-        val names = resolve.specificFileNames(episodePatterns)
+        val wantedSeason = season ?: resolve.season
+        val wantedEpisode = episode ?: resolve.episode
+        if (wantedSeason != null && wantedEpisode != null) {
+            return files.episodeFile(playable, resolve, wantedSeason, wantedEpisode, path = { it.path.orEmpty() }, size = { it.bytes })
+        }
+        val names = resolve.specificFileNames()
         if (names.isNotEmpty()) {
             playable.firstNameMatch(names) { it.displayName() }?.let {
-                return it
-            }
-        }
-
-        if (episodePatterns.isNotEmpty()) {
-            playable.firstOrNull { file ->
-                val fileName = file.displayName().lowercase()
-                episodePatterns.any { pattern -> fileName.contains(pattern) }
-            }?.let {
                 return it
             }
         }
@@ -117,22 +104,14 @@ internal class PremiumizeDirectDownloadFileSelector {
         val playable = files.filter { it.isPlayableVideo() }
         if (playable.isEmpty()) return null
 
-        val episodePatterns = buildEpisodePatterns(
-            season = season ?: resolve.season,
-            episode = episode ?: resolve.episode,
-        )
-        val names = resolve.specificFileNames(episodePatterns)
+        val wantedSeason = season ?: resolve.season
+        val wantedEpisode = episode ?: resolve.episode
+        if (wantedSeason != null && wantedEpisode != null) {
+            return files.episodeFile(playable, resolve, wantedSeason, wantedEpisode, path = { it.path.orEmpty() }, size = { it.size })
+        }
+        val names = resolve.specificFileNames()
         if (names.isNotEmpty()) {
             playable.firstNameMatch(names) { it.displayName() }?.let {
-                return it
-            }
-        }
-
-        if (episodePatterns.isNotEmpty()) {
-            playable.firstOrNull { file ->
-                val fileName = file.displayName().lowercase()
-                episodePatterns.any { pattern -> fileName.contains(pattern) }
-            }?.let {
                 return it
             }
         }
@@ -158,6 +137,36 @@ internal class PremiumizeDirectDownloadFileSelector {
 internal fun PremiumizeDirectDownloadFileDto.displayName(): String =
     path.orEmpty().substringAfterLast('/').substringAfterLast('\\').ifBlank { path.orEmpty() }
 
+/** The path inside the torrent: the folders may carry the season ("Season 1/03 - Pilot.mkv"). */
+private fun TorboxTorrentFileDto.fullPath(): String =
+    listOfNotNull(absolutePath, name, shortName).filter { it.isNotBlank() }.maxByOrNull { path -> path.count { it == '/' } }.orEmpty()
+
+/**
+ * The file of the wanted episode, chosen by the rule the torrent player uses ([selectTorrentFile]). Null when the
+ * pack does not have it, or not recognisably: another episode must never play in its place. Of several files for the
+ * episode the one the source names wins, then the first.
+ */
+private fun <T> List<T>.episodeFile(
+    playable: List<T>,
+    resolve: StreamClientResolve,
+    season: Int,
+    episode: Int,
+    path: (T) -> String,
+    size: (T) -> Long?,
+): T? {
+    val videos = mapIndexedNotNull { index, file ->
+        // A service may call a file a video that has no video extension; the rule goes by the extension.
+        val name = path(file).let { if (it.lowercase().hasVideoExtension()) it else "$it.mkv" }
+        if (file in playable) TorrentSelectionFile(index, name, size(file) ?: 0L) else null
+    }
+    val filename = resolve.filename ?: resolve.stream?.raw?.filename
+    val selected = runCatching { selectTorrentFile(videos, resolve.fileIdx, filename, season, episode) }.getOrNull()
+        ?: filesOfEpisode(videos, season, episode).let { versions ->
+            versions.firstOrNull { it.path.normalizedName() == filename?.normalizedName() } ?: versions.firstOrNull()
+        }
+    return selected?.let { get(it.index) }
+}
+
 private fun String.normalizedName(): String =
     substringAfterLast('/')
         .substringBeforeLast('.')
@@ -165,43 +174,30 @@ private fun String.normalizedName(): String =
         .replace(Regex("[^a-z0-9]+"), " ")
         .trim()
 
-private fun StreamClientResolve.specificFileNames(episodePatterns: List<String>): List<String> {
+private fun StreamClientResolve.specificFileNames(): List<String> {
     val raw = stream?.raw
     return listOfNotNull(
         filename,
         raw?.filename,
-        raw?.parsed?.rawTitle?.takeIf { it.looksSpecificForSelection(episodePatterns) },
-        torrentName?.takeIf { it.looksSpecificForSelection(episodePatterns) },
+        raw?.parsed?.rawTitle?.takeIf { it.lowercase().hasVideoExtension() },
+        torrentName?.takeIf { it.lowercase().hasVideoExtension() },
     )
         .map { it.normalizedName() }
         .filter { it.isNotBlank() }
         .distinct()
 }
 
-private fun String.looksSpecificForSelection(episodePatterns: List<String>): Boolean {
-    val lower = lowercase()
-    return lower.hasVideoExtension() || episodePatterns.any { pattern -> lower.contains(pattern) }
-}
-
 private fun <T> List<T>.firstNameMatch(
     names: List<String>,
     displayName: (T) -> String,
 ): T? =
-    firstOrNull { item ->
+    firstOrNull { item -> displayName(item).normalizedName() in names } ?: firstOrNull { item ->
         val fileName = displayName(item).normalizedName()
-        names.any { name -> fileName.contains(name) || name.contains(fileName) }
+        // A short name ("1.mkv", or one without Latin letters, which is empty here) is part of almost any other.
+        names.any { name -> fileName.contains(name) || (fileName.length >= MIN_CONTAINED_NAME_LENGTH && name.contains(fileName)) }
     }
 
-private fun buildEpisodePatterns(season: Int?, episode: Int?): List<String> {
-    if (season == null || episode == null) return emptyList()
-    val seasonTwo = season.toString().padStart(2, '0')
-    val episodeTwo = episode.toString().padStart(2, '0')
-    return listOf(
-        "s${seasonTwo}e$episodeTwo",
-        "${season}x$episodeTwo",
-        "${season}x$episode",
-    )
-}
+private const val MIN_CONTAINED_NAME_LENGTH = 4
 
 private fun String.hasVideoExtension(): Boolean =
     videoExtensions.any { endsWith(it) }

@@ -522,6 +522,7 @@ object SearchRepository {
             consecutiveDuplicatePages = if (reset) 0 else current.consecutiveDuplicatePages,
             emptyStateReason = null,
             errorMessage = null,
+            loadMoreError = null,
         )
 
         activeDiscoverJob = scope.launch {
@@ -593,12 +594,9 @@ object SearchRepository {
                             "type=${selectedCatalog.type} catalogId=${selectedCatalog.catalogId} " +
                             "genre=${current.selectedGenre ?: "<all>"} skip=$requestedSkip url=$requestUrl"
                     }
-                    _discoverUiState.value = latest.copy(
-                        items = if (reset) emptyList() else latest.items,
-                        isLoading = false,
-                        nextSkip = null,
-                        emptyStateReason = DiscoverEmptyStateReason.RequestFailed,
-                        errorMessage = error.toUserMessage(Res.string.discover_empty_load_failed_message),
+                    _discoverUiState.value = latest.afterFailedPage(
+                        reset = reset,
+                        message = error.toUserMessage(Res.string.discover_empty_load_failed_message),
                     )
                 },
             )

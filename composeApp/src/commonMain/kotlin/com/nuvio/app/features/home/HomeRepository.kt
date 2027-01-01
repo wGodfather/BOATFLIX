@@ -58,6 +58,7 @@ object HomeRepository {
     private var collectionHeroRequestKey: String? = null
     private var lastPublishedCatalogHeroEmpty: Boolean = true
     private var lastErrorMessage: String? = null
+    private var shownHeroSourcesKey: String? = null
 
     fun refresh(addons: List<ManagedAddon>, force: Boolean = false) {
         val activeAddons = addons.enabledAddons()
@@ -206,9 +207,14 @@ object HomeRepository {
     ) {
         if (currentRequestKey != requestKey || ProfileRepository.activeProfileId != profileId) return
         val preferences = HomeCatalogSettingsRepository.snapshot().preferences
+        // The first rows of the page are enough for a cold start. The store is one file that is written as a whole
+        // for every remembered stream link too, and all rows together made it over half a megabyte.
         val shownSections = definitions
             .filter { definition -> preferences[definition.key]?.enabled != false }
+            .sortedBy { definition -> preferences[definition.key]?.order ?: Int.MAX_VALUE }
             .mapNotNull { definition -> cachedSections[definition.cacheKey]?.let { definition.cacheKey to it } }
+            .filter { (_, section) -> section.items.isNotEmpty() }
+            .take(HOME_SECTIONS_DISK_CACHE_SECTION_LIMIT)
         val cache = buildHomeSectionsDiskCache(
             profileId = profileId,
             requestKey = requestKey,
@@ -279,14 +285,20 @@ object HomeRepository {
 
         val catalogHeroItems = if (snapshot.heroEnabled) {
             val heroRandom = Random((requestKey?.hashCode() ?: 0).absoluteValue + 1)
-            currentDefinitions
+            val heroDefinitions = currentDefinitions
                 .filter { definition -> preferences[definition.key]?.heroSourceEnabled != false }
+            val heroSourcesKey = heroDefinitions.joinToString(separator = "|", transform = HomeCatalogDefinition::cacheKey)
+            val candidates = heroDefinitions
                 .mapNotNull { definition -> cachedSections[definition.cacheKey] }
                 .map { section -> section.withPosterOverlay().withReleaseFilter() }
                 .flatMap { section -> section.items }
                 .distinctBy { item -> "${item.type}:${item.id}" }
-                .shuffled(heroRandom)
-                .take(HOME_HERO_ITEM_LIMIT)
+            pickHomeHeroItems(
+                candidates = candidates,
+                shown = _uiState.value.heroItems.takeIf { shownHeroSourcesKey == heroSourcesKey }.orEmpty(),
+                limit = HOME_HERO_ITEM_LIMIT,
+                random = heroRandom,
+            ).also { shownHeroSourcesKey = heroSourcesKey }
         } else {
             emptyList()
         }
@@ -546,6 +558,25 @@ object HomeRepository {
 
     private fun collectionSourceKey(source: CollectionSource): String =
         source.catalogRouteKey()
+}
+
+/**
+ * The hero titles for [candidates]. The ones already [shown] stay as long as all of them are still offered: with every
+ * catalog that arrives the candidates grow, and drawing lots again each time would swap the whole hero again and again.
+ */
+internal fun pickHomeHeroItems(
+    candidates: List<MetaPreview>,
+    shown: List<MetaPreview>,
+    limit: Int,
+    random: Random,
+): List<MetaPreview> {
+    val candidatesByKey = candidates.associateBy(MetaPreview::stableKey)
+    val kept = shown.mapNotNull { item -> candidatesByKey[item.stableKey()] }
+    return if (kept.size == minOf(limit, candidates.size) && kept.size == shown.size && kept.isNotEmpty()) {
+        kept
+    } else {
+        candidates.shuffled(random).take(limit)
+    }
 }
 
 private const val HOME_HERO_ITEM_LIMIT = 8

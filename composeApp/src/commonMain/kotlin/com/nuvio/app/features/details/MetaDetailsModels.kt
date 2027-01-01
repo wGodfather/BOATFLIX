@@ -109,4 +109,6 @@ data class MetaDetailsUiState(
     val isLoading: Boolean = false,
     val meta: MetaDetails? = null,
     val errorMessage: String? = null,
+    /** "type:id" this state was asked for. The loaded title can carry another id (an IMDb one for a TMDB one). */
+    val requestKey: String? = null,
 )

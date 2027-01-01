@@ -73,10 +73,12 @@ import com.nuvio.app.features.watchprogress.ResumePromptStorage
 import com.nuvio.app.features.watchprogress.WatchProgressStorage
 
 import com.nuvio.app.core.ui.UiRefreshRateController
+import java.lang.ref.WeakReference
 
 open class MainActivity : AppCompatActivity() {
     private var uiRefreshRateController: UiRefreshRateController? = null
     private var pipRemoteActionReceiver: PipRemoteActionReceiver? = null
+    private var handedOver = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         com.nuvio.app.core.ui.TvMode.isTv =
@@ -93,6 +95,8 @@ open class MainActivity : AppCompatActivity() {
         SentryInitializer.start(application)
         ProcessExitReporter.reportPreviousExit(applicationContext)
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null && handOverLinkToRunningApp()) return
+        runningActivity = WeakReference(this)
         uiRefreshRateController = UiRefreshRateController(this).also { it.initialize() }
         window.setBackgroundDrawableResource(R.color.nuvio_background)
         pipRemoteActionReceiver = PipRemoteActionReceiver.register(this)
@@ -152,7 +156,11 @@ open class MainActivity : AppCompatActivity() {
         EpisodeReleaseNotificationPlatform.initialize(applicationContext)
         EpisodeReleaseNotificationPlatform.bindActivity(this)
         com.nuvio.app.features.tv.WatchNextPublisher.start(applicationContext)
-        handleIncomingAppIntent(intent)
+        // Not when the system only creates the activity again (theme, language) or reopens it from the recent apps:
+        // the intent is still the one it was first started with, and its link has been followed long ago.
+        val isReopened = savedInstanceState != null ||
+            (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (!isReopened) handleIncomingAppIntent(intent)
 
         setContent {
             App()
@@ -189,6 +197,12 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (handedOver) {
+            // Nothing was started here; the engine and the notifications belong to the running activity.
+            super.onDestroy()
+            return
+        }
+        if (runningActivity?.get() === this) runningActivity = null
         uiRefreshRateController?.dispose()
         uiRefreshRateController = null
         EpisodeReleaseNotificationPlatform.unbindActivity(this)
@@ -212,9 +226,35 @@ open class MainActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
+    /**
+     * A link from a browser or another app is declared on [MainActivity], while the launcher starts a class of its own
+     * (one per app icon, one for TV). Without this, a link would put a second copy of the whole app on top of the
+     * running one, and the hidden copy would follow the link. So the running app gets it and comes to the front.
+     */
+    private fun handOverLinkToRunningApp(): Boolean {
+        val running = runningActivity?.get()?.takeUnless { it === this || it.isFinishing || it.isDestroyed } ?: return false
+        if (intent?.dataString.isNullOrBlank()) return false
+        handedOver = true
+        handleIncomingAppIntent(intent)
+        // First: otherwise this one could be taken for the running one below, both can be of the same class.
+        finish()
+        startActivity(
+            Intent()
+                .setComponent(running.componentName)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                ),
+        )
+        return true
+    }
+
     private fun handleIncomingAppIntent(intent: Intent?) {
         val appUrl = intent?.dataString?.trim().orEmpty()
         if (appUrl.isBlank()) return
         handleAppUrl(appUrl)
+    }
+
+    private companion object {
+        var runningActivity: WeakReference<MainActivity>? = null
     }
 }

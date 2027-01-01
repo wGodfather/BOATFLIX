@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -102,11 +103,16 @@ fun PersonDetailScreen(
     preferCrew: Boolean = false,
     onBack: () -> Unit,
     onOpenMeta: (MetaPreview) -> Unit,
+    onPosterLongClick: ((MetaPreview) -> Unit)? = null,
+    loadPerson: suspend () -> PersonDetail? = {
+        TmdbMetadataService.fetchPersonDetail(personId = personId, preferCrewCredits = preferCrew)
+    },
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     modifier: Modifier = Modifier,
 ) {
     var uiState by remember(personId) { mutableStateOf<PersonDetailUiState>(PersonDetailUiState.Loading) }
+    var loadAttempt by remember(personId) { mutableIntStateOf(0) }
     val watchedUiState by remember {
         WatchedRepository.ensureLoaded()
         WatchedRepository.uiState
@@ -115,12 +121,9 @@ fun PersonDetailScreen(
     val resolvedAvatarTransitionKey = avatarTransitionKey ?: castAvatarSharedTransitionKey(personId)
     val contentFocus = remember { FocusRequester() }
 
-    LaunchedEffect(personId) {
+    LaunchedEffect(personId, loadAttempt) {
         uiState = PersonDetailUiState.Loading
-        val detail = TmdbMetadataService.fetchPersonDetail(
-            personId = personId,
-            preferCrewCredits = preferCrew,
-        )
+        val detail = loadPerson()
         uiState = if (detail != null) {
             val pattern = com.nuvio.app.core.poster.CustomPosterUrlRepository.let { repo ->
                 repo.ensureLoaded()
@@ -148,16 +151,14 @@ fun PersonDetailScreen(
             )
             is PersonDetailUiState.Error -> PersonDetailError(
                 message = state.message,
-                onRetry = {
-                    uiState = PersonDetailUiState.Loading
-                    // Retry will be triggered by the LaunchedEffect above if we reset
-                },
+                onRetry = { loadAttempt++ },
             )
             is PersonDetailUiState.Success -> PersonDetailContent(
                 person = state.personDetail,
                 watchedKeys = watchedUiState.watchedKeys,
                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                 onOpenMeta = onOpenMeta,
+                onPosterLongClick = onPosterLongClick,
                 initialProfilePhoto = initialProfilePhoto,
                 avatarTransitionKey = resolvedAvatarTransitionKey,
                 sharedTransitionScope = sharedTransitionScope,
@@ -210,6 +211,7 @@ private fun PersonDetailContent(
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
     onOpenMeta: (MetaPreview) -> Unit,
+    onPosterLongClick: ((MetaPreview) -> Unit)?,
     initialProfilePhoto: String? = null,
     avatarTransitionKey: String,
     sharedTransitionScope: SharedTransitionScope? = null,
@@ -318,6 +320,7 @@ private fun PersonDetailContent(
                         watchedKeys = watchedKeys,
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                         onOpenMeta = onOpenMeta,
+                        onPosterLongClick = onPosterLongClick,
                         fallbackProfilePhoto = initialProfilePhoto,
                         avatarTransitionKey = avatarTransitionKey,
                         sharedTransitionScope = sharedTransitionScope,
@@ -352,6 +355,7 @@ private fun PersonDetailContent(
                                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                     headerHorizontalPadding = 20.dp,
                                     onPosterClick = onOpenMeta,
+                                    onPosterLongClick = onPosterLongClick,
                                 )
                             }
 
@@ -364,6 +368,7 @@ private fun PersonDetailContent(
                                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                     headerHorizontalPadding = 20.dp,
                                     onPosterClick = onOpenMeta,
+                                    onPosterLongClick = onPosterLongClick,
                                 )
                             }
 
@@ -376,6 +381,7 @@ private fun PersonDetailContent(
                                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                     headerHorizontalPadding = 20.dp,
                                     onPosterClick = onOpenMeta,
+                                    onPosterLongClick = onPosterLongClick,
                                 )
                             }
 
@@ -411,6 +417,7 @@ private fun WidePersonDetailContent(
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
     onOpenMeta: (MetaPreview) -> Unit,
+    onPosterLongClick: ((MetaPreview) -> Unit)?,
     fallbackProfilePhoto: String?,
     avatarTransitionKey: String,
     sharedTransitionScope: SharedTransitionScope?,
@@ -462,6 +469,7 @@ private fun WidePersonDetailContent(
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                         headerHorizontalPadding = 0.dp,
                         onPosterClick = onOpenMeta,
+                        onPosterLongClick = onPosterLongClick,
                     )
                 }
 
@@ -473,6 +481,7 @@ private fun WidePersonDetailContent(
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                         headerHorizontalPadding = 0.dp,
                         onPosterClick = onOpenMeta,
+                        onPosterLongClick = onPosterLongClick,
                     )
                 }
 
@@ -484,6 +493,7 @@ private fun WidePersonDetailContent(
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                         headerHorizontalPadding = 0.dp,
                         onPosterClick = onOpenMeta,
+                        onPosterLongClick = onPosterLongClick,
                     )
                 }
             }

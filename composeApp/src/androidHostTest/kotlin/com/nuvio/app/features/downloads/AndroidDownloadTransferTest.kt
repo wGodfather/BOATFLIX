@@ -120,6 +120,29 @@ class AndroidDownloadTransferTest {
     }
 
     @Test
+    fun aFileThatDoesNotFitIsRefusedBeforeAnyByteIsWritten(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("start").setHeader("Content-Length", 1L shl 50))
+            val directory = temporary.newFolder()
+
+            val error = assertFailsWith<IllegalStateException> {
+                transferAndroidDownload(downloadItem(server.url("/video").toString()), directory,
+                    null, onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+            }
+
+            assertFalse(shouldRetryAndroidDownload(error, 0), "trying again does not make room")
+            assertFalse(File(directory, "video.mkv.part").exists())
+        }
+    }
+
+    @Test
+    fun aFullStorageIsNotRetried() {
+        val full = IOException("write failed", IOException("ENOSPC (No space left on device)"))
+        assertTrue(full.isStorageFull())
+        assertFalse(shouldRetryAndroidDownload(full, 0))
+    }
+
+    @Test
     fun retryPolicyDistinguishesTransientAndPermanentFailures() {
         assertTrue(shouldRetryAndroidDownload(IOException("connection lost"), 0))
         assertTrue(shouldRetryAndroidDownload(DownloadHttpException(503), 0))

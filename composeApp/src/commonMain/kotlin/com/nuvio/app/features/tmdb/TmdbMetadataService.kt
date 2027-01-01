@@ -6,11 +6,13 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.details.MetaCompany
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.details.MetaDetailsLruCache
 import com.nuvio.app.features.details.MetaPerson
 import com.nuvio.app.features.details.MetaTrailer
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.details.MoreLikeThisSource
 import com.nuvio.app.features.details.PersonDetail
+import com.nuvio.app.features.details.TimedLruCache
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.search.toPeople
@@ -34,11 +36,12 @@ object TmdbMetadataService {
     private val log = Logger.withTag("TmdbMetadata")
     private val json = Json { ignoreUnknownKeys = true }
 
-    private val enrichmentCache = mutableMapOf<String, TmdbEnrichment>()
-    private val episodeCache = mutableMapOf<String, Map<Pair<Int, Int>, TmdbEpisodeEnrichment>>()
-    private val moreLikeThisCache = mutableMapOf<String, List<MetaPreview>>()
-    private val collectionCache = mutableMapOf<String, Pair<String?, List<MetaPreview>>>()
-    private val trailerCache = mutableMapOf<String, List<MetaTrailer>>()
+    // Filled from several threads at once, for every series of the history too: bounded and safe to share.
+    private val enrichmentCache = TimedLruCache<String, TmdbEnrichment>(maxSize = 120)
+    private val episodeCache = TimedLruCache<String, Map<Pair<Int, Int>, TmdbEpisodeEnrichment>>(maxSize = 120)
+    private val moreLikeThisCache = MetaDetailsLruCache<String, List<MetaPreview>>(maxSize = 120)
+    private val collectionCache = MetaDetailsLruCache<String, Pair<String?, List<MetaPreview>>>(maxSize = 120)
+    private val trailerCache = MetaDetailsLruCache<String, List<MetaTrailer>>(maxSize = 120)
     private val personCache = mutableMapOf<String, PersonDetail>()
     private val entityBrowseCache = mutableMapOf<String, TmdbEntityBrowseData>()
     private val entityHeaderCache = mutableMapOf<String, TmdbEntityHeader>()
@@ -717,13 +720,31 @@ object TmdbMetadataService {
         meta: MetaDetails,
         fallbackItemId: String,
         settings: TmdbSettings,
-    ): MetaDetails {
-        if (!settings.enabled) return meta
+    ): MetaDetails = enrichMetaWithStatus(meta, fallbackItemId, settings).meta
+
+    /**
+     * Fetches the title's TMDB part into the cache while the addon is still being asked, so that [enrichMeta] finds it
+     * there. A failure only means that [enrichMeta] asks again.
+     */
+    suspend fun warm(type: String, id: String, settings: TmdbSettings) {
+        if (!settings.enabled) return
+        val tmdbType = normalizeMetaType(type)
+        val tmdbId = TmdbService.ensureTmdbId(id, tmdbType) ?: return
+        fetchEnrichment(tmdbId = tmdbId, mediaType = tmdbType, language = settings.language, settings = settings)
+    }
+
+    internal suspend fun enrichMetaWithStatus(
+        meta: MetaDetails,
+        fallbackItemId: String,
+        settings: TmdbSettings,
+    ): TmdbEnrichedMeta {
+        if (!settings.enabled) return TmdbEnrichedMeta(meta, isComplete = true)
 
         val tmdbType = normalizeMetaType(meta.type)
         val tmdbId = TmdbService.ensureTmdbId(meta.id, tmdbType, fallbackImdbId = meta.imdbId)
             ?: TmdbService.ensureTmdbId(fallbackItemId, tmdbType, fallbackImdbId = meta.imdbId)
-            ?: return meta
+            // Nothing to look up is a final answer; an id that could not be looked up is worth another try.
+            ?: return TmdbEnrichedMeta(meta, isComplete = !hasTmdbLookupId(meta.id, fallbackItemId, meta.imdbId))
 
         val needsEpisodes = (
             settings.useEpisodes || settings.useSeasonPosters
@@ -752,11 +773,14 @@ object TmdbMetadataService {
             enrichmentDeferred.await() to episodeDeferred?.await()
         }
 
-        return applyEnrichment(
-            meta = meta,
-            enrichment = enrichment,
-            episodeMap = episodeMap.orEmpty(),
-            settings = settings,
+        return TmdbEnrichedMeta(
+            meta = applyEnrichment(
+                meta = meta,
+                enrichment = enrichment,
+                episodeMap = episodeMap.orEmpty(),
+                settings = settings,
+            ),
+            isComplete = enrichment != null && enrichment.isComplete,
         )
     }
 
@@ -946,7 +970,9 @@ object TmdbMetadataService {
         settings: TmdbSettings,
     ): TmdbEnrichment? = withContext(Dispatchers.Default) {
         val normalizedLanguage = normalizeTmdbLanguage(language)
-        val cacheKey = "$tmdbId:$mediaType:$normalizedLanguage"
+        // The switches decide which parts are fetched: an entry made without trailers must not serve a page with them.
+        val cacheKey = "$tmdbId:$mediaType:$normalizedLanguage:${settings.useMoreLikeThis}:" +
+            "${settings.useTrailers}:${settings.useCollections}"
         enrichmentCache[cacheKey]?.let { return@withContext it }
 
         val numericId = tmdbId.toIntOrNull() ?: return@withContext null
@@ -1093,10 +1119,11 @@ object TmdbMetadataService {
             },
             moreLikeThis = response.fourth.moreLikeThis,
             trailers = response.fourth.trailers,
+            isComplete = credits != null && images != null,
         )
 
         if (!enrichment.hasContent()) return@withContext null
-        enrichmentCache[cacheKey] = enrichment
+        enrichmentCache.put(cacheKey, enrichment, isComplete = enrichment.isComplete)
         enrichment
     }
 
@@ -1200,7 +1227,7 @@ object TmdbMetadataService {
 
         val merged = pairs.fold(emptyMap<Pair<Int, Int>, TmdbEpisodeEnrichment>()) { acc, value -> acc + value }
         if (merged.isNotEmpty()) {
-            episodeCache[cacheKey] = merged
+            episodeCache.put(cacheKey, merged)
         }
         merged
     }
@@ -1428,6 +1455,15 @@ object TmdbMetadataService {
     }
 }
 
+internal data class TmdbEnrichedMeta(val meta: MetaDetails, val isComplete: Boolean)
+
+/** Whether one of [ids] can be looked up on TMDB (an IMDb or a TMDB id). */
+internal fun hasTmdbLookupId(vararg ids: String?): Boolean = ids.any { id ->
+    val value = id?.trim().orEmpty()
+    value.startsWith("tt", ignoreCase = true) || value.startsWith("tmdb:", ignoreCase = true) ||
+        (value.isNotEmpty() && value.all(Char::isDigit))
+}
+
 internal data class TmdbEnrichment(
     val localizedTitle: String?,
     val description: String?,
@@ -1452,6 +1488,8 @@ internal data class TmdbEnrichment(
     val collectionItems: List<MetaPreview> = emptyList(),
     val moreLikeThis: List<MetaPreview> = emptyList(),
     val trailers: List<MetaTrailer> = emptyList(),
+    /** False when the cast or the artwork could not be fetched. */
+    val isComplete: Boolean = true,
 ) {
     fun hasContent(): Boolean =
         localizedTitle != null ||

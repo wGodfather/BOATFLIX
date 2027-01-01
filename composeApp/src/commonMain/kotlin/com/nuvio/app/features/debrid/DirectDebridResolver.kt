@@ -17,9 +17,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.debrid_missing_api_key
-import nuvio.composeapp.generated.resources.debrid_not_cached
 import nuvio.composeapp.generated.resources.debrid_resolve_failed
 import nuvio.composeapp.generated.resources.debrid_stream_stale
+import nuvio.composeapp.generated.resources.v151_sources_debrid_file_missing
+import nuvio.composeapp.generated.resources.v151_sources_debrid_limit
+import nuvio.composeapp.generated.resources.v151_sources_debrid_not_cached
+import nuvio.composeapp.generated.resources.v151_sources_debrid_unauthorized
 import org.jetbrains.compose.resources.getString
 
 object DirectDebridPlaybackResolver {
@@ -154,6 +157,9 @@ object DirectDebridPlaybackResolver {
         return when (val result = resolve(stream, season, episode)) {
             is DirectDebridResolveResult.Success -> DirectDebridPlayableResult.Success(stream.withResolvedDebridUrl(result))
             DirectDebridResolveResult.MissingApiKey -> DirectDebridPlayableResult.MissingApiKey
+            DirectDebridResolveResult.Unauthorized -> DirectDebridPlayableResult.Unauthorized
+            DirectDebridResolveResult.LimitReached -> DirectDebridPlayableResult.LimitReached
+            DirectDebridResolveResult.FileNotFound -> DirectDebridPlayableResult.FileNotFound
             DirectDebridResolveResult.NotCached -> DirectDebridPlayableResult.NotCached
             DirectDebridResolveResult.Stale -> DirectDebridPlayableResult.Stale
             DirectDebridResolveResult.Error -> DirectDebridPlayableResult.Error
@@ -171,6 +177,11 @@ private data class CachedDirectDebridResolve(
 sealed class DirectDebridPlayableResult {
     data class Success(val stream: StreamItem) : DirectDebridPlayableResult()
     data object MissingApiKey : DirectDebridPlayableResult()
+    /** The service does not accept the account (any more). */
+    data object Unauthorized : DirectDebridPlayableResult()
+    data object LimitReached : DirectDebridPlayableResult()
+    /** The source is there, but the wanted episode or video is not in it. */
+    data object FileNotFound : DirectDebridPlayableResult()
     data object NotCached : DirectDebridPlayableResult()
     data object Stale : DirectDebridPlayableResult()
     data object Error : DirectDebridPlayableResult()
@@ -184,19 +195,37 @@ sealed class DirectDebridResolveResult {
     ) : DirectDebridResolveResult()
 
     data object MissingApiKey : DirectDebridResolveResult()
+    /** The service does not accept the account (any more). */
+    data object Unauthorized : DirectDebridResolveResult()
+    data object LimitReached : DirectDebridResolveResult()
+    /** The source is there, but the wanted episode or video is not in it. */
+    data object FileNotFound : DirectDebridResolveResult()
     data object NotCached : DirectDebridResolveResult()
     data object Stale : DirectDebridResolveResult()
     data object Error : DirectDebridResolveResult()
 }
 
+/**
+ * Whether the sources should be asked for again after this refusal: only an expired link gets better by that, and
+ * auto-play asks once ([alreadyReloaded]). It would otherwise pick the same source again, and again.
+ */
+internal fun DirectDebridPlayableResult.callsForReload(alreadyReloaded: Boolean = false): Boolean =
+    this == DirectDebridPlayableResult.Stale && !alreadyReloaded
+
 fun DirectDebridPlayableResult.toastMessage(): String? =
     when (this) {
         is DirectDebridPlayableResult.Success -> null
         DirectDebridPlayableResult.MissingApiKey -> runBlocking { getString(Res.string.debrid_missing_api_key) }
-        DirectDebridPlayableResult.NotCached -> runBlocking { getString(Res.string.debrid_not_cached) }
+        DirectDebridPlayableResult.Unauthorized -> runBlocking { getString(Res.string.v151_sources_debrid_unauthorized, activeServiceName()) }
+        DirectDebridPlayableResult.LimitReached -> runBlocking { getString(Res.string.v151_sources_debrid_limit, activeServiceName()) }
+        DirectDebridPlayableResult.FileNotFound -> runBlocking { getString(Res.string.v151_sources_debrid_file_missing) }
+        DirectDebridPlayableResult.NotCached -> runBlocking { getString(Res.string.v151_sources_debrid_not_cached, activeServiceName()) }
         DirectDebridPlayableResult.Stale -> runBlocking { getString(Res.string.debrid_stream_stale) }
         DirectDebridPlayableResult.Error -> runBlocking { getString(Res.string.debrid_resolve_failed) }
     }
+
+private fun activeServiceName(): String =
+    DebridSettingsRepository.snapshot().activeResolverCredential?.provider?.displayName ?: "Debrid"
 
 private class LocalDebridAddonStreamResolver(
     private val fileSelector: TorboxFileSelector = TorboxFileSelector(),
@@ -252,15 +281,16 @@ private class LocalDebridAddonStreamResolver(
         return try {
             val create = TorboxApiClient.createTorrent(apiKey = apiKey, magnet = magnet)
             val torrentId = create.body?.takeIf { it.success != false }?.data?.resolvedTorrentId()
-                ?: return create.toFailureForCreate()
+                ?: return create.torboxFailure()
 
             val torrent = TorboxApiClient.getTorrent(apiKey = apiKey, id = torrentId)
             if (!torrent.isSuccessful) {
-                return DirectDebridResolveResult.Stale
+                return torrent.torboxFailure()
             }
             val files = torrent.body?.data?.files.orEmpty()
+            if (files.isEmpty()) return DirectDebridResolveResult.Error
             val file = fileSelector.selectFile(files, resolve, season, episode)
-                ?: return DirectDebridResolveResult.Stale
+                ?: return DirectDebridResolveResult.FileNotFound
             val fileId = file.id ?: return DirectDebridResolveResult.Stale
 
             val link = TorboxApiClient.requestDownloadLink(
@@ -269,7 +299,7 @@ private class LocalDebridAddonStreamResolver(
                 fileId = fileId,
             )
             if (!link.isSuccessful) {
-                return DirectDebridResolveResult.Stale
+                return link.torboxFailure()
             }
             val url = link.body?.data?.takeIf { it.isNotBlank() }
                 ?: return DirectDebridResolveResult.Stale
@@ -349,13 +379,6 @@ private fun StreamItem.toResolveMetadata(season: Int?, episode: Int?, providerId
         service = providerId,
         isCached = debridCacheStatus?.state == StreamDebridCacheState.CACHED,
     )
-
-private fun DebridApiResponse<TorboxEnvelopeDto<TorboxCreateTorrentDataDto>>.toFailureForCreate(): DirectDebridResolveResult =
-    when (status) {
-        401, 403 -> DirectDebridResolveResult.Error
-        409 -> DirectDebridResolveResult.NotCached
-        else -> DirectDebridResolveResult.Stale
-    }
 
 private fun String.stableFingerprint(): String {
     val hash = fold(1125899906842597L) { acc, char -> (acc * 31L) + char.code }

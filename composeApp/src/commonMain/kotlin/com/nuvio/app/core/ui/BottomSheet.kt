@@ -20,6 +20,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,22 +53,25 @@ fun NuvioModalBottomSheet(
             content = content,
         )
     } else {
-        ModalBottomSheet(
-            onDismissRequest = onDismissRequest,
-            sheetState = sheetState,
-            // TV: open with the first item focused, so the first OK press works.
-            modifier = modifier.then(if (TvMode.isTv) Modifier.focusGroup().tvInitialFocus() else Modifier),
-            containerColor = containerColor,
-            contentColor = contentColor,
-            shape = shape,
-            // TV: the drag handle is a focus stop that does nothing with a remote.
-            dragHandle = if (showDragHandle && !TvMode.isTv) {
-                { NuvioBottomSheetDragHandle() }
-            } else {
-                null
-            },
-            content = content,
-        )
+        // The sheet takes the focus for a moment; the screen below still remembers the card it was opened from.
+        CompositionLocalProvider(LocalTvFocusMemory provides null) {
+            ModalBottomSheet(
+                onDismissRequest = onDismissRequest,
+                sheetState = sheetState,
+                // TV: open with the first item focused, so the first OK press works.
+                modifier = modifier.then(if (TvMode.isTv) Modifier.focusGroup().tvInitialFocus() else Modifier),
+                containerColor = containerColor,
+                contentColor = contentColor,
+                shape = shape,
+                // TV: the drag handle is a focus stop that does nothing with a remote.
+                dragHandle = if (showDragHandle && !TvMode.isTv) {
+                    { NuvioBottomSheetDragHandle() }
+                } else {
+                    null
+                },
+                content = content,
+            )
+        }
     }
 }
 

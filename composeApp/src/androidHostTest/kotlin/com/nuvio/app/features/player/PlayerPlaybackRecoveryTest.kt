@@ -142,4 +142,28 @@ class PlayerPlaybackRecoveryTest {
             nextSourceRetry(state, positionMs = 640_000L),
         )
     }
+
+    @Test
+    fun `the retries count from zero again after a jump back`() {
+        var state = SourceRetryState()
+        repeat(TORRENT_SOURCE_RETRY_LIMIT) { state = nextSourceRetry(state, positionMs = 600_000L)!! }
+        assertEquals(SourceRetryState(count = 1, lastPositionMs = 60_000L), nextSourceRetry(state, positionMs = 60_000L))
+    }
+
+    @Test
+    fun `a probed type only helps when it is another one`() {
+        assertEquals("video/mp4", newStreamType(knownMimeType = null, probedMimeType = "video/mp4"))
+        assertEquals("video/mp4", newStreamType(knownMimeType = "video/x-matroska", probedMimeType = "video/mp4"))
+        assertNull(newStreamType(knownMimeType = "video/mp4", probedMimeType = "video/mp4"))
+        assertNull(newStreamType(knownMimeType = "video/mp4", probedMimeType = null))
+    }
+
+    @Test
+    fun `libmpv starts where the picture stopped or where playback was to start`() {
+        val played = PlayerPlaybackSnapshot(positionMs = 90_000L, durationMs = 600_000L)
+        assertEquals(played, libmpvStart(played, initialPositionMs = 30_000L))
+        assertEquals(30_000L, libmpvStart(played = null, initialPositionMs = 30_000L)?.positionMs)
+        assertNull(libmpvStart(played = null, initialPositionMs = null))
+        assertNull(libmpvStart(played = null, initialPositionMs = 0L))
+    }
 }

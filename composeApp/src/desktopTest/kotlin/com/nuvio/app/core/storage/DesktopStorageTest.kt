@@ -235,6 +235,117 @@ class DesktopStorageTest {
     }
 
     @Test
+    fun a_failed_write_does_not_reach_the_caller_and_is_made_up_for_by_the_next_one() {
+        val directory = Files.createTempDirectory("desktop-storage-full-disk")
+        val file = directory.resolve("preferences.properties")
+        var diskIsFull = true
+        try {
+            val store = DesktopStorage.Store(file, throwOnFailedWrite = false) { source, target ->
+                if (diskIsFull) throw IOException("There is not enough space on the disk")
+                DesktopStorage.moveAtomically(source, target)
+            }
+
+            store.putString("position", "10")
+            assertEquals("10", store.getString("position"))
+            assertFalse(Files.exists(file))
+            assertFailsWith<IOException> { store.putStringOrThrow("position", "11") }
+
+            diskIsFull = false
+            // The same value again: memory has not changed, but the file is behind.
+            store.putString("position", "11")
+            assertEquals("11", DesktopStorage.Store(file).getString("position"))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun a_file_that_is_busy_for_a_moment_is_read_after_a_short_wait() {
+        withStoredHistory { file ->
+            var busyReads = 3
+            val store = storeWithBusyFile(file, isBusy = { busyReads-- > 0 })
+            assertEquals("years of history", store.getString("history"))
+        }
+    }
+
+    @Test
+    fun data_that_could_not_be_read_is_never_overwritten() {
+        withStoredHistory { file ->
+            var isBusy = true
+            val store = storeWithBusyFile(file, isBusy = { isBusy })
+            assertNull(store.getString("history"))
+
+            // The app starts from nothing and saves that, before and after the file can be read again.
+            store.putString("history", "one film")
+            isBusy = false
+            store.putString("history", "two films")
+            store.putString("other", "saved as usual")
+
+            assertEquals("two films", store.getString("history"))
+            val nextStart = DesktopStorage.Store(file)
+            assertEquals("years of history", nextStart.getString("history"))
+            assertEquals("saved as usual", nextStart.getString("other"))
+        }
+    }
+
+    @Test
+    fun waiting_for_busy_files_takes_one_second_for_all_stores_together() {
+        withStoredHistory { file ->
+            var waitedMs = 0L
+            val budget = DesktopStorage.ReadRetryBudget(sleep = { waitedMs += it })
+            repeat(5) {
+                DesktopStorage.Store(
+                    file,
+                    readFile = { _, _ -> throw IOException("in use by another process") },
+                    retryBudget = budget,
+                ).getString("history")
+            }
+            assertEquals(1_000L, waitedMs)
+        }
+    }
+
+    @Test
+    fun a_damaged_file_is_set_aside_before_it_is_written_again() {
+        val directory = Files.createTempDirectory("desktop-storage-damaged")
+        val file = directory.resolve("preferences.properties")
+        val damaged = "first=kept\nbroken=\\u12\nlast=lost"
+        try {
+            Files.writeString(file, damaged)
+            val store = DesktopStorage.Store(file)
+            assertEquals("kept", store.getString("first"))
+            store.putString("new", "value")
+
+            val copy = directory.resolve("preferences.properties.damaged")
+            assertEquals(damaged, Files.readString(copy))
+
+            store.deleteFile()
+            assertFalse(Files.exists(copy))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    private fun withStoredHistory(block: (Path) -> Unit) {
+        val directory = Files.createTempDirectory("desktop-storage-busy")
+        try {
+            val file = directory.resolve("preferences.properties")
+            DesktopStorage.Store(file).putString("history", "years of history")
+            block(file)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    private fun storeWithBusyFile(file: Path, isBusy: () -> Boolean) = DesktopStorage.Store(
+        file,
+        readFile = { source, target ->
+            if (isBusy()) throw IOException("in use by another process")
+            Files.newInputStream(source).use { input -> target.load(input) }
+        },
+        retryBudget = DesktopStorage.ReadRetryBudget(sleep = {}),
+    )
+
+    @Test
     fun stale_temp_files_from_a_crashed_write_are_ignored_and_removed() {
         val directory = Files.createTempDirectory("desktop-storage-stale")
         val file = directory.resolve("preferences.properties")

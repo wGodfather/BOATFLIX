@@ -34,6 +34,7 @@ import com.nuvio.app.core.ui.HsvColor
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.formatHexColor
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.tvSliderVerticalNavigation
 import kotlin.math.roundToInt
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.custom_theme_brightness
@@ -133,7 +134,7 @@ private fun ColorChannelSlider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = title },
+            modifier = Modifier.fillMaxWidth().tvSliderVerticalNavigation().semantics { contentDescription = title },
             track = {
                 Box(
                     Modifier.fillMaxWidth().height(NuvioTokens.Space.s8)

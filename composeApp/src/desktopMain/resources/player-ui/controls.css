@@ -685,6 +685,37 @@ button:disabled {
   cursor: default;
 }
 
+/* Sits on the card's top right corner; controls.js sets --card-height to what the card measures. */
+.next-episode-dismiss {
+  position: absolute;
+  right: calc(var(--hp) - 10px);
+  bottom: calc(var(--overlay-bottom) + env(safe-area-inset-bottom) + var(--card-height, 64px) - 16px);
+  z-index: 8;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .2);
+  background: rgba(25, 25, 25, .96);
+  color: var(--theme-control-foreground);
+}
+
+.next-episode-dismiss[hidden] {
+  display: none;
+}
+
+.next-episode-dismiss:hover,
+.next-episode-dismiss:focus-visible {
+  background: rgba(70, 70, 70, .96);
+}
+
+.next-episode-dismiss svg {
+  width: 14px;
+  height: 14px;
+}
+
 .next-episode-thumb {
   position: relative;
   width: 78px;
@@ -907,6 +938,8 @@ button:disabled {
 .player.pip-mode [data-command="sources"],
 .player.pip-mode [data-command="episodes"],
 .player.pip-mode .next-episode-card,
+.player.pip-mode .next-episode-dismiss,
+.player.pip-mode .end-time-label,
 .player.pip-mode .skip-prompt,
 .player.pip-mode .parental-guide,
 .player.pip-mode .opening-overlay {
@@ -1095,6 +1128,21 @@ button:disabled {
 .center-status.visible {
   opacity: 1;
   transform: translate(-50%, calc(-50% - var(--center-lift))) scale(1);
+}
+
+/* Hangs below the spinner, so that the spinner stays where it is without a text. */
+.center-status-text {
+  position: absolute;
+  top: calc(100% + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--theme-control-foreground);
+  font-size: 14px;
+  line-height: 1.3;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, .8);
 }
 
 .center-spinner {
@@ -1775,6 +1823,14 @@ button:disabled {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   text-shadow: 0 2px 12px rgba(0, 0, 0, .7);
+}
+
+.end-time-label {
+  opacity: .72;
+}
+
+.end-time-label[hidden] {
+  display: none;
 }
 
 .action-pill {

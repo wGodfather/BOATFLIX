@@ -1,0 +1,7 @@
+<resources>
+    <string name="v151_and_subtitle_load_failed">The subtitle could not be loaded. Choose another one.</string>
+    <string name="v151_and_video_too_slow">This device is too slow for this video. Choose a source with a lower resolution.</string>
+    <string name="v151_and_video_too_slow_device_decoder">The app's own video decoder is too slow for this video. Press "Use device decoder" or choose a source with a lower resolution.</string>
+    <string name="v151_and_playback_channel">Playback</string>
+    <string name="v151_and_playback_channel_description">Play, pause and skip while a video is playing</string>
+</resources>

@@ -1,8 +1,11 @@
 package com.nuvio.app.core.diagnostics
 
 import com.nuvio.app.core.build.AppVersionConfig
+import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.downloads.DownloadsRepository
+import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.settings.DesktopRendererSettings
 import java.awt.KeyboardFocusManager
 import java.io.BufferedOutputStream
@@ -51,6 +54,14 @@ internal object DesktopDiagnosticsExporter : DiagnosticsExporter {
             homeDir = System.getProperty("user.home"),
         )
         file.path
+    }
+
+    override suspend fun logSizeBytes(): Long = withContext(Dispatchers.IO) {
+        DesktopDiagnosticsLog.sizeBytes(DesktopStorage.rootDir.resolve("logs").toFile())
+    }
+
+    override suspend fun clearLogs(): Boolean = withContext(Dispatchers.IO) {
+        DesktopDiagnosticsLog.clear(DesktopStorage.rootDir.resolve("logs").toFile())
     }
 }
 
@@ -112,6 +123,28 @@ internal fun writeDiagnosticsZip(
     return entries
 }
 
+/**
+ * The torrent engine's program as it lies on the disk, relative to [binDirectory]. An antivirus program that
+ * blocks it usually deletes it, so "missing" after a try to play something is the answer to "nothing starts".
+ */
+internal fun engineFileInfo(binDirectory: File): String =
+    binDirectory.walkTopDown().filter { it.isFile }.toList()
+        .joinToString("; ") { file ->
+            "${file.relativeTo(binDirectory).invariantSeparatorsPath} ${file.length()} bytes " +
+                Instant.ofEpochMilli(file.lastModified())
+        }
+        .ifEmpty { "missing" }
+
+/** Microsoft's web view runtime, which draws the player's controls on Windows; null on other systems. */
+private fun webViewRuntimeInfo(): String? {
+    if (!System.getProperty("os.name").orEmpty().startsWith("Windows")) return null
+    return listOfNotNull(System.getenv("ProgramFiles(x86)"), System.getenv("ProgramFiles"), System.getenv("LOCALAPPDATA"))
+        .flatMap { File(it, "Microsoft/EdgeWebView/Application").listFiles().orEmpty().toList() }
+        .filter { it.isDirectory && it.name.firstOrNull()?.isDigit() == true }
+        .joinToString { it.name }
+        .ifEmpty { "not found" }
+}
+
 /** Versions, platform and counts only: no settings values, accounts, URLs or paths. */
 internal fun desktopDiagnosticsInfo(): String = buildString {
     fun line(key: String, value: () -> Any?) {
@@ -134,4 +167,13 @@ internal fun desktopDiagnosticsInfo(): String = buildString {
     line("renderer.opengl.setting.supported") { DesktopRendererSettings.isSupported }
     line("renderer.opengl.setting.enabled") { DesktopRendererSettings.useOpenGl }
     line("addons.installed") { AddonRepository.uiState.value.addons.size }
+    line("engine.file") { engineFileInfo(DesktopStorage.rootDir.resolve("torrserver/bin").toFile()) }
+    line("engine.state") { P2pStreamingEngine.state.value::class.simpleName }
+    line("disk.free.mb") { Files.getFileStore(DesktopStorage.rootDir).usableSpace / (1024 * 1024) }
+    line("network.condition") { NetworkStatusRepository.uiState.value.condition }
+    line("downloads") {
+        DownloadsRepository.uiState.value.items.groupingBy { it.status }.eachCount().entries
+            .joinToString { (status, count) -> "$status=$count" }.ifEmpty { "none" }
+    }
+    webViewRuntimeInfo()?.let { runtime -> line("webview2.runtime") { runtime } }
 }

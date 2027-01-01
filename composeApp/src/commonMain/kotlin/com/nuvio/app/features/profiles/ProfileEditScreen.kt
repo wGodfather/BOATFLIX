@@ -43,6 +43,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
+import com.nuvio.app.core.auth.hasAccountBackend
+import com.nuvio.app.core.auth.isAnonymous
+import com.nuvio.app.core.network.ServerConfigurationRepository
 import com.nuvio.app.core.sync.SyncManager
 import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.NuvioPrimaryButton
@@ -76,7 +79,10 @@ fun ProfileEditScreen(
             profileState.profiles.find { it.profileIndex == snapshot.profileIndex } ?: snapshot
         }
     }
-    val fallbackColorHex = currentProfile?.avatarColorHex ?: PROFILE_COLORS.first()
+    val authState by AuthRepository.state.collectAsStateWithLifecycle()
+    var fallbackColorHex by rememberSaveable {
+        mutableStateOf(currentProfile?.avatarColorHex ?: unusedProfileColor(profileState.profiles))
+    }
 
     var name by rememberSaveable { mutableStateOf(currentProfile?.name ?: "") }
     var selectedAvatarId by rememberSaveable { mutableStateOf(currentProfile?.avatarId) }
@@ -96,6 +102,8 @@ fun ProfileEditScreen(
     val canChooseBackground = !isNew && memberAccess.entitlements.includes(CosmeticEntitlement.PROFILE_BACKGROUNDS)
 
     val avatars by AvatarRepository.avatars.collectAsStateWithLifecycle()
+    // The avatars come from the account server. Without one a color is the choice there is.
+    val hasAvatarCatalog = avatars.isNotEmpty() || ServerConfigurationRepository.active.value.hasAccountBackend()
     LaunchedEffect(Unit) {
         AvatarRepository.refreshAvatars()
     }
@@ -142,6 +150,7 @@ fun ProfileEditScreen(
                 customAvatarUrl = customAvatarUrl,
                 accentColor = previewAccent,
                 hasAvatarChoices = avatars.isNotEmpty(),
+                hasAvatarCatalog = hasAvatarCatalog,
             )
         }
 
@@ -209,7 +218,28 @@ fun ProfileEditScreen(
             }
         }
 
-        item {
+        if (!hasAvatarCatalog) item {
+            NuvioSurfaceCard {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(
+                        text = stringResource(Res.string.v151_set_profile_color_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(Res.string.v151_set_profile_color_description),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    ProfileColorPicker(
+                        selectedColorHex = fallbackColorHex,
+                        onColorSelected = { fallbackColorHex = it },
+                    )
+                }
+            }
+        }
+
+        if (hasAvatarCatalog) item {
             NuvioSurfaceCard {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(
@@ -258,6 +288,13 @@ fun ProfileEditScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (authState.isAnonymous) {
+                            Text(
+                                text = stringResource(Res.string.v151_set_pin_local_note),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         if (currentProfile?.pinEnabled == true) {
                             NuvioPrimaryButton(
                                 text = stringResource(Res.string.profile_remove_pin_lock),
@@ -316,7 +353,7 @@ fun ProfileEditScreen(
             )
         }
 
-        if (!isNew && (currentProfile?.profileIndex ?: 0) > 1) {
+        if (!isNew && canDeleteProfileAlone(currentProfile?.profileIndex ?: 0)) {
             item {
                 Spacer(modifier = Modifier.height(8.dp))
                 Button(
@@ -404,6 +441,7 @@ private fun ProfileIdentityCard(
     customAvatarUrl: String?,
     accentColor: Color,
     hasAvatarChoices: Boolean,
+    hasAvatarCatalog: Boolean,
 ) {
     NuvioSurfaceCard {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -503,6 +541,7 @@ private fun ProfileIdentityCard(
                                 selectedAvatar.displayName,
                             )
                             hasAvatarChoices -> stringResource(Res.string.profile_choose_avatar_below)
+                            !hasAvatarCatalog -> stringResource(Res.string.v151_set_profile_color_title)
                             else -> stringResource(Res.string.profile_avatar_options_pending)
                         },
                         style = MaterialTheme.typography.bodyMedium,
@@ -579,7 +618,8 @@ fun PinSetupDialog(
 ) {
     var step by remember { mutableStateOf(if (hasExistingPin) "current" else "new") }
     var currentPin by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
+    var newPin by remember { mutableStateOf("") }
+    var mismatch by remember { mutableStateOf(false) }
 
     when (step) {
         "current" -> PinEntryDialog(
@@ -593,13 +633,32 @@ fun PinSetupDialog(
         )
 
         "new" -> PinEntryDialog(
-            profileName = stringResource(Res.string.profile_enter_new_pin),
+            profileName = stringResource(
+                if (mismatch) Res.string.v151_set_pin_mismatch else Res.string.profile_enter_new_pin,
+            ),
+            onVerify = { PinVerifyResult(unlocked = true) },
+            onVerified = { pin ->
+                newPin = pin
+                step = "repeat"
+            },
+            onDismiss = onDismiss,
+        )
+
+        // A slip of the finger must not lock the profile with a PIN nobody knows.
+        "repeat" -> PinEntryDialog(
+            profileName = stringResource(Res.string.v151_set_pin_repeat),
             onVerify = { pin ->
-                ProfileRepository.setPin(
-                    profileIndex = profileIndex,
-                    pin = pin,
-                    currentPin = currentPin.ifEmpty { null },
-                )
+                if (pin == newPin) {
+                    ProfileRepository.setPin(
+                        profileIndex = profileIndex,
+                        pin = pin,
+                        currentPin = currentPin.ifEmpty { null },
+                    )
+                } else {
+                    mismatch = true
+                    step = "new"
+                    PinVerifyResult(unlocked = false)
+                }
             },
             onVerified = {
                 onDone()

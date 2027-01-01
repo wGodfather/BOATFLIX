@@ -10,7 +10,6 @@ import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.library.toLibraryItem
 import com.nuvio.app.navigation.CatalogRoute
-import com.nuvio.app.navigation.DetailRoute
 import com.nuvio.app.navigation.NuvioNavigator
 
 internal data class CatalogLaunch(
@@ -55,9 +54,7 @@ internal fun CatalogDestination(
         subtitle = launch.subtitle,
         target = target,
         onBack = onBack,
-        onPosterClick = { meta ->
-            navController.navigate(DetailRoute(type = meta.type, id = meta.id, title = meta.name))
-        },
+        onPosterClick = navController::openDetails,
         onPosterLongClick = { meta: MetaPreview ->
             onPosterLongClick(
                 if (target is CatalogTarget.Library) {

@@ -131,16 +131,20 @@ internal actual object EpisodeReleaseNotificationPlatform {
         }
     }
 
-    actual suspend fun scheduleEpisodeReleaseNotifications(requests: List<EpisodeReleaseNotificationRequest>) {
+    actual suspend fun scheduleEpisodeReleaseNotifications(
+        requests: List<EpisodeReleaseNotificationRequest>,
+        keepIdPrefixes: Set<String>,
+    ) {
         val context = appContext ?: return
         ensureNotificationChannel()
 
         withContext(Dispatchers.IO) {
             val workManager = WorkManager.getInstance(context)
-            cancelTrackedWork(workManager)
+            val keptIds = keptNotificationIds(trackedWorkIds(context), keepIdPrefixes)
+            cancelTrackedWork(workManager, keptIds)
 
             val nowEpochMs = System.currentTimeMillis()
-            val scheduledIds = mutableListOf<String>()
+            val scheduledIds = keptIds.toMutableList()
 
             requests.forEach { request ->
                 val triggerAtEpochMs = triggerAtEpochMs(request.releaseDateIso) ?: return@forEach
@@ -259,11 +263,14 @@ internal actual object EpisodeReleaseNotificationPlatform {
         )
     }
 
-    private fun cancelTrackedWork(workManager: WorkManager) {
-        val context = appContext ?: return
+    private fun trackedWorkIds(context: Context): Set<String> =
         preferences(context)
             .getStringSet(scopedScheduledIdsKey(), emptySet())
             .orEmpty()
+
+    private fun cancelTrackedWork(workManager: WorkManager, keptIds: Set<String> = emptySet()) {
+        val context = appContext ?: return
+        (trackedWorkIds(context) - keptIds)
             .forEach { requestId ->
                 awaitOperation(workManager.cancelUniqueWork(uniqueWorkName(requestId)))
             }

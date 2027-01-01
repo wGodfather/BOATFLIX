@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v151_sec_certificate_invalid">The security certificate of this source's server is not valid, so nothing was loaded from it. Choose another source. If it happens with every source, check the date and time of this device.</string>
+    <string name="v151_sec_logs_title">Delete logs</string>
+    <string name="v151_sec_logs_description">Deletes the log files the app keeps for troubleshooting.</string>
+    <string name="v151_sec_logs_description_size">Deletes the log files the app keeps for troubleshooting. Current size: %1$s.</string>
+    <string name="v151_sec_logs_confirm_title">Delete the logs?</string>
+    <string name="v151_sec_logs_confirm_message">Only the troubleshooting logs are deleted. Your watch history, downloads and settings stay. If you plan to ask for support, export the diagnostics first.</string>
+    <string name="v151_sec_logs_deleted">Logs deleted.</string>
+    <string name="v151_sec_logs_delete_failed">Some log files could not be deleted. Close the app, open it again and try once more.</string>
+    <string name="v151_sec_addon_loading">Loading the addon's details…</string>
+    <string name="v151_sec_addon_details">Name: %1$s\nOffers: %2$s</string>
+    <string name="v151_sec_addon_failed">The addon's name and content could not be loaded. The address may be wrong or out of reach right now.</string>
+    <string name="v151_sec_addon_offer_catalogs">catalogs</string>
+    <string name="v151_sec_addon_offer_details">title details</string>
+    <string name="v151_sec_addon_offer_sources">sources</string>
+    <string name="v151_sec_addon_offer_subtitles">subtitles</string>
+    <string name="v151_sec_addon_offer_none">nothing this app can use</string>
+</resources>

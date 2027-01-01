@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -96,6 +98,7 @@ import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingRefreshIntent
 import com.nuvio.app.features.watched.WatchedRepository
+import com.nuvio.app.features.watched.rememberWatchHistoryContent
 import com.nuvio.app.features.watching.application.WatchingState
 import kotlinx.coroutines.flow.Flow
 import com.nuvio.app.core.build.AppFeaturePolicy
@@ -142,14 +145,36 @@ fun LibraryScreen(
     var observedOfflineState by remember { mutableStateOf(false) }
     var sourceModeName by rememberSaveable { mutableStateOf(
         if (AppFeaturePolicy.downloadsEnabled) LibraryViewMode.Downloads.name else LibraryViewMode.Saved.name) }
+    // Entering the library shows the downloads; coming back from something opened here returns to where it was opened.
+    var openedFromHere by rememberSaveable { mutableStateOf(false) }
     ScreenActivityEffect(Unit) { active ->
-        if (active && AppFeaturePolicy.downloadsEnabled) sourceModeName = LibraryViewMode.Downloads.name
+        if (active && AppFeaturePolicy.downloadsEnabled && !openedFromHere) sourceModeName = LibraryViewMode.Downloads.name
+        if (active) openedFromHere = false
+    }
+    val openTitle: ((LibraryItem) -> Unit)? = onPosterClick?.let { open ->
+        { item ->
+            openedFromHere = true
+            open(item)
+        }
+    }
+    val openSection: ((LibrarySection, LibrarySortOption) -> Unit)? = onSectionViewAllClick?.let { open ->
+        { section, sortOption ->
+            openedFromHere = true
+            open(section, sortOption)
+        }
+    }
+    val playCloudFile: (CloudLibraryItem, CloudLibraryFile) -> Unit = { item, file ->
+        openedFromHere = true
+        onCloudFilePlay?.invoke(item, file)
     }
     val sourceMode = remember(sourceModeName) {
         runCatching { LibraryViewMode.valueOf(sourceModeName) }.getOrDefault(LibraryViewMode.Saved)
     }
     val downloadContent = if (AppFeaturePolicy.downloadsEnabled && sourceMode == LibraryViewMode.Downloads) {
         rememberDownloadsLibraryContent { onOpenDownload?.invoke(it) }
+    } else null
+    val historyContent = if (sourceMode == LibraryViewMode.History) {
+        rememberWatchHistoryContent { item -> openTitle?.invoke(item) }
     } else null
     var selectedProviderId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedTypeName by rememberSaveable { mutableStateOf<String?>(null) }
@@ -341,7 +366,12 @@ fun LibraryScreen(
                             topPadding = topChromePadding,
                             actions = {
                                 if (onCalendarClick != null) {
-                                    IconButton(onClick = onCalendarClick) {
+                                    IconButton(
+                                        onClick = {
+                                            openedFromHere = true
+                                            onCalendarClick()
+                                        },
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Rounded.CalendarMonth,
                                             contentDescription = stringResource(Res.string.calendar_title),
@@ -398,6 +428,8 @@ fun LibraryScreen(
 
             if (sourceMode == LibraryViewMode.Downloads) {
                 downloadContent?.invoke(this)
+            } else if (sourceMode == LibraryViewMode.History) {
+                historyContent?.invoke(this)
             } else if (sourceMode == LibraryViewMode.Cloud) {
                 cloudLibraryContent(
                     uiState = cloudUiState,
@@ -421,11 +453,11 @@ fun LibraryScreen(
                     onItemSelected = { item ->
                         val playableFiles = item.playableFiles
                         when {
-                            playableFiles.size == 1 -> onCloudFilePlay?.invoke(item, playableFiles.first())
+                            playableFiles.size == 1 -> playCloudFile(item, playableFiles.first())
                             playableFiles.size > 1 -> selectedCloudItemKey = item.stableKey
                         }
                     },
-                    onFileSelected = { item, file -> onCloudFilePlay?.invoke(item, file) },
+                    onFileSelected = playCloudFile,
                     onBackToItems = { selectedCloudItemKey = null },
                     onRefresh = { CloudLibraryRepository.refresh() },
                     onConnectCloudClick = onConnectCloudClick,
@@ -536,8 +568,8 @@ fun LibraryScreen(
                                 watchedKeys = watchedUiState.watchedKeys,
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                 sortOption = effectiveSortOption,
-                                onPosterClick = onPosterClick,
-                                onSectionViewAllClick = onSectionViewAllClick,
+                                onPosterClick = openTitle,
+                                onSectionViewAllClick = openSection,
                                 onPosterLongClick = onPosterLongClick,
                                 onDisintegrated = disintegration::onExited,
                             )
@@ -546,7 +578,7 @@ fun LibraryScreen(
                                 columns = gridColumns,
                                 watchedKeys = watchedUiState.watchedKeys,
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                                onPosterClick = onPosterClick,
+                                onPosterClick = openTitle,
                                 onPosterLongClick = onPosterLongClick,
                             )
                         }
@@ -757,15 +789,17 @@ private fun LazyListScope.cloudLibrarySkeletonItems() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LibrarySourceSwitch(
     selectedMode: LibraryViewMode,
     onModeSelected: (LibraryViewMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         LibraryChip(
             label = stringResource(Res.string.library_source_saved),
@@ -784,6 +818,11 @@ private fun LibrarySourceSwitch(
                 onClick = { onModeSelected(LibraryViewMode.Downloads) },
             )
         }
+        LibraryChip(
+            label = stringResource(Res.string.v151_dat_history_title),
+            selected = selectedMode == LibraryViewMode.History,
+            onClick = { onModeSelected(LibraryViewMode.History) },
+        )
     }
 }
 
@@ -1259,6 +1298,7 @@ private enum class LibraryViewMode {
     Saved,
     Cloud,
     Downloads,
+    History,
 }
 
 private fun LazyListScope.librarySections(

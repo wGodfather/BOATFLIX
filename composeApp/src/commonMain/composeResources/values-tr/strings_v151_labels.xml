@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v151_label_series">Dizi</string>
+    <string name="v151_status_released">Yayınlandı</string>
+    <string name="v151_status_returning">Devam ediyor</string>
+    <string name="v151_status_ended">Sona erdi</string>
+    <string name="v151_status_canceled">İptal edildi</string>
+    <string name="v151_status_in_production">Yapım aşamasında</string>
+    <string name="v151_status_post_production">Kurgu aşamasında</string>
+    <string name="v151_status_planned">Planlanıyor</string>
+    <string name="v151_status_rumored">Söylenti</string>
+    <string name="v151_status_upcoming">Yakında</string>
+    <string name="v151_status_not_yet_aired">Henüz yayınlanmadı</string>
+</resources>

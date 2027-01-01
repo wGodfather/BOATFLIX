@@ -3,11 +3,13 @@ const seek = document.getElementById("seek");
 const positionLabel = document.getElementById("position");
 const durationLabel = document.getElementById("duration");
 const timeLabel = document.getElementById("timeLabel");
+const endsAtLabel = document.getElementById("endsAtLabel");
 const volumeControl = document.getElementById("volumeControl");
 const volumeButton = document.getElementById("volumeButton");
 const volumeIcon = document.getElementById("volumeIcon");
 const volumeSlider = document.getElementById("volumeSlider");
 const bufferingStatus = document.getElementById("bufferingStatus");
+const bufferingText = document.getElementById("bufferingText");
 const playbackError = document.getElementById("playbackError");
 const playbackErrorTitle = document.getElementById("playbackErrorTitle");
 const playbackErrorMessage = document.getElementById("playbackErrorMessage");
@@ -45,6 +47,7 @@ const sourcesLabel = document.getElementById("sourcesLabel");
 const episodesLabel = document.getElementById("episodesLabel");
 const submitIntroButton = document.getElementById("submitIntroButton");
 const videoSettingsButton = document.getElementById("videoSettingsButton");
+const externalPlayerButton = document.getElementById("externalPlayerButton");
 const statsButton = document.getElementById("statsButton");
 const statsOverlay = document.getElementById("statsOverlay");
 const sleepTimerButton = document.getElementById("sleepTimerButton");
@@ -75,6 +78,7 @@ const skipPrompt = document.getElementById("skipPrompt");
 const skipPromptLabel = document.getElementById("skipPromptLabel");
 const skipPromptProgress = document.getElementById("skipPromptProgress");
 const nextEpisodeCard = document.getElementById("nextEpisodeCard");
+const nextEpisodeDismiss = document.getElementById("nextEpisodeDismiss");
 const nextEpisodeThumb = document.getElementById("nextEpisodeThumb");
 const nextEpisodeHeader = document.getElementById("nextEpisodeHeader");
 const nextEpisodeTitle = document.getElementById("nextEpisodeTitle");
@@ -371,6 +375,23 @@ let state = {
   statsOverlayLabel: "Stats for nerds",
   statsOverlayVisible: false,
   statsOverlayLines: [],
+  endTimeLabel: "",
+  bufferingText: "",
+  // Texts only this page shows (DesktopPanelTexts.kt).
+  uiLanguage: "",
+  loadingSubtitlesLabel: "Loading subtitles…",
+  loadingStreamsLabel: "Loading sources…",
+  enterFullscreenLabel: "Full screen",
+  exitFullscreenLabel: "Exit full screen",
+  muteLabel: "Mute",
+  unmuteLabel: "Unmute",
+  boostedLabel: "boosted",
+  normalSpeedLabel: "Normal",
+  audioTrackLabelFormat: "Audio %s",
+  unknownLanguageLabel: "Unknown",
+  streamLabel: "Source",
+  episodeLabel: "Episode",
+  checkTimesLabel: "Check the start and end times.",
 };
 let isScrubbing = false;
 let scrubPositionMs = 0;
@@ -502,7 +523,7 @@ const send = (type, value = 0) => {
 const syncFullscreenButtons = () => {
   const isFullscreen = Boolean(state.isFullscreen);
   const icon = isFullscreen ? "#icon-fullscreen-exit" : "#icon-fullscreen";
-  const label = isFullscreen ? "Exit fullscreen" : "Enter fullscreen";
+  const label = isFullscreen ? state.exitFullscreenLabel : state.enterFullscreenLabel;
   if (fullscreenIcon) fullscreenIcon.setAttribute("href", icon);
   if (openingFullscreenIcon) openingFullscreenIcon.setAttribute("href", icon);
   if (fullscreenButton) fullscreenButton.setAttribute("aria-label", label);
@@ -581,11 +602,11 @@ const syncVolumeControl = () => {
   volumeControl.style.setProperty("--volume-position", `${sliderPosition}%`);
   volumeSlider.value = String(percent);
   volumeSlider.setAttribute("aria-label", label);
-  volumeSlider.setAttribute("aria-valuetext", percent > 100 ? `${percent}%, boosted` : `${percent}%`);
+  volumeSlider.setAttribute("aria-valuetext", percent > 100 ? `${percent}%, ${state.boostedLabel}` : `${percent}%`);
   volumeSlider.setAttribute("title", label);
   volumeIcon.setAttribute("href", percent === 0 ? "#icon-volume-muted" : "#icon-volume");
   if (volumeButton) {
-    const btnLabel = percent === 0 ? "Unmute" : "Mute";
+    const btnLabel = percent === 0 ? state.unmuteLabel : state.muteLabel;
     volumeButton.setAttribute("aria-label", btnLabel);
     volumeButton.setAttribute("title", btnLabel);
   }
@@ -1058,7 +1079,7 @@ const speedOptions = [
   { value: 0.25, label: "0.25x" },
   { value: 0.5, label: "0.5x" },
   { value: 0.75, label: "0.75x" },
-  { value: 1.0, label: "1x (Normal)" },
+  { value: 1.0, label: "1x" },
   { value: 1.25, label: "1.25x" },
   { value: 1.5, label: "1.5x" },
   { value: 1.75, label: "1.75x" },
@@ -1087,11 +1108,23 @@ const renderSpeedOptionList = () => {
     });
     const labelElement = document.createElement("span");
     labelElement.className = "track-label";
-    labelElement.textContent = opt.label;
+    labelElement.textContent = opt.value === 1.0 ? `${opt.label} (${state.normalSpeedLabel})` : opt.label;
     row.appendChild(labelElement);
     row.appendChild(buildCheckIcon());
     speedOptionList.appendChild(row);
   });
+};
+
+// An untitled track arrives named after its language tag ("tur (5.1, AC-3)") or as "Track 2 (Stereo)".
+const audioTrackName = track => {
+  const label = String(track.label || "").trim();
+  const tag = String(track.language || "").trim();
+  const numbered = /^Track (\d+)(.*)$/.exec(label);
+  if (numbered) return state.audioTrackLabelFormat.replace("%s", numbered[1]) + numbered[2];
+  if (tag && (label === tag || label.startsWith(`${tag} (`))) {
+    return displayLanguageName(tag) + label.slice(tag.length);
+  }
+  return label || displayLanguageName(tag);
 };
 
 const renderAudioTrackList = () => {
@@ -1108,17 +1141,17 @@ const renderAudioTrackList = () => {
     row.className = `track-row audio-track-row${track.selected ? " selected" : ""}`;
     row.addEventListener("click", event => {
       event.stopPropagation();
-      send("selectAudioTrack", trackIdValue(track));
+      send("chooseAudioTrack", trackIdValue(track));
       window.setTimeout(closePlayerModal, 120);
     });
     const copy = document.createElement("span");
     copy.className = "audio-track-copy";
     const name = document.createElement("span");
     name.className = "audio-track-name";
-    name.textContent = track.label || displayLanguageName(track.language) || `Track ${Number(track.index || 0) + 1}`;
+    name.textContent = audioTrackName(track);
     copy.appendChild(name);
     const language = normalizedLanguageCode(track.language);
-    if (language && language !== "und") {
+    if (language && language !== "und" && !name.textContent.startsWith(displayLanguageName(language))) {
       const detail = document.createElement("span");
       detail.className = "audio-track-language";
       detail.textContent = displayLanguageName(language);
@@ -1137,7 +1170,7 @@ const normalizedLanguageCode = value => String(value || "")
 
 const displayLanguageName = (language, fallback = "") => {
   const normalized = normalizedLanguageCode(language);
-  if (!normalized || normalized === "__unknown__" || normalized === "und") return fallback || "Unknown";
+  if (!normalized || normalized === "__unknown__" || normalized === "und") return fallback || state.unknownLanguageLabel;
   try {
     const locale = document.documentElement.lang || navigator.language || "en";
     const displayNames = new Intl.DisplayNames([locale], { type: "language" });
@@ -1282,7 +1315,7 @@ const renderSubtitleSelectionRails = () => {
   } else if (activeOptions.length > 0) {
     activeOptions.forEach(appendSubtitleOptionRow);
   } else if (state.isLoadingAddonSubtitles) {
-    appendSubtitleOptionsEmptyState("Loading subtitles...");
+    appendSubtitleOptionsEmptyState(state.loadingSubtitlesLabel);
   } else {
     appendSubtitleOptionsEmptyState(state.fetchSubtitlesLabel || "Tap to fetch subtitles", true);
   }
@@ -1479,10 +1512,15 @@ const sourceKeyForItems = items => {
   ].join("\u0001");
 };
 
+// What a row is, whatever place it has: new sources are put in between while the list loads.
+const sourceItemKey = item =>
+  [item.filterId || "", item.label || "", item.subtitle || "", item.formattedSize || ""].join("\u0001");
+
 const resetSourceVirtualState = (items, key) => {
+  const knownHeights = new Map(sourceVirtualItems.map((item, index) => [sourceItemKey(item), sourceVirtualHeights[index]]));
   sourceVirtualKey = key;
   sourceVirtualItems = items;
-  sourceVirtualHeights = new Array(items.length).fill(SourceRowEstimatedHeight);
+  sourceVirtualHeights = items.map(item => knownHeights.get(sourceItemKey(item)) || SourceRowEstimatedHeight);
   sourceVirtualOffsets = [];
   sourceVirtualTotalHeight = 0;
   sourceVirtualSpacer = null;
@@ -1538,7 +1576,7 @@ const buildSourceRow = (item, onSelect) => {
   top.className = "track-row-top";
   const name = document.createElement("span");
   name.className = "stream-name";
-  name.textContent = item.label || "Stream";
+  name.textContent = item.label || state.streamLabel;
   top.appendChild(name);
   if (item.isCurrent) {
     const chip = document.createElement("span");
@@ -1652,7 +1690,20 @@ function formatCssColor(colorStr) {
   return row;
 };
 
-const renderSourceVirtualRows = () => {
+const focusedSourceKey = () => {
+  const row = document.activeElement && document.activeElement.closest && document.activeElement.closest(".source-virtual-row");
+  return row ? row.dataset.sourceKey : null;
+};
+
+// The row at the top of the visible part, and how far it is scrolled: the viewer stays there when the list changes.
+const sourceScrollAnchor = () => {
+  if (sourceList.scrollTop <= 0 || sourceVirtualOffsets.length !== sourceVirtualItems.length) return null;
+  const index = sourceIndexForOffset(sourceList.scrollTop);
+  const item = sourceVirtualItems[index];
+  return item ? { key: sourceItemKey(item), within: sourceList.scrollTop - sourceVirtualOffsets[index] } : null;
+};
+
+const renderSourceVirtualRows = (focusedKey = focusedSourceKey()) => {
   sourceVirtualRenderRaf = 0;
   if (!sourceVirtualSpacer) return;
   const count = sourceVirtualItems.length;
@@ -1674,6 +1725,7 @@ const renderSourceVirtualRows = () => {
     const item = sourceVirtualItems[index];
     const wrapper = document.createElement("div");
     wrapper.className = "source-virtual-row";
+    wrapper.dataset.sourceKey = sourceItemKey(item);
     wrapper.style.transform = `translateY(${sourceVirtualOffsets[index]}px)`;
     const row = buildSourceRow(item, selected => {
       send("selectSource", Number(selected.index) || 0);
@@ -1684,6 +1736,11 @@ const renderSourceVirtualRows = () => {
     rendered.push({ index, wrapper });
   }
   sourceVirtualSpacer.appendChild(fragment);
+  // Rebuilding removed the row the arrow keys had reached.
+  if (focusedKey !== null) {
+    const focused = rendered.find(({ wrapper }) => wrapper.dataset.sourceKey === focusedKey);
+    if (focused) focused.wrapper.querySelector("button").focus({ preventScroll: true });
+  }
 
   window.requestAnimationFrame(() => {
     let changed = false;
@@ -1703,7 +1760,7 @@ const renderSourceVirtualRows = () => {
 
 const requestSourceVirtualRender = () => {
   if (sourceVirtualRenderRaf) return;
-  sourceVirtualRenderRaf = window.requestAnimationFrame(renderSourceVirtualRows);
+  sourceVirtualRenderRaf = window.requestAnimationFrame(() => renderSourceVirtualRows());
 };
 
 const renderSourceModal = () => {
@@ -1723,6 +1780,8 @@ const renderSourceModal = () => {
     renderSourceModal();
   });
 
+  const focusedKey = focusedSourceKey();
+  const anchor = sourceScrollAnchor();
   sourceList.textContent = "";
   sourceList.classList.remove("virtualized");
   let items = normalizeItems(state.sourceItems);
@@ -1736,14 +1795,13 @@ const renderSourceModal = () => {
     sourceVirtualRenderRaf = 0;
     appendEmptyTrackState(
       sourceList,
-      state.sourceIsLoading ? "Loading streams..." : (state.noStreamsLabel || "No streams found"),
+      state.sourceIsLoading ? state.loadingStreamsLabel : (state.noStreamsLabel || "No streams found"),
     );
     return;
   }
   const nextKey = sourceKeyForItems(items);
   if (nextKey !== sourceVirtualKey) {
     resetSourceVirtualState(items, nextKey);
-    sourceList.scrollTop = 0;
   } else {
     sourceVirtualItems = items;
   }
@@ -1752,7 +1810,9 @@ const renderSourceModal = () => {
   sourceVirtualSpacer.className = "source-virtual-spacer";
   sourceList.appendChild(sourceVirtualSpacer);
   rebuildSourceVirtualLayout();
-  renderSourceVirtualRows();
+  const anchorIndex = anchor ? items.findIndex(item => sourceItemKey(item) === anchor.key) : -1;
+  sourceList.scrollTop = anchorIndex >= 0 ? sourceVirtualOffsets[anchorIndex] + anchor.within : 0;
+  renderSourceVirtualRows(focusedKey);
 };
 
 const appendEpisodeRow = (container, item) => {
@@ -1792,7 +1852,7 @@ const appendEpisodeRow = (container, item) => {
   copy.className = "episode-copy";
   const name = document.createElement("span");
   name.className = "episode-name";
-  name.textContent = item.title || item.code || "Episode";
+  name.textContent = item.title || item.code || state.episodeLabel;
   copy.appendChild(name);
   if (item.released) {
     const released = document.createElement("span");
@@ -1879,7 +1939,7 @@ const renderEpisodeStreams = () => {
   if (items.length === 0) {
     appendEmptyTrackState(
       episodeStreamList,
-      state.episodeStreamsIsLoading ? "Loading streams..." : (state.noStreamsLabel || "No streams found"),
+      state.episodeStreamsIsLoading ? state.loadingStreamsLabel : (state.noStreamsLabel || "No streams found"),
     );
     return;
   }
@@ -2164,6 +2224,18 @@ const renderNativePlaybackPrompts = () => {
   nextEpisodeCard.classList.toggle("visible", showNextEpisode);
   nextEpisodeCard.classList.toggle("playable", Boolean(state.nextEpisodePlayable));
   nextEpisodeCard.classList.toggle("has-thumb", Boolean(nextThumbUrl));
+  nextEpisodeDismiss.hidden = !showNextEpisode;
+  nextEpisodeDismiss.setAttribute("aria-label", state.panelCloseLabel || "Close");
+  nextEpisodeDismiss.setAttribute("title", state.panelCloseLabel || "Close");
+  if (showNextEpisode) nextEpisodeDismiss.style.setProperty("--card-height", `${nextEpisodeCard.offsetHeight}px`);
+};
+
+// Also stops the countdown to the next episode.
+const dismissNextEpisode = () => {
+  state = { ...state, nextEpisodeVisible: false };
+  renderChrome();
+  focusShortcutRoot();
+  send("dismissNextEpisode", 0);
 };
 
 const isOpeningOverlayActive = () =>
@@ -2381,9 +2453,11 @@ const renderChrome = () => {
   const showBuffering = Boolean(!showError && state.isLoading && !activeModal && !showOpening);
   bufferingStatus.classList.toggle("visible", showBuffering);
   bufferingStatus.setAttribute("aria-hidden", showBuffering ? "false" : "true");
+  bufferingText.textContent = showBuffering ? state.bufferingText || "" : "";
 
   setVisible(submitIntroButton, Boolean(state.showSubmitIntro));
   setVisible(videoSettingsButton, Boolean(state.showVideoSettings));
+  setVisible(externalPlayerButton, Boolean(state.showExternalPlayer));
   setVisible(sourcesButton, Boolean(state.showSources));
   setVisible(episodesButton, Boolean(state.showEpisodes));
   syncActionFocusState();
@@ -2409,12 +2483,16 @@ const renderChrome = () => {
   backButton.setAttribute("aria-label", state.closeLabel || "Close player");
   submitIntroButton.setAttribute("aria-label", state.submitIntroLabel || "Submit Intro");
   videoSettingsButton.setAttribute("aria-label", state.videoSettingsLabel || "Video settings");
+  externalPlayerButton.setAttribute("aria-label", state.externalPlayerLabel || "External");
+  externalPlayerButton.setAttribute("title", state.externalPlayerLabel || "External");
+  setText(endsAtLabel, state.endTimeLabel);
   setProgress(positionMs, durationMs);
   if (showError) {
     skipPrompt.classList.remove("visible", "show-progress");
     skipPrompt.setAttribute("aria-hidden", "true");
     nextEpisodeCard.classList.remove("visible");
     nextEpisodeCard.setAttribute("aria-hidden", "true");
+    nextEpisodeDismiss.hidden = true;
   } else {
     renderNativePlaybackPrompts();
   }
@@ -2424,6 +2502,26 @@ const renderChrome = () => {
 const render = () => {
   applyTheme();
   renderChrome();
+  renderActiveModal();
+};
+
+// The app sends its whole state for every small change, once a second while it buffers. An open list is rebuilt only when
+// something it shows is different: a rebuild between pressing and releasing the mouse swallows the click.
+const stateOutsideModals = new Set([
+  "isPlaying", "isLoading", "positionMs", "durationMs", "endTimeLabel", "volumeLevel", "controlsVisible",
+  "bufferingHold", "bufferingText", "openingMessage", "openingProgress", "statsOverlayLines", "sleepTimerValueLabel",
+  "nextEpisodeStatus", "notificationMessage", "notificationToken",
+]);
+let lastModalState = "";
+
+const renderFromApp = () => {
+  applyTheme();
+  renderChrome();
+  if (!activeModal) return;
+  const modalState = activeModal +
+    JSON.stringify(state, (name, value) => (stateOutsideModals.has(name) ? undefined : value));
+  if (modalState === lastModalState) return;
+  lastModalState = modalState;
   renderActiveModal();
 };
 
@@ -2580,6 +2678,8 @@ const keepChromeVisibleFromKeyboard = () => {
 let fineSeekTimer = 0;
 let fineSeekAccumulatedMs = 0;
 let fineSeekDirection = null;
+let fineSeekPendingMs = 0;
+let fineSeekSendTimer = 0;
 
 const fineSeek = isForward => {
   const direction = isForward ? "forward" : "backward";
@@ -2603,7 +2703,15 @@ const fineSeek = isForward => {
   const sign = deltaSec > 0 ? "+" : "";
   showPlayerToast(`${sign}${deltaSec}s`);
 
-  send("scrubFinish", targetPosMs);
+  // Sent as one step relative to the picture: a seek to a position goes to the key frame before it, which can lie behind
+  // the picture, so that "+1s" went backwards.
+  fineSeekPendingMs += stepMs;
+  window.clearTimeout(fineSeekSendTimer);
+  fineSeekSendTimer = window.setTimeout(() => {
+    const offsetMs = fineSeekPendingMs;
+    fineSeekPendingMs = 0;
+    if (offsetMs !== 0) send("mediaKeySeek", offsetMs);
+  }, 150);
 
   if (fineSeekTimer) {
     window.clearTimeout(fineSeekTimer);
@@ -3002,7 +3110,7 @@ submitIntroSubmitButton.addEventListener("click", event => {
   const start = parseIntroTime(submitIntroDraft.startTime);
   const end = parseIntroTime(submitIntroDraft.endTime);
   if (start == null || end == null || end <= start) {
-    submitIntroDraft.status = "Check the start and end times.";
+    submitIntroDraft.status = state.checkTimesLabel;
     renderSubmitIntroModal();
     return;
   }
@@ -3035,6 +3143,11 @@ p2pConsentEnableButton.addEventListener("click", event => {
 skipPrompt.addEventListener("click", event => {
   event.stopPropagation();
   send("skipInterval", 0);
+});
+
+nextEpisodeDismiss.addEventListener("click", event => {
+  event.stopPropagation();
+  dismissNextEpisode();
 });
 
 nextEpisodeCard.addEventListener("click", event => {
@@ -3157,6 +3270,7 @@ window.playerControls = nextState => {
     preMuteVolumeLevel = state.volumeLevel;
   }
   hasReceivedPlayerControls = true;
+  if (state.uiLanguage) document.documentElement.lang = state.uiLanguage;
   const closeToken = Number(state.closeModalsToken) || 0;
   const submitIntroSuccessToken = Number(state.submitIntroSuccessToken) || 0;
   if (closeToken !== previousCloseToken) {
@@ -3186,7 +3300,7 @@ window.playerControls = nextState => {
   ) {
     resetSubtitleSelectionState();
   }
-  render();
+  renderFromApp();
   if (pendingSettingToastCommand === "resize" && (state.resizeModeLabel || "") !== previousResizeLabel) {
     pendingSettingToastCommand = "";
     showPlayerToast(settingToastLabel("resize"), { icon: "icon-aspect" });
@@ -3505,6 +3619,8 @@ document.addEventListener("keyup", event => {
   }
   if (event.code === "Space") {
     if (clearSpaceHoldTimerAndStopSpeedBoost()) return;
+    // The error panel: Space presses its focused button. As "play" it restarted a cut-short film from the beginning.
+    if (playbackErrorText()) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (activeModal || isTextEntryTarget(event.target)) return;
     event.preventDefault();
@@ -3520,6 +3636,11 @@ document.addEventListener("keydown", event => {
     event.preventDefault();
     closePlayerModal(true);
     if (!(playbackErrorText() && focusPlaybackErrorPrimary())) focusShortcutRoot();
+    return;
+  }
+  if (event.key === "Escape" && !nextEpisodeDismiss.hidden && !state.isInPip) {
+    event.preventDefault();
+    dismissNextEpisode();
     return;
   }
   if (event.key === "Escape") {
@@ -3589,7 +3710,7 @@ document.addEventListener("keydown", event => {
         nextIndex = currentIndex >= 0 && currentIndex < state.audioTracks.length - 1 ? currentIndex + 1 : 0;
       }
       if (nextIndex !== currentIndex && nextIndex >= 0) {
-        send("selectAudioTrack", trackIdValue(state.audioTracks[nextIndex]));
+        send("chooseAudioTrack", trackIdValue(state.audioTracks[nextIndex]));
       }
     }
     return;
@@ -3625,9 +3746,11 @@ document.addEventListener("keydown", event => {
     }
     if (items.length) {
       let selectedIndex = items.findIndex(el => el.classList.contains('selected'));
-      if (selectedIndex === -1) selectedIndex = 0;
+      const goesDown = event.code === 'ArrowDown' || event.code === 'ArrowRight';
+      // Nothing selected: down starts at the first row, not after it.
+      if (selectedIndex === -1 && !goesDown) selectedIndex = 0;
       let nextIndex = selectedIndex;
-      if (event.code === 'ArrowDown' || event.code === 'ArrowRight') {
+      if (goesDown) {
         nextIndex = selectedIndex < items.length - 1 ? selectedIndex + 1 : 0;
       } else if (event.code === 'ArrowUp' || event.code === 'ArrowLeft') {
         nextIndex = selectedIndex > 0 ? selectedIndex - 1 : items.length - 1;
@@ -3708,6 +3831,21 @@ document.addEventListener("keydown", event => {
     return;
   }
 
+  // 0-9 jump to 0-90 % of the film. A live stream has no length to take a part of.
+  const digit = /^(?:Digit|Numpad)(\d)$/.exec(event.code);
+  if (digit && !event.shiftKey) {
+    const durationMs = Math.max(0, Number(state.durationMs) || 0);
+    if (durationMs <= 0 || isOpeningOverlayActive()) return;
+    event.preventDefault();
+    // Not the full 90 %: from there on a film counts as watched.
+    const targetMs = Math.round(durationMs * Math.min(Number(digit[1]) * 10, 89) / 100);
+    noteChromeActivity();
+    state.positionMs = targetMs;
+    setProgress(targetMs, durationMs);
+    showPlayerToast(formatTime(targetMs));
+    send("scrubFinish", targetMs);
+    return;
+  }
   if (event.code === "Enter" && state.skipPromptVisible) {
     const activeEl = document.activeElement;
     if (!activeEl || activeEl.tagName === "BODY" || activeEl === root) {
@@ -3726,7 +3864,7 @@ document.addEventListener("keydown", event => {
     if (state.audioTracks && state.audioTracks.length > 0) {
       const currentIndex = state.audioTracks.findIndex(t => t.selected);
       const nextIndex = currentIndex >= 0 ? (currentIndex + 1) % state.audioTracks.length : 0;
-      send("selectAudioTrack", trackIdValue(state.audioTracks[nextIndex]));
+      send("chooseAudioTrack", trackIdValue(state.audioTracks[nextIndex]));
     }
     return;
   }

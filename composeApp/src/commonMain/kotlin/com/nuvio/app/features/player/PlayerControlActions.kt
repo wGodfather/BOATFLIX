@@ -91,6 +91,7 @@ internal fun PlayerToolbar(
 internal fun PlayerControlActions(
     playbackSnapshot: PlayerPlaybackSnapshot,
     displayedPositionMs: Long,
+    endTimeLabel: String?,
     showRemainingTime: Boolean,
     onRuntimeClick: () -> Unit,
     metrics: PlayerLayoutMetrics,
@@ -232,12 +233,22 @@ internal fun PlayerControlActions(
                 ),
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                Text(
-                    text = formatPlaybackRuntime(displayedPositionMs, playbackSnapshot.durationMs, showRemainingTime),
-                    style = MaterialTheme.nuvioTypeScale.bodyMd.copy(fontSize = (metrics.timeSize.value + 2).sp),
-                    color = Color.White.copy(alpha = 0.9f),
-                    maxLines = 1,
-                )
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = formatPlaybackRuntime(displayedPositionMs, playbackSnapshot.durationMs, showRemainingTime),
+                        style = MaterialTheme.nuvioTypeScale.bodyMd.copy(fontSize = (metrics.timeSize.value + 2).sp),
+                        color = Color.White.copy(alpha = 0.9f),
+                        maxLines = 1,
+                    )
+                    if (endTimeLabel != null) {
+                        Text(
+                            text = endTimeLabel,
+                            style = MaterialTheme.nuvioTypeScale.labelSm.copy(fontSize = metrics.timeSize),
+                            color = Color.White.copy(alpha = 0.68f),
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
     }

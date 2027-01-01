@@ -19,6 +19,7 @@ import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.features.trakt.TraktPublicListSourceResolver
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,8 +55,13 @@ data class FolderTab(
     val error: String? = null,
     val isAllTab: Boolean = false,
 ) {
+    /** Not after an error: the list would ask again and again. The viewer's Retry goes on from there. */
     val canLoadMore: Boolean
-        get() = supportsPagination && nextSkip != null
+        get() = supportsPagination && nextSkip != null && error == null
+
+    /** False for a source whose addon is not installed: asking again cannot help there. */
+    val canRetry: Boolean
+        get() = error != null && (source?.isTmdb == true || source?.isTrakt == true || manifestUrl != null)
 }
 
 data class FolderDetailUiState(
@@ -79,6 +85,49 @@ data class FolderDetailUiState(
                 currentTab.canLoadMore
             }
         }
+
+    /** Why the list ends here although there is more; null when it does not, or when it is empty. */
+    val selectedTabLoadMoreError: String?
+        get() {
+            val currentTab = selectedTab ?: return null
+            val candidates = if (currentTab.isAllTab) tabs.filterNot(FolderTab::isAllTab) else listOf(currentTab)
+            return candidates.firstOrNull(FolderTab::canRetry)?.error.takeIf { currentTab.items.isNotEmpty() }
+        }
+
+    /** The "All" tab rebuilt from what the other tabs hold now. */
+    fun withRebuiltAllTab(): FolderDetailUiState {
+        if (!showAllTab) return this
+        val allTabIndex = tabs.indexOfFirst(FolderTab::isAllTab)
+        if (allTabIndex < 0) return this
+        val sourceTabs = tabs.filterNot(FolderTab::isAllTab)
+
+        // Round-robin merge
+        val merged = mutableListOf<MetaPreview>()
+        val seenKeys = mutableSetOf<String>()
+        val iterators = sourceTabs.map { it.items.iterator() }
+        var hasMore = true
+        while (hasMore) {
+            hasMore = false
+            for (iterator in iterators) {
+                if (iterator.hasNext()) {
+                    val item = iterator.next()
+                    if (seenKeys.add(item.stableKey())) {
+                        merged.add(item)
+                    }
+                    hasMore = true
+                }
+            }
+        }
+
+        val updatedTabs = tabs.toMutableList()
+        updatedTabs[allTabIndex] = updatedTabs[allTabIndex].copy(
+            items = merged,
+            isLoading = sourceTabs.any { it.isLoading },
+            isLoadingMore = sourceTabs.any { it.isLoadingMore },
+            error = sourceTabs.firstOrNull { it.error != null }?.error.takeIf { merged.isEmpty() },
+        )
+        return copy(tabs = updatedTabs)
+    }
 
     val selectedTabIsLoadingMore: Boolean
         get() {
@@ -250,7 +299,7 @@ object FolderDetailRepository {
     }
 
     fun selectTab(index: Int) {
-        _uiState.value = _uiState.value.copy(selectedTabIndex = index)
+        _uiState.update { it.copy(selectedTabIndex = index) }
     }
 
     fun clear() {
@@ -275,6 +324,18 @@ object FolderDetailRepository {
 
         if (selectedTab.canLoadMore && !selectedTab.isLoading && !selectedTab.isLoadingMore) {
             loadTabPage(current.selectedTabIndex, reset = false)
+        }
+    }
+
+    /** Asks again for the pages of the selected tab that could not be loaded. */
+    fun retrySelectedTab() {
+        val current = _uiState.value
+        val selectedTab = current.selectedTab ?: return
+        current.tabs.forEachIndexed { index, tab ->
+            val isMeant = if (selectedTab.isAllTab) !tab.isAllTab else index == current.selectedTabIndex
+            if (isMeant && tab.canRetry && !tab.isLoading && !tab.isLoadingMore) {
+                loadTabPage(index, reset = tab.nextSkip == null)
+            }
         }
     }
 
@@ -375,6 +436,7 @@ object FolderDetailRepository {
                 }
                 rebuildAllTab()
             }.onFailure { error ->
+                if (error is CancellationException) throw error
                 log.e(error) { "Failed to load source ${currentTab.catalogId}" }
                 val errorMessage = error.toUserMessage()
                 updateTab(index) { tab ->
@@ -391,43 +453,9 @@ object FolderDetailRepository {
         loadJobs[index] = job
     }
 
+    // Other tabs finish on other threads at the same time: always built from the latest state.
     private fun rebuildAllTab() {
-        val current = _uiState.value
-        if (!current.showAllTab) return
-        val sourceTabs = current.tabs.filter { !it.isAllTab }
-
-        // Round-robin merge
-        val merged = mutableListOf<MetaPreview>()
-        val seenKeys = mutableSetOf<String>()
-        val iterators = sourceTabs.map { it.items.iterator() }
-        var hasMore = true
-        while (hasMore) {
-            hasMore = false
-            for (iterator in iterators) {
-                if (iterator.hasNext()) {
-                    val item = iterator.next()
-                    if (seenKeys.add(item.stableKey())) {
-                        merged.add(item)
-                    }
-                    hasMore = true
-                }
-            }
-        }
-
-        val updatedTabs = current.tabs.toMutableList()
-        val allTabIndex = updatedTabs.indexOfFirst { it.isAllTab }
-        if (allTabIndex >= 0) {
-            val hasInitialLoads = sourceTabs.any { it.isLoading }
-            val hasLoadMore = sourceTabs.any { it.isLoadingMore }
-            val errorMessage = sourceTabs.firstOrNull { it.error != null }?.error
-            updatedTabs[allTabIndex] = updatedTabs[allTabIndex].copy(
-                items = merged,
-                isLoading = hasInitialLoads,
-                isLoadingMore = hasLoadMore,
-                error = errorMessage.takeIf { merged.isEmpty() },
-            )
-        }
-        _uiState.value = current.copy(tabs = updatedTabs)
+        _uiState.update(FolderDetailUiState::withRebuiltAllTab)
     }
 
     fun getCatalogSectionsForRows(): List<HomeCatalogSection> {

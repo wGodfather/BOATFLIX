@@ -75,7 +75,7 @@ private fun WatchProgressEntry.alignedWithProviderIds(
     return keyed.copy(parentMetaId = providerId, videoId = alignedVideoId)
 }
 
-private fun WatchProgressEntry.isSeriesItem(): Boolean =
+internal fun WatchProgressEntry.isSeriesItem(): Boolean =
     (seasonNumber != null && episodeNumber != null) || parentMetaType.isSeriesTypeForContinueWatching()
 
 private fun WatchProgressEntry.itemKey(): Triple<String, Int?, Int?> =

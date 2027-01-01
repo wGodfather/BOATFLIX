@@ -26,6 +26,16 @@ import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import kotlinx.coroutines.runBlocking
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_play
+import nuvio.composeapp.generated.resources.compose_action_pause
+import nuvio.composeapp.generated.resources.compose_player_seek_back_10
+import nuvio.composeapp.generated.resources.compose_player_seek_forward_10
+import nuvio.composeapp.generated.resources.v151_and_playback_channel
+import nuvio.composeapp.generated.resources.v151_and_playback_channel_description
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
 
 private const val SEEK_INTERVAL_MS = 10_000L
 private const val MAX_ARTWORK_DOWNLOAD_BYTES = 12 * 1024 * 1024
@@ -41,6 +51,17 @@ private data class AndroidNowPlayingMetadata(
     val subtitle: String?,
     val artworkUrl: String?,
 )
+
+/** The names of the buttons, which a screen reader speaks. Read once per player. */
+private class NowPlayingLabels {
+    val play by lazy { nowPlayingText(Res.string.action_play, "Play") }
+    val pause by lazy { nowPlayingText(Res.string.compose_action_pause, "Pause") }
+    val rewind by lazy { nowPlayingText(Res.string.compose_player_seek_back_10, "Seek backward 10 seconds") }
+    val forward by lazy { nowPlayingText(Res.string.compose_player_seek_forward_10, "Seek forward 10 seconds") }
+}
+
+private fun nowPlayingText(resource: StringResource, fallback: String): String =
+    runCatching { runBlocking { getString(resource) } }.getOrDefault(fallback)
 
 internal class AndroidPlayerNowPlayingController(
     context: Context,
@@ -83,6 +104,7 @@ internal class AndroidPlayerNowPlayingController(
         buildContentIntent(appContext)?.let(::setSessionActivity)
     }
 
+    private val labels = NowPlayingLabels()
     private var metadata: AndroidNowPlayingMetadata? = null
     private var snapshot = PlayerPlaybackSnapshot()
     private var artworkArt: Bitmap? = null
@@ -90,6 +112,7 @@ internal class AndroidPlayerNowPlayingController(
     private var artworkDisplayIcon: Bitmap? = null
     private var artworkNotificationIcon: Bitmap? = null
     private var released = false
+    private var suspended = false
     private var lastPublishedPositionMs = Long.MIN_VALUE
     private var lastPublishedDurationMs = Long.MIN_VALUE
     private var lastPublishedPlaying: Boolean? = null
@@ -123,7 +146,7 @@ internal class AndroidPlayerNowPlayingController(
 
             val artworkChanged = metadata?.artworkUrl != normalized.artworkUrl
             metadata = normalized
-            mediaSession.isActive = true
+            mediaSession.isActive = !suspended
 
             if (artworkChanged) {
                 artworkArt = null
@@ -152,6 +175,20 @@ internal class AndroidPlayerNowPlayingController(
             if (durationChanged) publishMetadata()
             publishPlaybackState(force = false)
             if (playingChanged || loadingChanged || endedChanged) publishNotification()
+        }
+    }
+
+    /**
+     * The app paused the player because its screen went away. Until it is back there is no notification and no headset
+     * button: the service behind them would keep a paused torrent running.
+     */
+    fun setSuspended(value: Boolean) {
+        runOnMain {
+            if (released || suspended == value) return@runOnMain
+            suspended = value
+            if (metadata == null) return@runOnMain
+            mediaSession.isActive = !value
+            if (value) PlayerNowPlayingService.hide(appContext) else publishNotification()
         }
     }
 
@@ -285,7 +322,7 @@ internal class AndroidPlayerNowPlayingController(
     }
 
     private fun publishNotification() {
-        if (!AppFeaturePolicy.mediaPlaybackForegroundServiceEnabled) return
+        if (!AppFeaturePolicy.mediaPlaybackForegroundServiceEnabled || suspended) return
         val currentMetadata = metadata ?: return
         val notification = buildNotification(
             context = appContext,
@@ -293,6 +330,7 @@ internal class AndroidPlayerNowPlayingController(
             metadata = currentMetadata,
             snapshot = snapshot,
             artwork = artworkNotificationIcon?.takeIf { !it.isRecycled },
+            labels = labels,
         )
         PlayerNowPlayingService.publish(appContext, notification)
     }
@@ -366,10 +404,10 @@ internal fun createNotificationChannel(context: Context) {
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
     val channel = NotificationChannel(
         NOW_PLAYING_CHANNEL_ID,
-        "Playback",
+        nowPlayingText(Res.string.v151_and_playback_channel, "Playback"),
         NotificationManager.IMPORTANCE_LOW,
     ).apply {
-        description = "Media playback controls"
+        description = nowPlayingText(Res.string.v151_and_playback_channel_description, "Media playback controls")
         setSound(null, null)
         enableVibration(false)
         setShowBadge(false)
@@ -384,6 +422,7 @@ private fun buildNotification(
     metadata: AndroidNowPlayingMetadata,
     snapshot: PlayerPlaybackSnapshot,
     artwork: Bitmap?,
+    labels: NowPlayingLabels,
 ): Notification {
     val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         Notification.Builder(context, NOW_PLAYING_CHANNEL_ID)
@@ -395,13 +434,13 @@ private fun buildNotification(
     val playPauseAction = if (snapshot.isPlaying) {
         Notification.Action.Builder(
             android.R.drawable.ic_media_pause,
-            "Pause",
+            labels.pause,
             buildActionIntent(context, ACTION_PAUSE, 2),
         ).build()
     } else {
         Notification.Action.Builder(
             android.R.drawable.ic_media_play,
-            "Play",
+            labels.play,
             buildActionIntent(context, ACTION_PLAY, 2),
         ).build()
     }
@@ -420,7 +459,7 @@ private fun buildNotification(
         .addAction(
             Notification.Action.Builder(
                 android.R.drawable.ic_media_rew,
-                "Rewind 10 seconds",
+                labels.rewind,
                 buildActionIntent(context, ACTION_REWIND, 1),
             ).build(),
         )
@@ -428,7 +467,7 @@ private fun buildNotification(
         .addAction(
             Notification.Action.Builder(
                 android.R.drawable.ic_media_ff,
-                "Forward 10 seconds",
+                labels.forward,
                 buildActionIntent(context, ACTION_FAST_FORWARD, 3),
             ).build(),
         )

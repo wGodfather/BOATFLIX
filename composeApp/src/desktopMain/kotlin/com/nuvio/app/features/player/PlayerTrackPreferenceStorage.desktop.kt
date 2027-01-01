@@ -16,6 +16,7 @@ internal actual object PlayerTrackPreferenceStorage {
     private const val audioNameKey = "audio_name"
     private const val audioTrackIdKey = "audio_track_id"
     private const val subtitleDelayMsKey = "subtitle_delay_ms"
+    private const val playbackSpeedKey = "playback_speed"
     private val store = DesktopStorage.store("nuvio_player_track_preferences")
 
     actual fun load(contentId: String): PersistedPlayerTrackPreference? {
@@ -76,6 +77,16 @@ internal actual object PlayerTrackPreferenceStorage {
             scopedKey(subtitleDelayMsKey, id),
             delayMs.coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS),
         )
+    }
+
+    actual fun loadPlaybackSpeed(contentId: String): Float? {
+        val id = contentId.normalizedStorageId() ?: return null
+        return store.getFloat(scopedKey(playbackSpeedKey, id))
+    }
+
+    actual fun savePlaybackSpeed(contentId: String, speed: Float?) {
+        val key = scopedKey(playbackSpeedKey, contentId.normalizedStorageId() ?: return)
+        if (speed == null) store.remove(key) else store.putFloat(key, speed)
     }
 
     private fun loadString(field: String, contentId: String): String? =

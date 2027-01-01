@@ -52,6 +52,19 @@ class AppUpdaterController internal constructor(
     private val scope: CoroutineScope,
     private val preferences: UpdatePreferences = UpdatePreferences.shared,
     private val fetchUpdate: suspend (UpdateChannel) -> Result<AppUpdate> = AppUpdaterRepository::getLatestChannelUpdate,
+    private val downloadAsset: suspend (
+        update: AppUpdate,
+        onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
+    ) -> Result<String> = { update, onProgress ->
+        AppUpdaterPlatform.downloadUpdateAsset(
+            assetUrl = update.assetUrl,
+            assetName = update.assetName,
+            checksumsUrl = update.checksumsUrl,
+            checksumsSignatureUrl = update.checksumsSignatureUrl,
+            expectedSizeBytes = update.assetSizeBytes,
+            onProgress = onProgress,
+        )
+    },
 ) {
     private val _uiState = MutableStateFlow(AppUpdaterUiState(updateChannel = preferences.channel.value))
     val uiState: StateFlow<AppUpdaterUiState> = _uiState.asStateFlow()
@@ -60,6 +73,9 @@ class AppUpdaterController internal constructor(
     private var updateCheckJob: Job? = null
     private var downloadJob: Job? = null
     private var failedInstallCode: Int? = null
+
+    /** While a film is open a finished download is only offered: installing closes the app or covers it. */
+    internal var playerOpen: Boolean = false
     private val log = Logger.withTag("AppUpdater")
 
     init {
@@ -237,13 +253,7 @@ class AppUpdaterController internal constructor(
                 )
             }
 
-            val result = AppUpdaterPlatform.downloadUpdateAsset(
-                assetUrl = update.assetUrl,
-                assetName = update.assetName,
-                checksumsUrl = update.checksumsUrl,
-                checksumsSignatureUrl = update.checksumsSignatureUrl,
-                expectedSizeBytes = update.assetSizeBytes,
-            ) { downloadedBytes, totalBytes ->
+            val result = downloadAsset(update) { downloadedBytes, totalBytes ->
                 downloadContext.ensureActive()
                 val progress = if (totalBytes != null && totalBytes > 0L) {
                     (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
@@ -269,7 +279,7 @@ class AppUpdaterController internal constructor(
                         errorMessage = null,
                     )
                 }
-                installDownloadedUpdate()
+                if (!playerOpen) installDownloadedUpdate()
             }.onFailure { error ->
                 log.w(error) { "Update download failed" }
                 _uiState.update { state ->

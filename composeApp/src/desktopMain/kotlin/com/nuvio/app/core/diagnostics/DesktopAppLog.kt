@@ -24,6 +24,7 @@ internal object DesktopDiagnostics {
             )
         }
         DiagnosticsExport.install(DesktopDiagnosticsExporter)
+        PlaybackCheck.install(DesktopPlaybackCheckProbe)
     }
 }
 

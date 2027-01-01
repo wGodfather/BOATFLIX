@@ -25,8 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.BasicAlertDialog
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.core.ui.rememberTvTextFieldGate
 import com.nuvio.app.core.ui.tvInitialFocus
+import com.nuvio.app.core.ui.tvSliderVerticalNavigation
 import com.nuvio.app.core.ui.tvTextFieldContainer
 import com.nuvio.app.core.ui.tvTextFieldInner
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -260,10 +262,14 @@ private fun SettingsSliderRow(
                 thumbColor = MaterialTheme.colorScheme.primary,
                 activeTrackColor = MaterialTheme.colorScheme.primary,
             ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().tvSliderVerticalNavigation(),
         )
     }
 }
+
+/** Enough to recognise a stored key without putting all of it on the screen. */
+internal fun maskedKey(key: String): String =
+    if (key.length > 8) "••••" + key.takeLast(4) else "•".repeat(key.length)
 
 @Composable
 private fun subtitleColorLabel(color: Color): String {
@@ -451,7 +457,8 @@ private fun PlaybackSettingsSection(
                         )
                     }
                 }
-                if (!isDesktop) {
+                // A remote has no touch surface to swipe or hold.
+                if (!isDesktop && !TvMode.isTv) {
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_playback_touch_gestures),
@@ -904,7 +911,7 @@ private fun PlaybackSettingsSection(
                             thumbColor = MaterialTheme.colorScheme.primary,
                             activeTrackColor = MaterialTheme.colorScheme.primary,
                         ),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().tvSliderVerticalNavigation(),
                     )
                 }
                 SettingsGroupDivider(isTablet = isTablet)
@@ -1174,7 +1181,7 @@ private fun PlaybackSettingsSection(
                     val notSetLabel = stringResource(Res.string.settings_playback_not_set)
                     SettingsNavigationRow(
                         title = stringResource(Res.string.settings_playback_introdb_api_key),
-                        description = autoPlayPlayerSettings.introDbApiKey.ifBlank { notSetLabel },
+                        description = maskedKey(autoPlayPlayerSettings.introDbApiKey).ifBlank { notSetLabel },
                         isTablet = isTablet,
                         onClick = { showIntroDbApiKeyDialog = true },
                     )
@@ -1302,7 +1309,7 @@ private fun PlaybackSettingsSection(
                                     thumbColor = MaterialTheme.colorScheme.primary,
                                     activeTrackColor = MaterialTheme.colorScheme.primary,
                                 ),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().tvSliderVerticalNavigation(),
                             )
                         }
                     }
@@ -1355,7 +1362,7 @@ private fun PlaybackSettingsSection(
                                     thumbColor = MaterialTheme.colorScheme.primary,
                                     activeTrackColor = MaterialTheme.colorScheme.primary,
                                 ),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().tvSliderVerticalNavigation(),
                             )
                         }
                     }
@@ -1598,7 +1605,12 @@ private fun PlaybackSettingsSection(
             options = AndroidLibmpvVideoOutput.entries,
             selected = androidLibmpvVideoOutput,
             label = { it.label },
-            description = { it.description },
+            description = { output ->
+                when (output) {
+                    AndroidLibmpvVideoOutput.GpuNext -> stringResource(Res.string.v151_set_libmpv_gpu_next_description)
+                    AndroidLibmpvVideoOutput.Gpu -> stringResource(Res.string.v151_set_libmpv_gpu_description)
+                }
+            },
             onSelect = {
                 PlayerSettingsRepository.setAndroidLibmpvVideoOutput(it)
                 showLibmpvVideoOutputDialog = false

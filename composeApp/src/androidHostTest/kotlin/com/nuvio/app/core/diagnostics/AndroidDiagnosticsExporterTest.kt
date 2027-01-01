@@ -6,11 +6,13 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.core.content.FileProvider
 import com.nuvio.app.R
+import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.features.downloads.PortableFileProviderRoots
 import com.nuvio.app.features.downloads.forgetFileProviderRoots
 import java.io.File
 import java.util.zip.ZipFile
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
@@ -20,13 +22,35 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], shadows = [PortableFileProviderRoots::class])
 class AndroidDiagnosticsExporterTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @After
+    fun leaveTvMode() {
+        TvMode.isTv = false
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun aTvSavesTheArchiveInsteadOfOpeningAnEmptyShareSheet(): Unit = runBlocking {
+        TvMode.isTv = true
+        val application = RuntimeEnvironment.getApplication()
+        val exporter = AndroidDiagnosticsExporter(application, DiagnosticsFileLog(File(temporary.root, "logs")))
+        assertFalse(exporter.opensShareSheet)
+
+        val path = exporter.export(exporter.chooseTarget("Export diagnostics"))
+
+        assertNull(shadowOf(application).nextStartedActivity)
+        assertEquals(application.getExternalFilesDir(null), File(path).parentFile)
+        ZipFile(path).use { zip -> assertNotNull(zip.getEntry("info.txt")) }
+    }
 
     @Test
     fun exportOpensTheShareSheetWithAReadableArchiveOfTheLog(): Unit = runBlocking {

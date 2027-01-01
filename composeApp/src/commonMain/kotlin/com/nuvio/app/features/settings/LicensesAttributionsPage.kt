@@ -24,13 +24,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
+import com.nuvio.app.core.ui.rememberLinkOpener
 import com.nuvio.app.features.cloud.PremiumizeCloudLibraryPosterUrl
 import com.nuvio.app.features.cloud.TorboxCloudLibraryPosterUrl
 import com.nuvio.app.features.cloud.cloudLibraryDisplayArtworkUrl
@@ -185,7 +185,7 @@ private fun AttributionRow(
     item: AttributionItem,
     isTablet: Boolean,
 ) {
-    val uriHandler = LocalUriHandler.current
+    val openLink = rememberLinkOpener()
     val title = stringResource(item.titleRes)
     LinkedPlainRow(
         title = title,
@@ -213,7 +213,7 @@ private fun AttributionRow(
             }
             else -> null
         },
-        onOpen = { uriHandler.openUri(item.link) },
+        onOpen = { openLink(item.link) },
     )
 }
 
@@ -222,7 +222,7 @@ private fun LicenseRow(
     item: LicenseItem,
     isTablet: Boolean,
 ) {
-    val uriHandler = LocalUriHandler.current
+    val openLink = rememberLinkOpener()
     val itemBody = stringResource(item.bodyRes)
     val itemLicense = stringResource(item.licenseRes)
     val body = buildString {
@@ -235,7 +235,7 @@ private fun LicenseRow(
         body = body,
         link = item.link,
         isTablet = isTablet,
-        onOpen = { uriHandler.openUri(item.link) },
+        onOpen = { openLink(item.link) },
     )
 }
 

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v151_label_series">Series</string>
+    <string name="v151_status_released">Released</string>
+    <string name="v151_status_returning">Returning Series</string>
+    <string name="v151_status_ended">Ended</string>
+    <string name="v151_status_canceled">Canceled</string>
+    <string name="v151_status_in_production">In Production</string>
+    <string name="v151_status_post_production">Post Production</string>
+    <string name="v151_status_planned">Planned</string>
+    <string name="v151_status_rumored">Rumored</string>
+    <string name="v151_status_upcoming">Upcoming</string>
+    <string name="v151_status_not_yet_aired">Not yet aired</string>
+</resources>

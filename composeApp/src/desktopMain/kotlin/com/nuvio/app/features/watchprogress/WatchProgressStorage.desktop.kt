@@ -9,6 +9,11 @@ internal actual object WatchProgressStorage {
         store.getString("watch_progress_$profileId")
 
     actual fun savePayload(profileId: Int, payload: String) {
-        store.putString("watch_progress_$profileId", payload)
+        store.putStringOrThrow("watch_progress_$profileId", payload)
+    }
+
+    actual fun keepDamagedPayload(profileId: Int, payload: String) {
+        val key = "watch_progress_damaged_$profileId"
+        if (!store.contains(key)) store.putString(key, payload)
     }
 }

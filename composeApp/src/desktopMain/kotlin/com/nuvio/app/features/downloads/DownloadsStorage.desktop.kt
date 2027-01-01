@@ -14,15 +14,15 @@ private const val DownloadSettingsKey = "download_settings"
 internal actual object DownloadsStorage {
     private val store = DesktopStorage.store(DownloadsStoreName)
 
-    actual fun loadPayload(): String? =
-        store.getString(ProfileScopedKey.of("downloads"))
+    actual fun loadPayload(profileId: Int): String? =
+        store.getString(ProfileScopedKey.of("downloads", profileId))
 
-    actual fun savePayload(payload: String) {
-        store.putString(ProfileScopedKey.of("downloads"), payload)
+    actual fun savePayload(profileId: Int, payload: String) {
+        store.putString(ProfileScopedKey.of("downloads", profileId), payload)
     }
 
-    actual fun backupUnreadablePayload(payload: String) {
-        backupUnreadableDownloadsPayload(store, ProfileScopedKey.of("downloads"), payload) { line ->
+    actual fun backupUnreadablePayload(profileId: Int, payload: String) {
+        backupUnreadableDownloadsPayload(store, ProfileScopedKey.of("downloads", profileId), payload) { line ->
             DesktopDiagnosticsLog.append("downloads.log", line)
         }
     }

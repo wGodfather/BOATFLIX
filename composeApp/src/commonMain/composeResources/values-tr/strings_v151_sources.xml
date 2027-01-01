@@ -1,0 +1,17 @@
+<resources>
+    <string name="v151_sources_debrid_unauthorized">%1$s isteği reddetti. Hesabı Ayarlar'dan yeniden bağlayın.</string>
+    <string name="v151_sources_debrid_limit">%1$s kullanım sınırına ulaşıldı. Bir süre bekleyip yeniden deneyin.</string>
+    <string name="v151_sources_debrid_not_cached">Bu kaynak %1$s üzerinde hazır değil.</string>
+    <string name="v151_sources_debrid_file_missing">Aranan video bu kaynağın içinde bulunamadı.</string>
+    <string name="v151_sources_torrent_instead_title">Torrent ağı üzerinden oynatılsın mı?</string>
+    <string name="v151_sources_torrent_instead_message">%1$s\n\nBu kaynak doğrudan torrent ağı üzerinden de oynatılabilir. Bu durumda ağdaki diğer kişiler IP adresinizi görebilir.</string>
+    <string name="v151_sources_torrent_instead_confirm">Oynat</string>
+    <string name="v151_sources_filtered_not_cached">Debrid hizmetinde hazır değil: %1$d</string>
+    <plurals name="v151_sources_hidden">
+        <item quantity="one">%1$d kaynak gizlendi</item>
+        <item quantity="other">%1$d kaynak gizlendi</item>
+    </plurals>
+    <string name="v151_sources_hidden_section">Gizlenen kaynaklar</string>
+    <string name="v151_sources_non_torrent_hint">Açtıktan sonra açık kalır. Ayarlar, Yayınlar bölümünden değiştirebilirsiniz.</string>
+    <string name="v151_sources_same_release">Son izlenenle aynı sürüm</string>
+</resources>

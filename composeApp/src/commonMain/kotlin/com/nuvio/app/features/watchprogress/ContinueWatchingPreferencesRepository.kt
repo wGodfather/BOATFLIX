@@ -152,6 +152,14 @@ object ContinueWatchingPreferencesRepository {
         persist()
     }
 
+    fun removeDismissedNextUpKeys(keys: Set<String>) {
+        ensureLoaded()
+        val remaining = _uiState.value.dismissedNextUpKeys - keys
+        if (remaining == _uiState.value.dismissedNextUpKeys) return
+        _uiState.value = _uiState.value.copy(dismissedNextUpKeys = remaining)
+        persist()
+    }
+
     fun setShowResumePromptOnLaunch(enabled: Boolean) {
         ensureLoaded()
         _uiState.value = _uiState.value.copy(showResumePromptOnLaunch = enabled)

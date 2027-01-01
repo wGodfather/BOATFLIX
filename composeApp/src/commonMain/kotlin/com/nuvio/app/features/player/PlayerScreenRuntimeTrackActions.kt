@@ -16,6 +16,12 @@ internal val PlayerScreenRuntime.addonSubtitleFetchKey: String?
         videoId = activeVideoId,
     )
 
+internal val PlayerScreenRuntime.subtitleFetchHint: SubtitleFetchHint
+    get() = resolveSubtitleFetchHint(
+        hasSubtitleAddon = addonSubtitleFetchKey != null,
+        noneFound = addonSubtitlesNoneFound,
+    )
+
 internal val PlayerScreenRuntime.visibleAddonSubtitles: List<AddonSubtitle>
     get() {
         val filtered = filterAddonSubtitlesForSettings(
@@ -89,6 +95,33 @@ internal fun PlayerScreenRuntime.persistAddonSubtitlePreference(subtitle: AddonS
             subtitleIsForced = null,
         )
     }
+}
+
+/** The viewer's own choice, -1 turns subtitles off: the automatic selection must not replace it afterwards. */
+internal fun PlayerScreenRuntime.selectBuiltInSubtitle(index: Int) {
+    val wasCustom = useCustomSubtitles
+    isUserExplicitSubtitleSelection = true
+    preferredSubtitleSelectionApplied = true
+    selectedSubtitleIndex = index
+    selectedAddonSubtitleId = null
+    useCustomSubtitles = false
+    persistInternalSubtitlePreference(subtitleTracks.firstOrNull { it.index == index })
+    if (wasCustom) {
+        playerController?.clearExternalSubtitleAndSelect(index)
+    } else {
+        playerController?.selectSubtitleTrack(index)
+    }
+}
+
+/** The viewer's own choice of an addon subtitle; see [selectBuiltInSubtitle]. */
+internal fun PlayerScreenRuntime.selectAddonSubtitle(addon: AddonSubtitle) {
+    isUserExplicitSubtitleSelection = true
+    selectedAddonSubtitleId = addon.selectionKey
+    selectedSubtitleIndex = -1
+    useCustomSubtitles = true
+    preferredSubtitleSelectionApplied = true
+    persistAddonSubtitlePreference(addon)
+    playerController?.setSubtitleUri(addon.url)
 }
 
 internal fun PlayerScreenRuntime.restorePersistedTrackPreferenceIfNeeded(): Boolean {

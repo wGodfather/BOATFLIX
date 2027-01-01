@@ -44,7 +44,8 @@ internal data class SettingsBackupFeature(
 /**
  * The groups a backup carries. Same keys as the account sync blob, except
  * `custom_poster_url_pattern`, which is left out because poster service URLs
- * usually embed a personal API key.
+ * usually embed a personal API key. The last two are not in that blob: the Home layout has its own
+ * sync and the P2P settings have none. An app that does not know a group ignores it.
  */
 internal val SettingsBackupFeatures: List<SettingsBackupFeature> = listOf(
     SettingsBackupFeature("theme_settings", SettingsBackupValueType.OBJECT),
@@ -62,6 +63,8 @@ internal val SettingsBackupFeatures: List<SettingsBackupFeature> = listOf(
     SettingsBackupFeature("trakt_settings_payload", SettingsBackupValueType.STRING),
     SettingsBackupFeature("trakt_comments_settings", SettingsBackupValueType.OBJECT),
     SettingsBackupFeature("notifications_settings", SettingsBackupValueType.OBJECT),
+    SettingsBackupFeature(HOME_LAYOUT_FEATURE_KEY, SettingsBackupValueType.STRING),
+    SettingsBackupFeature(P2P_FEATURE_KEY, SettingsBackupValueType.OBJECT),
 )
 
 /** Groups whose entries are not `{type,value}` sync entries but plain values. */
@@ -173,7 +176,9 @@ private fun sanitizeFeatureValue(feature: SettingsBackupFeature, value: JsonElem
         SettingsBackupValueType.STRING -> {
             val primitive = value as? JsonPrimitive ?: return null
             if (!primitive.isString) return null
-            sanitizeStringPayload(primitive.content)?.let(::JsonPrimitive)
+            sanitizeStringPayload(primitive.content)
+                ?.let { if (feature.key == HOME_LAYOUT_FEATURE_KEY) homeLayoutForBackup(it) else it }
+                ?.let(::JsonPrimitive)
         }
     }
 
@@ -274,6 +279,12 @@ internal fun mergeSettingsForRestore(current: JsonObject, backup: JsonObject): J
                     val base = currentValue as? JsonObject ?: JsonObject(emptyMap())
                     JsonObject(base + (backupValue as JsonObject))
                 }
+                feature.key == HOME_LAYOUT_FEATURE_KEY -> JsonPrimitive(
+                    mergeHomeLayouts(
+                        current = (currentValue as? JsonPrimitive)?.content.orEmpty(),
+                        backup = (backupValue as JsonPrimitive).content,
+                    ),
+                )
                 else -> backupValue
             }
             merged?.let { put(feature.key, it) }

@@ -41,6 +41,18 @@ internal fun tmdbImageUrlForDisplayWidth(imageUrl: String, displayWidthPx: Int?)
     return TMDB_IMAGE_BASE + wantedSize + path
 }
 
+/** [imageUrl] at every TMDB size, itself first; other addresses have no variants. */
+internal fun tmdbImageUrlVariants(imageUrl: String): Set<String> {
+    val sizeEnd = if (imageUrl.startsWith(TMDB_IMAGE_BASE)) imageUrl.indexOf('/', TMDB_IMAGE_BASE.length) else -1
+    if (sizeEnd < 0) return setOf(imageUrl)
+    val path = imageUrl.substring(sizeEnd)
+    return buildSet {
+        add(imageUrl)
+        TmdbWidthSizesPx.forEach { width -> add(TMDB_IMAGE_BASE + "w" + width + path) }
+        add(TMDB_IMAGE_BASE + TMDB_ORIGINAL_SIZE + path)
+    }
+}
+
 private fun tmdbSizeSegmentWidth(size: String): Int? = when {
     size == TMDB_ORIGINAL_SIZE -> Int.MAX_VALUE
     size.startsWith('w') -> size.substring(1).toIntOrNull()?.takeIf { it > 0 }

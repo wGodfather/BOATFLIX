@@ -184,6 +184,32 @@ class CloudLibraryStoreTest {
     }
 
     @Test
+    fun `an old playback url is asked for again`() {
+        val provider = cloudProvider(id = "torbox", name = "TorBox")
+        val item = cloudItem(provider, "29773238")
+        val file = item.playableFiles.single()
+        val state = CloudLibraryUiState(
+            isLoaded = true,
+            providers = listOf(CloudLibraryProviderState(provider = provider, items = listOf(item))),
+        )
+        val url = "https://resolved.example/movie.mkv"
+        fun CloudLibraryUiState.file() = items.single().playableFiles.single()
+
+        val resolved = state.withResolvedPlaybackUrl(item, file, url, nowMs = 1_000L)
+        val limit = 1_000L + CLOUD_PLAYBACK_URL_MAX_AGE_MS
+        assertEquals(url, resolved.file().withoutOldPlaybackUrl(listedAtMs = 0L, nowMs = limit).playbackUrl)
+        assertEquals(null, resolved.file().withoutOldPlaybackUrl(listedAtMs = 0L, nowMs = limit + 1).playbackUrl)
+        // Playing it again does not make the link younger.
+        val playedAgain = resolved.withResolvedPlaybackUrl(item, resolved.file(), url, nowMs = limit)
+        assertEquals(null, playedAgain.file().withoutOldPlaybackUrl(listedAtMs = 0L, nowMs = limit + 1).playbackUrl)
+        // A link that came with the listing is as old as the listing; without a file id it is all there is.
+        val listed = file.copy(id = "7", playbackUrl = url)
+        assertEquals(url, listed.withoutOldPlaybackUrl(listedAtMs = 1_000L, nowMs = limit).playbackUrl)
+        assertEquals(null, listed.withoutOldPlaybackUrl(listedAtMs = 1_000L, nowMs = limit + 1).playbackUrl)
+        assertEquals(url, listed.copy(id = null).withoutOldPlaybackUrl(listedAtMs = 1_000L, nowMs = limit + 1).playbackUrl)
+    }
+
+    @Test
     fun `provider poster urls are mapped for cloud services`() {
         assertEquals(
             TorboxCloudLibraryPosterUrl,

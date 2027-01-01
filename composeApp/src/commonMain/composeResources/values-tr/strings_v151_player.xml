@@ -1,0 +1,10 @@
+<resources>
+    <string name="v151_player_torrent_start_failed">Torrent başlatılamadı. Yeniden deneyin veya başka bir kaynak seçin.</string>
+    <string name="v151_player_torrent_failed">Torrent beklenmedik şekilde durdu. Yeniden deneyin veya başka bir kaynak seçin.</string>
+    <string name="v151_player_buffered_status">%1$s sn hazır · %2$s · %3$s</string>
+    <string name="v151_player_no_subtitle_addon">Yüklü bir altyazı eklentisi yok. Eklentiler sayfasından ekleyebilirsiniz.</string>
+    <string name="v151_player_subtitles_none_found">Altyazı bulunamadı. Yeniden denemek için dokunun.</string>
+    <string name="v151_player_ends_at">Bitiş %1$s</string>
+    <string name="v151_player_intro_times_invalid">Başlangıç ve bitiş zamanlarını kontrol edin.</string>
+    <string name="v151_player_intro_submit_failed">Zamanlar gönderilemedi. Yeniden deneyin.</string>
+</resources>

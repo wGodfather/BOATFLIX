@@ -55,11 +55,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -100,6 +102,7 @@ import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import com.nuvio.app.core.ui.TrackingListPickerDialog
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.rememberHeroStretchState
+import com.nuvio.app.core.ui.rememberPictureInMemory
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import com.nuvio.app.features.details.components.DetailActionButtons
@@ -151,7 +154,6 @@ import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watched.previousReleasedEpisodesBefore
 import com.nuvio.app.features.watched.releasedPlayableEpisodes
 import com.nuvio.app.features.watched.releasedEpisodesForSeason
-import com.nuvio.app.features.watched.watchedItemKey
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
@@ -171,8 +173,8 @@ import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.core.ui.tvFocusDown
 import com.nuvio.app.core.ui.tvFocusIndicationOrNull
 
-private val watchedMarkerDiagnosticLog = Logger.withTag("WatchedMarkerDiag")
 private val commentsLog = Logger.withTag("MetaDetailsComments")
+private const val DetailLoadingHintDelayMillis = 700L
 private const val DetailScrolledBackgroundDefaultMaxAlpha = 0.86f
 private const val DetailScrolledBackgroundCinematicMaxAlpha = 0.36f
 private const val DetailScrolledBackgroundFadeHeroFraction = 0.75f
@@ -200,6 +202,7 @@ fun MetaDetailsScreen(
     onPlay: ((type: String, videoId: String, parentMetaId: String, parentMetaType: String, title: String, logo: String?, poster: String?, background: String?, seasonNumber: Int?, episodeNumber: Int?, episodeTitle: String?, episodeThumbnail: String?, pauseDescription: String?, resumePositionMs: Long?) -> Unit)? = null,
     onPlayManually: ((type: String, videoId: String, parentMetaId: String, parentMetaType: String, title: String, logo: String?, poster: String?, background: String?, seasonNumber: Int?, episodeNumber: Int?, episodeTitle: String?, episodeThumbnail: String?, pauseDescription: String?, resumePositionMs: Long?) -> Unit)? = null,
     onOpenMeta: ((MetaPreview) -> Unit)? = null,
+    onPosterLongClick: ((MetaPreview) -> Unit)? = null,
     onCastClick: ((MetaPerson, String?) -> Unit)? = null,
     onCompanyClick: ((MetaCompany, String) -> Unit)? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
@@ -207,8 +210,16 @@ fun MetaDetailsScreen(
     modifier: Modifier = Modifier,
 ) {
     val uiState by MetaDetailsRepository.uiState.collectAsStateWithLifecycle()
-    val displayedMeta = uiState.meta?.takeIf { it.type == type && it.id == id }
-        ?: MetaDetailsRepository.peek(type, id)
+    val requestKey = "$type:$id"
+    val displayedMeta = if (uiState.requestKey == requestKey && (uiState.isLoading || uiState.meta != null)) {
+        uiState.meta
+    } else {
+        uiState.meta?.takeIf { it.type == type && it.id == id } ?: MetaDetailsRepository.peek(type, id)
+    }
+    // Until the title is loaded the page shows what the list knew about it: the picture, the title and the text.
+    val previewMeta = remember(type, id) { DetailsPreviewStore.find(type, id)?.toPreviewDetails() }
+    val pageMeta = displayedMeta ?: previewMeta
+    val isPreview = displayedMeta == null
     val metaScreenSettingsUiState by remember {
         MetaScreenSettingsRepository.ensureLoaded()
         MetaScreenSettingsRepository.uiState
@@ -242,8 +253,10 @@ fun MetaDetailsScreen(
         WatchProgressRepository.ensureLoaded()
         WatchProgressRepository.uiState
     }.collectAsStateWithLifecycle()
-    val progressByVideoId = remember(watchProgressUiState.entries, id) {
-        watchProgressUiState.byVideoIdForContent(id)
+    // Progress is stored under the id of the loaded title, which can differ from the one the page was opened with.
+    val progressContentId = pageMeta?.id ?: id
+    val progressByVideoId = remember(watchProgressUiState.entries, progressContentId) {
+        watchProgressUiState.byVideoIdForContent(progressContentId)
     }
     val playerSettingsUiState by remember {
         PlayerSettingsRepository.ensureLoaded()
@@ -279,60 +292,6 @@ fun MetaDetailsScreen(
     val trackingListsUpdateFailedMessage = stringResource(Res.string.tracking_lists_update_failed)
     var episodeImdbRatings by remember(type, id) { mutableStateOf<Map<Pair<Int, Int>, Double>>(emptyMap()) }
     var deferredMetaWorkAllowed by remember(type, id) { mutableStateOf(false) }
-
-    LaunchedEffect(
-        displayedMeta?.id,
-        displayedMeta?.type,
-        displayedMeta?.name,
-        displayedMeta?.videos,
-        watchedUiState.items,
-        watchedUiState.isLoaded,
-        watchedUiState.hasLoadedRemoteItems,
-        fullyWatchedSeriesKeys,
-        watchProgressUiState.entries,
-        trackingSettingsUiState.watchProgressSource,
-    ) {
-        val meta = displayedMeta ?: return@LaunchedEffect
-        val posterKey = watchedItemKey(meta.type, meta.id)
-        val expectedEpisodeKeys = meta.videos.map { episode ->
-            watchedItemKey(meta.type, meta.id, episode.season, episode.episode)
-        }
-        val matchedEpisodeKeys = expectedEpisodeKeys.filter(watchedUiState.watchedKeys::contains)
-        val completedProgressMatches = meta.videos.count { episode ->
-            val videoId = buildPlaybackVideoId(
-                parentMetaId = meta.id,
-                seasonNumber = episode.season,
-                episodeNumber = episode.episode,
-                fallbackVideoId = episode.id,
-            )
-            progressByVideoId[videoId]?.isEffectivelyCompleted == true
-        }
-        val directItemKeys = watchedUiState.items
-            .asSequence()
-            .filter { item -> item.id == meta.id }
-            .take(10)
-            .joinToString(separator = ",") { item ->
-                watchedItemKey(item.type, item.id, item.season, item.episode)
-            }
-        val titleCandidateKeys = watchedUiState.items
-            .asSequence()
-            .filter { item -> item.name.equals(meta.name, ignoreCase = true) }
-            .take(10)
-            .joinToString(separator = ",") { item ->
-                watchedItemKey(item.type, item.id, item.season, item.episode)
-            }
-        watchedMarkerDiagnosticLog.i {
-            "marker state requestedSource=${trackingSettingsUiState.watchProgressSource} " +
-                "content=${meta.type}:${meta.id} repositoryLoaded=${watchedUiState.isLoaded} " +
-                "remoteLoaded=${watchedUiState.hasLoadedRemoteItems} repositoryItems=${watchedUiState.items.size} " +
-                "posterKey=$posterKey posterInWatched=${posterKey in watchedUiState.watchedKeys} " +
-                "posterInFullyWatched=${posterKey in fullyWatchedSeriesKeys} videos=${meta.videos.size} " +
-                "episodeMarkerMatches=${matchedEpisodeKeys.size} completedProgressMatches=$completedProgressMatches " +
-                "directItemKeys=[$directItemKeys] titleCandidateKeys=[$titleCandidateKeys] " +
-                "expectedEpisodeKeys=[${expectedEpisodeKeys.take(10).joinToString(",")}] " +
-                "repositoryKeySample=[${watchedUiState.watchedKeys.take(10).joinToString(",")}]"
-        }
-    }
 
     val shouldShowComments = commentsEnabled &&
         traktAuthUiState.mode == TraktConnectionMode.CONNECTED &&
@@ -403,10 +362,11 @@ fun MetaDetailsScreen(
         )
     }
 
-    LaunchedEffect(type, id, displayedMeta, uiState.isLoading, autoLoadAttempted) {
-        if (!autoLoadAttempted && displayedMeta == null && !uiState.isLoading) {
-            autoLoadAttempted = true
+    LaunchedEffect(type, id, isPreview, uiState, autoLoadAttempted) {
+        // Not waiting for uiState.isLoading: that can be the title opened before this one.
+        if (shouldRequestDetails(alreadyRequested = autoLoadAttempted, hasDetails = !isPreview, state = uiState)) {
             MetaDetailsRepository.load(type, id)
+            autoLoadAttempted = true
         }
     }
 
@@ -422,10 +382,13 @@ fun MetaDetailsScreen(
         tmdbSettingsUiState.language,
         mdbListSettings,
     ) {
-        if (displayedMeta != null && !uiState.isLoading) {
+        // A page that is on its way out must not take the repository back from the title opened after it.
+        if (displayedMeta != null && !uiState.isLoading && uiState.requestKey == requestKey) {
             MetaDetailsRepository.load(type, id)
         }
     }
+
+    val showsLoadError = isPreview && uiState.requestKey == requestKey && uiState.errorMessage != null
 
     LaunchedEffect(networkStatusUiState.condition, displayedMeta, uiState.isLoading, type, id) {
         when (networkStatusUiState.condition) {
@@ -467,14 +430,14 @@ fun MetaDetailsScreen(
                 .background(MaterialTheme.colorScheme.background),
         ) {
             when {
-            displayedMeta == null && uiState.isLoading -> {
+            !showsLoadError && pageMeta == null -> {
                 NuvioLoadingIndicator(
                     modifier = Modifier.align(Alignment.Center),
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
 
-            displayedMeta == null && uiState.errorMessage != null -> {
+            showsLoadError -> {
                 Column(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -508,8 +471,8 @@ fun MetaDetailsScreen(
                 }
             }
 
-            displayedMeta != null -> {
-                val meta = displayedMeta
+            pageMeta != null -> {
+                val meta = pageMeta
                 val metaPreview = remember(meta) { meta.toMetaPreview() }
                 val todayIsoDate = CurrentDateProvider.todayIsoDate()
                 val isSaved = remember(
@@ -598,7 +561,8 @@ fun MetaDetailsScreen(
                         Unit
                     }
                 }
-                LaunchedEffect(meta.id, meta.type, watchProgressUiState.hasLoadedRemoteProgress) {
+                LaunchedEffect(meta.id, meta.type, isPreview, watchProgressUiState.hasLoadedRemoteProgress) {
+                    if (isPreview) return@LaunchedEffect
                     if (meta.type.lowercase() in setOf("series", "show", "tv", "tvshow")) {
                         WatchProgressRepository.refreshEpisodeProgress(meta.id)
                     }
@@ -606,13 +570,15 @@ fun MetaDetailsScreen(
                 LaunchedEffect(
                     meta.id,
                     meta.type,
+                    isPreview,
                     todayIsoDate,
                     watchedUiState.isLoaded,
                     watchProgressUiState.hasLoadedRemoteProgress,
                     watchedUiState.watchedKeys,
                     watchProgressUiState.entries,
                 ) {
-                    if (watchedUiState.isLoaded && watchProgressUiState.hasLoadedRemoteProgress) {
+                    // Without its episodes a series would look unwatched and lose its mark.
+                    if (!isPreview && watchedUiState.isLoaded && watchProgressUiState.hasLoadedRemoteProgress) {
                         WatchingActions.reconcileSeriesWatchedState(
                             meta = meta,
                             todayIsoDate = todayIsoDate,
@@ -944,6 +910,17 @@ fun MetaDetailsScreen(
                     )
                 }
                 val listState = rememberLazyListState()
+                // The hero alone comes first, the sections in the next frame; a restored position needs them at once.
+                var sectionsAllowed by remember(type, id) {
+                    mutableStateOf(listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+                }
+                LaunchedEffect(type, id) {
+                    withFrameNanos { }
+                    sectionsAllowed = true
+                }
+                val firstPicture = rememberPictureInMemory(
+                    remember(type, id) { listOf(meta.background, previewMeta?.background, previewMeta?.poster, meta.poster) },
+                )
                 val listFocus = remember { FocusRequester() }
                 val heroStretchState = rememberHeroStretchState(listState)
                 val density = LocalDensity.current
@@ -953,7 +930,7 @@ fun MetaDetailsScreen(
                         .calculateTopPadding()
                         .toPx()
                 }
-                val heroHeightPx = rememberSaveable(meta.id) { mutableIntStateOf(0) }
+                val heroHeightPx = rememberSaveable(id) { mutableIntStateOf(0) }
                 // Keep pixel-by-pixel list state reads out of this composition.
                 val detailScrollOffsetPx = remember(listState, heroHeightPx) {
                     {
@@ -1035,10 +1012,10 @@ fun MetaDetailsScreen(
                         deferredMetaWorkAllowed &&
                         !backdropUrl.isNullOrBlank()
                     val backdropColorExtractionEnabled = dominantColorEnabled || adaptiveScrollbarColorEnabled
-                    var dominantBackdropPainter by remember(meta.id, backdropUrl) {
+                    var dominantBackdropPainter by remember(id, backdropUrl) {
                         mutableStateOf<Painter?>(null)
                     }
-                    var dominantBackdropImageBitmap by remember(meta.id, backdropUrl) {
+                    var dominantBackdropImageBitmap by remember(id, backdropUrl) {
                         mutableStateOf<ImageBitmap?>(null)
                     }
                     val dominantImageBitmapColorState = rememberDominantColorState(
@@ -1049,6 +1026,8 @@ fun MetaDetailsScreen(
                         defaultColor = colorScheme.background,
                         defaultOnColor = colorScheme.onBackground,
                     )
+                    // Stays when the backdrop is replaced, until the colour of the new one is known.
+                    var backdropColor by remember(id) { mutableStateOf<Color?>(null) }
                     LaunchedEffect(backdropColorExtractionEnabled, dominantBackdropImageBitmap, dominantBackdropPainter) {
                         val imageBitmap = dominantBackdropImageBitmap
                         val painter = dominantBackdropPainter
@@ -1056,18 +1035,16 @@ fun MetaDetailsScreen(
                             when {
                                 imageBitmap != null -> runCatching {
                                     dominantImageBitmapColorState.updateFrom(imageBitmap)
+                                    backdropColor = dominantImageBitmapColorState.color
                                 }
                                 painter != null -> runCatching {
                                     dominantPainterColorState.updateFrom(painter)
+                                    backdropColor = dominantPainterColorState.color
                                 }
                             }
                         }
                     }
-                    val extractedDominantColor = if (dominantBackdropImageBitmap != null) {
-                        dominantImageBitmapColorState.color
-                    } else {
-                        dominantPainterColorState.color
-                    }
+                    val extractedDominantColor = backdropColor ?: colorScheme.background
                     val dominantBackdropTargetColor = if (dominantColorEnabled) {
                         dominantBackdropBlendColor(extractedDominantColor, colorScheme.background)
                     } else {
@@ -1081,10 +1058,11 @@ fun MetaDetailsScreen(
                         ),
                         label = "detail_dominant_backdrop_color",
                     )
-                    // Only the full-screen background fades, and it reads the animated value while drawing. The
-                    // sections take the final colour: reading the animated value here recomposed the whole page
-                    // on every frame of the fade, right while the page was opening.
-                    val dominantBackdropColor = dominantBackdropTargetColor
+                    // Everything that shows this colour reads it while drawing. Reading it here would recompose the
+                    // whole page on every frame of the fade, right while the page is opening.
+                    val pageBackgroundColor = remember(dominantBackdropColorState) {
+                        { dominantBackdropColorState.value }
+                    }
 
                     Box(
                         modifier = Modifier
@@ -1116,7 +1094,7 @@ fun MetaDetailsScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .drawBehind { drawRect(dominantBackdropColorState.value) },
+                                        .drawBehind { drawRect(pageBackgroundColor()) },
                                 )
                             }
                         }
@@ -1129,8 +1107,12 @@ fun MetaDetailsScreen(
                                 heroTrailerReady = heroTrailerReady,
                                 heroTrailerPlayWhenReady = heroTrailerPlayWhenReady,
                                 heroTrailerMuted = heroTrailerMuted,
-                                heroGradientColor = dominantBackdropColor.takeIf { dominantColorEnabled },
-                                onBackdropLoaded = { painter -> dominantBackdropPainter = painter },
+                                backgroundColor = pageBackgroundColor,
+                                firstPicture = firstPicture,
+                                onBackdropLoaded = { painter, imageBitmap ->
+                                    dominantBackdropPainter = painter
+                                    dominantBackdropImageBitmap = imageBitmap
+                                },
                                 onHeroTrailerReady = {
                                     if (!heroTrailerFinished) heroTrailerReady = true
                                 },
@@ -1153,6 +1135,8 @@ fun MetaDetailsScreen(
                                     heroTrailerReady = false,
                                     heroTrailerPlayWhenReady = false,
                                     heroTrailerMuted = true,
+                                    backgroundColor = pageBackgroundColor,
+                                    firstPicture = firstPicture,
                                     blurBackdrop = true,
                                     onHeroTrailerReady = {},
                                     onHeroTrailerEnded = {},
@@ -1168,11 +1152,6 @@ fun MetaDetailsScreen(
                                 )
                             }
 
-                            val scrolledBackgroundColor = if (dominantColorEnabled) {
-                                dominantBackdropColor
-                            } else {
-                                colorScheme.background
-                            }
                             Box(
                                 modifier = Modifier
                                     .zIndex(0.5f)
@@ -1188,7 +1167,7 @@ fun MetaDetailsScreen(
                                             },
                                         )
                                     }
-                                    .background(scrolledBackgroundColor),
+                                    .drawBehind { drawRect(pageBackgroundColor()) },
                             )
                         }
                         LazyColumn(
@@ -1223,9 +1202,12 @@ fun MetaDetailsScreen(
                                         onWatchedClick = toggleWatched,
                                         onSaveClick = toggleSaved,
                                         onSaveLongClick = openLibraryListPicker,
+                                        isPreview = isPreview,
                                     )
                                 }
-                                configuredMetaSectionItems(
+                                if (isPreview) {
+                                    item(key = "detail-loading") { DetailLoadingHint() }
+                                } else if (sectionsAllowed) configuredMetaSectionItems(
                                     settings = metaScreenSettingsUiState.copy(
                                         items = metaScreenSettingsUiState.items.filterNot {
                                             it.key in desktopHeroOwnedMetaSectionKeys
@@ -1312,6 +1294,7 @@ fun MetaDetailsScreen(
                                     },
                                     onSeasonLongPress = { season -> selectedSeasonForActions = season },
                                     onOpenMeta = onOpenMeta,
+                                    onPosterLongClick = onPosterLongClick,
                                     onCastClick = onCastClick,
                                     onCompanyClick = onCompanyClick,
                                     sharedTransitionScope = sharedTransitionScope,
@@ -1335,7 +1318,8 @@ fun MetaDetailsScreen(
                                         heroTrailerReady = heroTrailerReady,
                                         heroTrailerPlayWhenReady = { heroTrailerPlayWhenReady },
                                         heroTrailerMuted = heroTrailerMuted,
-                                        heroGradientColor = dominantBackdropColor.takeIf { dominantColorEnabled },
+                                        backgroundColor = pageBackgroundColor,
+                                        firstPicture = firstPicture,
                                         onBackdropLoaded = { painter, imageBitmap ->
                                             dominantBackdropPainter = painter
                                             dominantBackdropImageBitmap = imageBitmap
@@ -1359,7 +1343,9 @@ fun MetaDetailsScreen(
                                     )
                                 }
 
-                                configuredMetaSectionItems(
+                                if (isPreview) {
+                                    item(key = "detail-loading") { DetailLoadingHint() }
+                                } else if (sectionsAllowed) configuredMetaSectionItems(
                                     settings = metaScreenSettingsUiState,
                                     isMdbListActive = mdbListSettings.enabled && mdbListSettings.hasApiKey,
                                     meta = meta,
@@ -1438,6 +1424,7 @@ fun MetaDetailsScreen(
                                     onEpisodeLongPress = { video -> selectedEpisodeForActions = video },
                                     onSeasonLongPress = { season -> selectedSeasonForActions = season },
                                     onOpenMeta = onOpenMeta,
+                                    onPosterLongClick = onPosterLongClick,
                                     onCastClick = onCastClick,
                                     onCompanyClick = onCompanyClick,
                                     sharedTransitionScope = sharedTransitionScope,
@@ -1465,8 +1452,6 @@ fun MetaDetailsScreen(
                         if (!useDesktopDetailLayout && backgroundMode.usesBackdropBackground &&
                             deferredMetaWorkAllowed && heroHeightPx.intValue > 0
                         ) {
-                            val blendColor = dominantBackdropColor.takeIf { dominantColorEnabled }
-                                ?: colorScheme.background
                             Box(
                                 modifier = Modifier
                                     .zIndex(0.5f)
@@ -1475,16 +1460,18 @@ fun MetaDetailsScreen(
                                     .graphicsLayer {
                                         translationY = heroHeightPx.intValue.toFloat() - detailScrollOffsetPx()
                                     }
-                                    .background(
-                                        Brush.verticalGradient(
+                                    .drawWithCache {
+                                        val blendColor = pageBackgroundColor()
+                                        val brush = Brush.verticalGradient(
                                             colors = listOf(
                                                 blendColor.copy(alpha = 0.98f),
                                                 blendColor.copy(alpha = 0.84f),
                                                 blendColor.copy(alpha = 0.52f),
                                                 Color.Transparent,
                                             ),
-                                        ),
-                                    ),
+                                        )
+                                        onDrawBehind { drawRect(brush) }
+                                    },
                             )
                         }
 
@@ -1520,7 +1507,8 @@ fun MetaDetailsScreen(
                                 isSaved = isSaved,
                                 progressProvider = headerProgressProvider,
                                 interactive = headerInteractive,
-                                backgroundColor = dominantBackdropColor.takeIf { dominantColorEnabled },
+                                backgroundColor = pageBackgroundColor
+                                    .takeIf { backgroundMode == MetaScreenBackgroundMode.DominantColor },
                                 onBack = onBackFromDetails,
                                 onToggleSaved = toggleSaved,
                                 modifier = Modifier.zIndex(2f),
@@ -1797,7 +1785,7 @@ fun MetaDetailsScreen(
             }
         }
 
-        if (displayedMeta == null) {
+        if (showsLoadError || pageMeta == null) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val loadingBackButtonStartPadding = if (isDesktop) {
                     desktopPageHorizontalPaddingForWidth(maxWidth.value)
@@ -1977,6 +1965,19 @@ fun MetaDetailsScreen(
     }
 }
 
+/** Below the hero while the title loads. It waits a moment, so a quick load shows no spinner at all. */
+@Composable
+private fun DetailLoadingHint() {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(DetailLoadingHintDelayMillis)
+        visible = true
+    }
+    Box(modifier = Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
+        if (visible) NuvioLoadingIndicator(color = MaterialTheme.colorScheme.primary)
+    }
+}
+
 private fun MetaDetails.isSeriesLikeForEpisodeRatings(): Boolean {
     val normalizedType = type.trim().lowercase()
     val hasNumberedEpisodes = videos.any { it.season != null && it.episode != null }
@@ -2107,6 +2108,7 @@ private fun LazyListScope.configuredMetaSectionItems(
     onEpisodeLongPress: (MetaVideo) -> Unit,
     onSeasonLongPress: (Int) -> Unit,
     onOpenMeta: ((MetaPreview) -> Unit)?,
+    onPosterLongClick: ((MetaPreview) -> Unit)?,
     onCastClick: ((MetaPerson, String?) -> Unit)?,
     onCompanyClick: ((MetaCompany, String) -> Unit)?,
     sharedTransitionScope: SharedTransitionScope?,
@@ -2185,6 +2187,7 @@ private fun LazyListScope.configuredMetaSectionItems(
                     onEpisodeLongPress = onEpisodeLongPress,
                     onSeasonLongPress = onSeasonLongPress,
                     onOpenMeta = onOpenMeta,
+                    onPosterLongClick = onPosterLongClick,
                     onCastClick = onCastClick,
                     onCompanyClick = onCompanyClick,
                     sharedTransitionScope = sharedTransitionScope,
@@ -2411,6 +2414,7 @@ private fun ConfiguredMetaSections(
     onEpisodeLongPress: (MetaVideo) -> Unit,
     onSeasonLongPress: (Int) -> Unit,
     onOpenMeta: ((MetaPreview) -> Unit)?,
+    onPosterLongClick: ((MetaPreview) -> Unit)?,
     onCastClick: ((MetaPerson, String?) -> Unit)?,
     onCompanyClick: ((MetaCompany, String) -> Unit)?,
     sharedTransitionScope: SharedTransitionScope?,
@@ -2562,6 +2566,7 @@ private fun ConfiguredMetaSections(
                         showHeader = showHeader,
                         horizontalScrollPadding = horizontalScrollPadding,
                         onPosterClick = onOpenMeta,
+                        onPosterLongClick = onPosterLongClick,
                     )
                 }
             }
@@ -2582,6 +2587,7 @@ private fun ConfiguredMetaSections(
                         horizontalScrollPadding = horizontalScrollPadding,
                         sourceLabel = sourceLabel,
                         onPosterClick = onOpenMeta,
+                        onPosterLongClick = onPosterLongClick,
                     )
                 }
             }

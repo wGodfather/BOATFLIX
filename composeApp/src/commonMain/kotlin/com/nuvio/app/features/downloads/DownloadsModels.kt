@@ -73,6 +73,8 @@ data class DownloadItem(
     @kotlinx.serialization.Transient val speedUpdatedAtEpochMs: Long? = null,
     /** A torrent download holding back while a P2P stream plays (desktop); it resumes on its own. */
     @kotlinx.serialization.Transient val waitingForPlayback: Boolean = false,
+    /** A download whose attempt failed without internet; it goes on by itself once there is. */
+    @kotlinx.serialization.Transient val waitingForInternet: Boolean = false,
 ) {
     val isEpisode: Boolean
         get() = seasonNumber != null && episodeNumber != null

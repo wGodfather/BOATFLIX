@@ -1,0 +1,33 @@
+<resources>
+    <!-- Torrent engine on Windows and Linux. Shown whole on the error screen only up to 200 characters (see isAppMessage in UserFacingError.kt). -->
+    <string name="v151_dsk_engine_blocked">Güvenlik yazılımınız %1$s dosyasını engellemiş veya silmiş. Karantinada bu dosyayı bulup geri yükleyin, sonra yeniden deneyin. Bilgi: Ayarlar > Gelişmiş > Oynatma testi</string>
+    <string name="v151_dsk_engine_damaged">Torrent motorunun dosyası bozuk veya eksik. BOATFLIX'i yeniden kurup tekrar deneyin. Bilgi: Ayarlar > Gelişmiş > Oynatma testi</string>
+    <string name="v151_dsk_engine_died">Torrent motoru açılır açılmaz kapandı (kod %1$s). Yeniden deneyin; sürerse güvenlik yazılımınızın karantinasında %2$s dosyasını arayın. Bilgi: Ayarlar > Gelişmiş > Oynatma testi</string>
+    <string name="v151_dsk_engine_slow">Torrent motoru %1$s saniyede açılamadı. İnternetiniz yanıt vermiyor olabilir. Biraz sonra yeniden deneyin. Bilgi: Ayarlar > Gelişmiş > Oynatma testi</string>
+    <string name="v151_dsk_engine_disk_full">Torrent motoru açılamadı: diskte yeterli yer yok. Yer açıp yeniden deneyin.</string>
+    <string name="v151_dsk_engine_not_writable">Torrent motoru açılamadı: BOATFLIX kendi veri klasörüne yazamıyor. Bilgi: Ayarlar > Gelişmiş > Oynatma testi</string>
+    <string name="v151_dsk_engine_unknown">Torrent motoru açılamadı. Bilgisayarı yeniden başlatıp tekrar deneyin. Bilgi: Ayarlar > Gelişmiş > Oynatma testi</string>
+    <string name="v151_dsk_engine_stopped">Torrent motoru durdu, kaldığınız yer korunuyor. Yeniden deneyin; sürerse güvenlik yazılımınızın karantinasında %1$s dosyasını arayın.</string>
+    <string name="v151_dsk_engine_refused">Bu kaynak açılamadı. Başka bir kaynak seçin veya yeniden deneyin.</string>
+    <string name="v151_dsk_network_blocked">Hiçbir torrentte paylaşan bulunamadı. Modeminiz, güvenlik duvarı, VPN veya internet sağlayıcınız torrenti engelliyor olabilir. Bilgi: Ayarlar > Gelişmiş > Oynatma testi</string>
+    <string name="v151_dsk_engine_starting_slow">Ağ yavaş yanıt veriyor, motor açılıyor…</string>
+    <!-- Player window and panel on Windows and Linux. -->
+    <string name="v151_dsk_window_failed">Oynatıcı penceresi açılamadı. Yeniden deneyin; olmazsa Windows Update'i çalıştırıp Microsoft Edge WebView2'yi kurun.</string>
+    <string name="v151_dsk_window_failed_linux">Oynatıcı penceresi açılamadı. Yeniden deneyin; olmazsa uygulamayı kapatıp açın.</string>
+    <string name="v151_dsk_window_busy">Önceki oynatıcı hâlâ kapanıyor. Birkaç saniye sonra yeniden deneyin.</string>
+    <string name="v151_dsk_window_stuck">Oynatıcı kapanamadı. BOATFLIX'i kapatıp yeniden açın.</string>
+    <string name="v151_dsk_buffering">Arabelleğe alınıyor… %1$s</string>
+    <string name="v151_dsk_loading_subtitles">Altyazılar yükleniyor…</string>
+    <string name="v151_dsk_loading_streams">Kaynaklar yükleniyor…</string>
+    <string name="v151_dsk_fullscreen_enter">Tam ekran</string>
+    <string name="v151_dsk_fullscreen_exit">Tam ekrandan çık</string>
+    <string name="v151_dsk_mute">Sesi kapat</string>
+    <string name="v151_dsk_unmute">Sesi aç</string>
+    <string name="v151_dsk_volume_boosted">güçlendirilmiş</string>
+    <string name="v151_dsk_normal_speed">Normal</string>
+    <string name="v151_dsk_audio_track">Ses %1$s</string>
+    <string name="v151_dsk_unknown_language">Bilinmiyor</string>
+    <string name="v151_dsk_stream">Kaynak</string>
+    <string name="v151_dsk_episode">Bölüm</string>
+    <string name="v151_dsk_check_times">Başlangıç ve bitiş sürelerini kontrol edin.</string>
+</resources>

@@ -35,12 +35,12 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
 import java.io.File
+import java.io.IOException
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.time.Duration
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -65,8 +65,10 @@ actual object P2pStreamingEngine {
     private val activeDownloadCount = java.util.concurrent.atomic.AtomicInteger(0)
     private val torrentLeases = mutableMapOf<String, Int>()
     // Verified torrents that stay added for a short time so that playback reuses them; guarded by lifecycleLock.
+    // A torrent that just stopped playing stays for a shorter time, for the next episode of the same pack or a second start.
     private val verifiedTorrents = VerifiedTorrentKeeper()
     private var verifiedTorrentsJob: Job? = null
+    private val networkSuspicion = TorrentNetworkSuspicion()
 
     internal fun incrementActiveDownloads() = activeDownloadCount.incrementAndGet()
     internal fun decrementActiveDownloads() = activeDownloadCount.decrementAndGet().coerceAtLeast(0)
@@ -105,13 +107,15 @@ actual object P2pStreamingEngine {
      * when a torrent starts playing and when the server is stopped.
      */
     internal suspend fun releaseVerifiedTorrent(hash: String, keep: Boolean) {
-        if (keep) {
-            val evicted = synchronized(lifecycleLock) {
-                verifiedTorrents.keep(hash, monotonicMillis()).also { startVerifiedTorrentsJobLocked() }
-            }
-            evicted.forEach { dropTorrentIfUnused(it) }
-        }
+        if (keep) keepTorrent(hash)
         dropTorrent(hash)
+    }
+
+    private suspend fun keepTorrent(hash: String, keepMillis: Long? = null) {
+        val evicted = synchronized(lifecycleLock) {
+            verifiedTorrents.keep(hash, monotonicMillis(), keepMillis).also { startVerifiedTorrentsJobLocked() }
+        }
+        evicted.forEach { dropTorrentIfUnused(it) }
     }
 
     private suspend fun dropKeptVerifiedTorrents() {
@@ -172,9 +176,21 @@ actual object P2pStreamingEngine {
         stopStreamNow(stopBinary = false)
         val generation = nextStreamGeneration()
         _state.value = P2pStreamingState.Connecting()
+        var engineStarted = false
 
         try {
-            binary.start()
+            // The engine looks up names and its public address before it opens its port; a network that swallows
+            // those questions keeps it waiting for the better part of a minute.
+            val slowNotice = scope.launch {
+                delay(ENGINE_SLOW_NOTICE_MS)
+                _state.compareAndSet(P2pStreamingState.Connecting(), P2pStreamingState.Connecting(phase = P2P_PHASE_ENGINE_SLOW))
+            }
+            try {
+                binary.start()
+            } finally {
+                slowNotice.cancel()
+            }
+            engineStarted = true
             ensureCurrentGeneration(generation)
 
             val magnetLink = buildMagnetUri(request.infoHash, request.trackers)
@@ -182,7 +198,7 @@ actual object P2pStreamingEngine {
             _state.value = P2pStreamingState.Connecting(phase = "add_magnet")
 
             val hash = api.addTorrent(magnetLink)
-                ?: throw P2pStreamingException("Failed to add torrent")
+                ?: error(if (binary.ownedProcessId == null) engineStoppedText() else engineRefusedText())
             if (!attachTorrentIfCurrent(generation, hash)) {
                 dropTorrentIfUnused(hash)
                 throw CancellationException("P2P stream start was cancelled")
@@ -203,7 +219,7 @@ actual object P2pStreamingEngine {
             val streamUrl = api.getStreamUrl(hash, resolvedIdx)
             log.d { "Stream URL: ${redactLogLine(streamUrl)}" }
 
-            startStatsPolling(hash, generation)
+            startStatsPolling(hash, magnetLink, generation)
 
             ensureCurrentGeneration(generation)
             _state.value = P2pStreamingState.Streaming(
@@ -224,7 +240,8 @@ actual object P2pStreamingEngine {
                 // The TorrServer / library text is only logged; the player shows localized text.
                 log.w(e) { "Torrent stream start failed" }
                 _state.value = P2pStreamingState.Error(
-                    e.toUserMessage(localizedP2pUnknownTorrentError()) ?: localizedP2pUnknownTorrentError()
+                    message = e.toUserMessage(localizedP2pUnknownTorrentError()) ?: localizedP2pUnknownTorrentError(),
+                    engineFailed = !engineStarted || binary.ownedProcessId == null,
                 )
             }
             throw e
@@ -294,7 +311,9 @@ actual object P2pStreamingEngine {
     private suspend fun cleanupDetachedStream(hash: String?, stopBinary: Boolean) {
         hash?.let {
             try {
-                dropTorrentIfUnused(it)
+                // The next episode of the same pack then finds its files and peers ready. Another torrent that starts
+                // playing ends the wait (see dropKeptVerifiedTorrents).
+                if (stopBinary) dropTorrentIfUnused(it) else keepTorrent(it, STOPPED_TORRENT_KEEP_MS)
             } catch (e: Exception) {
                 log.w(e) { "Error dropping torrent" }
             }
@@ -344,16 +363,24 @@ actual object P2pStreamingEngine {
         val deadline = System.currentTimeMillis() + 60_000L
         var files: List<TorrServerFile> = emptyList()
 
+        var peersSeen = false
         while (System.currentTimeMillis() < deadline) {
-            files = api.getTorrentStats(hash)?.files ?: emptyList()
+            val stats = api.getTorrentStats(hash)
+            files = stats?.files ?: emptyList()
             if (files.isNotEmpty()) break
+            if (stats != null && stats.knownPeers > 0) peersSeen = true
+            if (stats == null && binary.ownedProcessId == null) error(engineStoppedText())
             log.d { "Waiting for torrent metadata..." }
             delay(1_000L)
         }
 
+        if (files.isNotEmpty() || peersSeen) networkSuspicion.onPeersSeen()
         if (files.isEmpty()) {
             // A localized message (IllegalStateException), so the player shows it as is.
-            error(localizedP2pMetadataUnavailable())
+            error(
+                if (!peersSeen && networkSuspicion.onNoPeers(hash)) torrentNetworkBlockedText()
+                else localizedP2pMetadataUnavailable(),
+            )
         }
 
         // TorrServer IDs are one-based; list order can differ from torrent order.
@@ -366,13 +393,27 @@ actual object P2pStreamingEngine {
         ).index + 1
     }
 
-    private fun startStatsPolling(hash: String, generation: Long) {
+    private fun startStatsPolling(hash: String, magnetLink: String, generation: Long) {
         statsJob?.cancel()
         statsJob = scope.launch {
+            val watch = TorrentStreamWatch()
             while (isActive) {
                 if (!isCurrentGeneration(generation)) return@launch
                 try {
                     val stats = api.getTorrentStats(hash)
+                    when (watch.onStatus(answered = stats != null, engineAlive = binary.ownedProcessId != null)) {
+                        TorrentStreamWatch.Action.EngineStopped -> {
+                            log.w { "TorrServer ended while its torrent was playing" }
+                            val message = engineStoppedText()
+                            // The player keeps its position on this error, and its retry starts a new engine.
+                            if (isCurrentGeneration(generation)) {
+                                _state.value = P2pStreamingState.Error(message, engineFailed = true)
+                            }
+                            return@launch
+                        }
+                        TorrentStreamWatch.Action.AddAgain -> api.addTorrent(magnetLink)
+                        TorrentStreamWatch.Action.None -> Unit
+                    }
                     val currentState = _state.value
                     if (
                         stats != null &&
@@ -407,8 +448,10 @@ actual object P2pStreamingEngine {
     }
 
     private const val VERIFIED_TORRENT_CHECK_INTERVAL_MS = 15_000L
+    private const val STOPPED_TORRENT_KEEP_MS = 60_000L
+    private const val ENGINE_SLOW_NOTICE_MS = 10_000L
 
-    private val DEFAULT_TRACKERS = listOf(
+    internal val DEFAULT_TRACKERS = listOf(
         "udp://tracker.opentrackr.org:1337/announce",
         "udp://open.stealth.si:80/announce",
         "udp://exodus.desync.com:6969/announce",
@@ -426,6 +469,8 @@ actual object P2pStreamingEngine {
         },
         // Whether a running server may be restarted to apply changed settings (nothing is using it).
         private val canRestart: () -> Boolean = { true },
+        private val installer: TorrServerInstaller = TorrServerInstaller(DesktopStorage.rootDir.resolve("torrserver/bin").toFile()),
+        private val startTimeoutMs: Long = STARTUP_TIMEOUT_MS,
     ) {
         private val log = Logger.withTag("TorrServerBinary")
         private val healthClient = HttpClient.newBuilder()
@@ -436,6 +481,13 @@ actual object P2pStreamingEngine {
         @Volatile private var port: Int = preferredPort
         @Volatile private var launchedSettings: String? = null
         private var orphanCheckDone = false
+        /** Until when a started server that does not answer yet is waited for; 0 once it has answered. */
+        private var startingUntilMs = 0L
+        @Volatile private var stopping = false
+
+        /** The `Authorization` header the running server expects, or null when it asks for none. */
+        @Volatile internal var authorization: String? = null
+            private set
 
         val baseUrl: String get() = "http://127.0.0.1:$port"
         internal val ownedProcessId: Long? get() = process?.takeIf { it.isAlive }?.pid()
@@ -445,7 +497,7 @@ actual object P2pStreamingEngine {
         }
 
         private suspend fun startLocked() {
-            if (isRunning()) {
+            if (startingUntilMs == 0L && isRunning()) {
                 // The server outlives the player; settings.json is only read at launch, so a changed
                 // P2P setting (cache size) restarts it once nothing is using it.
                 val current = settingsJson(configDirectory.resolve("instances/$port"))
@@ -456,13 +508,50 @@ actual object P2pStreamingEngine {
                 log.d { "Restarting owned TorrServer to apply changed settings" }
             }
 
-            stopOwnedProcess()
-            terminateOrphanedServersOnce()
-            // Never reuse or shut down Nuvio's server, or another BOATFLIX instance.
-            // A busy preferred port gets a separate loopback port for this process.
-            port = availableLoopbackPort(preferredPort)
+            // The viewer may leave, or pick another source, while a slow server is still opening: go on waiting for that
+            // one. Starting over each time would never get there.
+            val stillOpening = startingUntilMs != 0L && isProcessAlive(process)
+            if (stillOpening) {
+                startingUntilMs = maxOf(startingUntilMs, System.currentTimeMillis() + LAST_LOOK_MS)
+            } else {
+                stopOwnedProcess()
+                terminateOrphanedServersOnce()
+            }
+            try {
+                try {
+                    // Never reuse or shut down Nuvio's server, or another BOATFLIX instance.
+                    // A busy preferred port gets a separate loopback port for this process.
+                    if (stillOpening) awaitAnswer() else launch(availableLoopbackPort(preferredPort))
+                } catch (failure: TorrServerStartException) {
+                    if (!failure.failure.mayPassOnSecondAttempt) throw failure
+                    log.w(failure) { "TorrServer did not start; repairing its files and trying once more" }
+                    repairFiles()
+                    delay(SECOND_ATTEMPT_DELAY_MS)
+                    launch(availableLoopbackPort(0))
+                }
+            } catch (failure: TorrServerStartException) {
+                log.w(failure) { "TorrServer did not start (${failure.failure})" }
+                // A plain IllegalStateException without its cause: the player, downloads and the playback check
+                // then show this text as it is (see isAppMessage in UserFacingError.kt).
+                throw IllegalStateException(failure.userText())
+            }
+        }
 
-            val binaryFile = resolveBinaryFile()
+        private fun repairFiles() {
+            installer.recheck()
+            // The server ends at every start when this database is damaged, and nothing in it is needed:
+            // torrents are added without being saved, and the settings are written below.
+            runCatching { configDirectory.resolve("instances/$port/config.db").delete() }
+        }
+
+        private suspend fun launch(newPort: Int) {
+            startProcess(newPort, TorrServerCredentials.random())
+            awaitAnswer()
+        }
+
+        private fun startProcess(newPort: Int, credentials: TorrServerCredentials?) {
+            port = newPort
+            val binaryFile = writing { resolveBinaryFile() }
             if (!binaryFile.canExecute()) {
                 binaryFile.setExecutable(true)
             }
@@ -470,12 +559,16 @@ actual object P2pStreamingEngine {
             // bbolt locks config.db for the lifetime of the server. Different ports
             // must also have different databases, including an old server still
             // running directly in the storage root after an application upgrade.
-            val configDir = configDirectory.resolve("instances/$port").also { it.mkdirs() }
+            val configDir = configDirectory.resolve("instances/$port")
             // Written on every launch: the user's P2P cache size and a higher peer limit (see TorrServerSettings.kt).
             val settings = settingsJson(configDir)
-            configDir.resolve("settings.json").writeText(settings)
+            writing {
+                createPrivateDirectory(configDir)
+                configDir.resolve("settings.json").writeText(settings)
+                credentials?.let { writePrivateFile(configDir.resolve(ACCOUNTS_FILE), it.accountsJson) }
+            }
             launchedSettings = settings
-            val processBuilder = ProcessBuilder(
+            val command = mutableListOf(
                 binaryFile.absolutePath,
                 "--port",
                 port.toString(),
@@ -484,13 +577,21 @@ actual object P2pStreamingEngine {
                 "--path",
                 configDir.absolutePath,
             )
+            if (credentials != null) command += "--httpauth"
+            authorization = credentials?.header
+            val processBuilder = ProcessBuilder(command)
             processBuilder.directory(configDir)
             processBuilder.redirectErrorStream(true)
 
             log.d { "Starting owned TorrServer on port $port from ${binaryFile.absolutePath}" }
-            process = processBuilder.start()
+            val proc = try {
+                processBuilder.start()
+            } catch (error: IOException) {
+                throw TorrServerStartException(processStartFailure(error), "TorrServer could not be run", cause = error)
+            }
+            process = proc
+            startingUntilMs = System.currentTimeMillis() + startTimeoutMs
 
-            val proc = process!!
             // Lets a later launch find this server if the application dies without stopping it.
             runCatching { configDir.resolve(PID_RECORD).writeText("${proc.pid()} ${ProcessHandle.current().pid()}") }
             Thread {
@@ -507,23 +608,76 @@ actual object P2pStreamingEngine {
                 isDaemon = true
                 start()
             }
+        }
 
-            val deadline = System.currentTimeMillis() + STARTUP_TIMEOUT_MS
-            while (System.currentTimeMillis() < deadline) {
+        /** Waits for the server that was just started. Its death ends the wait at once. */
+        private suspend fun awaitAnswer() {
+            while (System.currentTimeMillis() < startingUntilMs) {
+                // The application is closing: its shutdown must not wait for a slow start.
+                if (stopping) throw CancellationException("TorrServer is being stopped")
                 if (isRunning()) {
                     log.d { "TorrServer started successfully" }
+                    confirmCredentials()
                     return
                 }
                 if (!isProcessAlive(process)) {
-                    val exitCode = process?.exitValue() ?: -1
+                    val exitCode = process?.exitValue()
                     process = null
-                    throw P2pStreamingException("TorrServer process died on startup (exit code $exitCode)")
+                    startingUntilMs = 0L
+                    throw TorrServerStartException(
+                        TorrServerFailure.Died,
+                        "TorrServer process died on startup (exit code $exitCode)",
+                        exitCode = exitCode,
+                    )
                 }
                 delay(HEALTH_CHECK_INTERVAL_MS)
             }
 
             stopOwnedProcess()
-            throw P2pStreamingException("TorrServer failed to start within ${STARTUP_TIMEOUT_MS / 1000}s")
+            throw TorrServerStartException(
+                TorrServerFailure.Slow,
+                "TorrServer failed to start within ${startTimeoutMs / 1000}s",
+                waitedSeconds = startTimeoutMs / 1000,
+            )
+        }
+
+        /**
+         * The password must not cost the viewer the film: a server that refuses it (it could not read its account
+         * file) is started again without one.
+         */
+        private suspend fun confirmCredentials() {
+            startingUntilMs = 0L
+            val header = authorization ?: return
+            if (torrentListStatus(header) == HTTP_UNAUTHORIZED) {
+                log.w { "TorrServer refuses its own password; starting it without one" }
+                stopOwnedProcess()
+                startProcess(port, credentials = null)
+                awaitAnswer()
+            } else if (torrentListStatus(authorization = null) != HTTP_UNAUTHORIZED) {
+                log.w { "TorrServer answers requests without its password" }
+            }
+        }
+
+        private fun torrentListStatus(authorization: String?): Int? = try {
+            val request = HttpRequest.newBuilder(URI.create("$baseUrl/torrents"))
+                .timeout(Duration.ofSeconds(5))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("""{"action":"list"}"""))
+            authorization?.let { request.header("Authorization", it) }
+            healthClient.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode()
+        } catch (_: Exception) {
+            null
+        }
+
+        private inline fun <T> writing(block: () -> T): T = try {
+            block()
+        } catch (error: IOException) {
+            val probe = runCatching { configDirectory.mkdirs(); File.createTempFile("write", ".tmp", configDirectory).delete() }
+            throw TorrServerStartException(
+                storageFailure(freeBytes = configDirectory.usableSpace.takeIf { it > 0L } ?: -1L, directoryWritable = probe.isSuccess),
+                "TorrServer files could not be written",
+                cause = error,
+            )
         }
 
         fun isRunning(): Boolean {
@@ -541,10 +695,16 @@ actual object P2pStreamingEngine {
         }
 
         fun stop() = runBlocking(Dispatchers.IO) {
-            lifecycleMutex.withLock { stopOwnedProcess() }
+            stopping = true
+            try {
+                lifecycleMutex.withLock { stopOwnedProcess() }
+            } finally {
+                stopping = false
+            }
         }
 
         private fun stopOwnedProcess() {
+            startingUntilMs = 0L
             val proc = process ?: return
             configDirectory.resolve("instances/$port/$PID_RECORD").delete()
             if (!proc.isAlive) {
@@ -555,8 +715,8 @@ actual object P2pStreamingEngine {
                 val request = HttpRequest.newBuilder(URI.create("$baseUrl/shutdown"))
                     .timeout(Duration.ofSeconds(5))
                     .GET()
-                    .build()
-                healthClient.send(request, HttpResponse.BodyHandlers.discarding())
+                authorization?.let { request.header("Authorization", it) }
+                healthClient.send(request.build(), HttpResponse.BodyHandlers.discarding())
             } catch (_: Exception) {
             }
 
@@ -582,7 +742,12 @@ actual object P2pStreamingEngine {
             val records = configDirectory.resolve("instances").listFiles().orEmpty()
                 .map { it.resolve(PID_RECORD) }.filter { it.isFile }
             if (records.isEmpty()) return
-            val binaryFile = runCatching { resolveBinaryFile() }.getOrNull() ?: return
+            // The installed file as it is: replacing it with a newer one has to wait until nothing runs it any more.
+            val binaryFile = runCatching {
+                val platform = DesktopTorrServerPlatform.current()
+                installer.targetFile(platform.resourceDir, platform.binaryName).takeIf { it.isFile && configuredBinaryPath() == null }
+                    ?: resolveBinaryFile()
+            }.getOrNull() ?: return
             records.forEach { record ->
                 runCatching {
                     val pids = record.readText().trim().split(' ').mapNotNull { it.toLongOrNull() }
@@ -613,13 +778,14 @@ actual object P2pStreamingEngine {
             }
 
             val platform = DesktopTorrServerPlatform.current()
+            installer.install(platform.resourceDir, platform.binaryName)?.let { return it }
+
             localBinaryCandidates(platform)
                 .firstOrNull { it.exists() && it.length() > 1024L }
                 ?.let { return it }
 
-            extractBundledBinary(platform)?.let { return it }
-
-            throw P2pStreamingException(
+            throw TorrServerStartException(
+                TorrServerFailure.Damaged,
                 "TorrServer desktop binary not found for ${platform.resourceDir}. " +
                     "Set -Dnuvio.torrserver.binary=/absolute/path/to/TorrServer or " +
                     "NUVIO_TORRSERVER_BINARY, or bundle /torrserver/${platform.resourceDir}/${platform.binaryName}.",
@@ -633,7 +799,6 @@ actual object P2pStreamingEngine {
 
         private fun localBinaryCandidates(platform: DesktopTorrServerPlatform): List<File> =
             listOf(
-                DesktopStorage.rootDir.resolve("torrserver/bin/${platform.resourceDir}/${platform.binaryName}").toFile(),
                 File("composeApp/build/native/torrserver/${platform.resourceDir}/${platform.binaryName}"),
                 File("build/native/torrserver/${platform.resourceDir}/${platform.binaryName}"),
                 File("composeApp/src/desktopMain/native/torrserver/${platform.resourceDir}/${platform.binaryName}"),
@@ -643,35 +808,16 @@ actual object P2pStreamingEngine {
                 File("vendor/TorrServer/dist/${platform.binaryName}"),
             )
 
-        private fun extractBundledBinary(platform: DesktopTorrServerPlatform): File? {
-            val dir = DesktopStorage.rootDir.resolve("torrserver/bin/${platform.resourceDir}").toFile().apply { mkdirs() }
-            val file = File(dir, platform.binaryName)
-            if (file.exists() && file.length() > 1024L) {
-                file.setExecutable(true)
-                return file
-            }
-            val resource = "/torrserver/${platform.resourceDir}/${platform.binaryName}"
-            val input = P2pStreamingEngine::class.java.getResourceAsStream(resource) ?: return null
-            val tempFile = File(dir, "${platform.binaryName}.tmp")
-            input.use { source ->
-                tempFile.outputStream().use { target -> source.copyTo(target) }
-            }
-            runCatching {
-                Files.move(
-                    tempFile.toPath(),
-                    file.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE,
-                )
-            }.getOrElse {
-                Files.move(tempFile.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
-            file.setExecutable(true)
-            return file
-        }
-
         companion object {
-            private const val STARTUP_TIMEOUT_MS = 15_000L
+            /**
+             * TorrServer opens its port only after a DNS check and a lookup of its public address. Measured on a network
+             * that drops both: 45 s.
+             */
+            private const val STARTUP_TIMEOUT_MS = 75_000L
+            private const val LAST_LOOK_MS = 5_000L
+            private const val SECOND_ATTEMPT_DELAY_MS = 1_000L
+            private const val HTTP_UNAUTHORIZED = 401
+            private const val ACCOUNTS_FILE = "accs.db"
             private const val HEALTH_CHECK_INTERVAL_MS = 200L
             private const val PID_RECORD = "boatflix-torrserver.pid"
         }
@@ -724,6 +870,7 @@ actual object P2pStreamingEngine {
         val uploadSpeed: Long,
         val peers: Int,
         val seeds: Int,
+        val knownPeers: Int,
         val preloadedBytes: Long,
         val loadedSize: Long,
         val torrentSize: Long,
@@ -786,6 +933,7 @@ actual object P2pStreamingEngine {
                     uploadSpeed = json.longOrDefault("upload_speed", 0L),
                     peers = json.intOrDefault("active_peers", 0),
                     seeds = json.intOrDefault("connected_seeders", 0),
+                    knownPeers = maxOf(json.intOrDefault("total_peers", 0), json.intOrDefault("active_peers", 0)),
                     preloadedBytes = json.longOrDefault("preloaded_bytes", 0L),
                     loadedSize = json.longOrDefault("loaded_size", 0L),
                     torrentSize = json.longOrDefault("torrent_size", 0L),
@@ -819,8 +967,8 @@ actual object P2pStreamingEngine {
                 .timeout(Duration.ofSeconds(30))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
-                .build()
-            val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+            binary.authorization?.let { request.header("Authorization", it) }
+            val response = client.send(request.build(), HttpResponse.BodyHandlers.ofString())
             if (response.statusCode() !in 200..299) return null
             // TorrServer answers some actions -- "drop" among them -- with 2xx and an
             // empty body, which is not a JSON document. Parsing it threw on every

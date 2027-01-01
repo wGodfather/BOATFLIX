@@ -67,6 +67,7 @@ import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.posterGridColumnCountForViewport
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
+import com.nuvio.app.features.catalog.LoadMoreErrorFooter
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
@@ -414,7 +415,15 @@ private fun TabbedGridContent(
 
             when {
                 selectedTab.isLoading && selectedTab.items.isEmpty() -> LoadingIndicator()
-                selectedTab.error != null && selectedTab.items.isEmpty() -> ErrorMessage(selectedTab.error)
+                selectedTab.error != null && selectedTab.items.isEmpty() ->
+                    ErrorMessage(
+                        error = selectedTab.error,
+                        onRetry = if (selectedTab.isAllTab || selectedTab.canRetry) {
+                            FolderDetailRepository::retrySelectedTab
+                        } else {
+                            null
+                        },
+                    )
                 selectedTab.items.isEmpty() -> EmptyMessage()
                 else -> {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -462,6 +471,15 @@ private fun TabbedGridContent(
                             if (uiState.selectedTabIsLoadingMore) {
                                 item(span = { GridItemSpan(maxLineSpan) }) {
                                     PaginationLoadingFooter()
+                                }
+                            } else {
+                                uiState.selectedTabLoadMoreError?.let { message ->
+                                    item(span = { GridItemSpan(maxLineSpan) }) {
+                                        LoadMoreErrorFooter(
+                                            message = message,
+                                            onRetry = FolderDetailRepository::retrySelectedTab,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -595,17 +613,12 @@ private fun LoadingIndicator() {
 }
 
 @Composable
-private fun ErrorMessage(error: String) {
+private fun ErrorMessage(error: String, onRetry: (() -> Unit)?) {
     Box(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = error,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.error,
-            textAlign = TextAlign.Center,
-        )
+        LoadMoreErrorFooter(message = error, onRetry = onRetry)
     }
 }
 

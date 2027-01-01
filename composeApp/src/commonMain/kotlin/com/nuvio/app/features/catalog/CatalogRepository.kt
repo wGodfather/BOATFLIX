@@ -130,6 +130,7 @@ object CatalogRepository {
             isLoading = true,
             nextSkip = if (reset) null else current.nextSkip,
             errorMessage = null,
+            loadMoreError = null,
         )
 
         activeJob = scope.launch {
@@ -183,13 +184,13 @@ object CatalogRepository {
                     )
                 },
                 onFailure = { error ->
+                    // Replaced by a newer load, which has the say from now on.
+                    if (error is CancellationException) throw error
                     if (activeRequest != request) return@fold
 
-                    _uiState.value = current.copy(
-                        items = if (reset) emptyList() else current.items,
-                        isLoading = false,
-                        nextSkip = null,
-                        errorMessage = error.toUserMessage(Res.string.catalog_load_failed),
+                    _uiState.value = current.afterFailedPage(
+                        reset = reset,
+                        message = error.toUserMessage(Res.string.catalog_load_failed),
                     )
                 },
             )

@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -56,7 +57,7 @@ fun DetailFloatingHeader(
     isSaved: Boolean,
     progressProvider: () -> Float,
     interactive: Boolean,
-    backgroundColor: Color? = null,
+    backgroundColor: (() -> Color)? = null,
     onBack: () -> Unit,
     onToggleSaved: () -> Unit,
     modifier: Modifier = Modifier,
@@ -64,7 +65,7 @@ fun DetailFloatingHeader(
 ) {
     val safeAreaTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val headerTopPadding = (safeAreaTop - 6.dp).coerceAtLeast(safeAreaTop * 0.8f)
-    val surfaceColor = backgroundColor ?: if (isIos) {
+    val defaultSurfaceColor = if (isIos) {
         MaterialTheme.colorScheme.surface.copy(alpha = 1.0f)
     } else {
         MaterialTheme.colorScheme.background
@@ -92,7 +93,8 @@ fun DetailFloatingHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .clipToBounds()
-                .background(surfaceColor),
+                // Read while drawing: the colour fades, and only this background has to follow it.
+                .drawBehind { drawRect(backgroundColor?.invoke() ?: defaultSurfaceColor) },
         ) {
             Row(
                 modifier = Modifier

@@ -6,10 +6,15 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class PluginRuntimeDesktopTest {
+    /** Another test may have cleared the source list, which pauses the search until the next title is opened. */
+    @BeforeTest
+    fun searchIsActive() = PluginRuntime.setSearchPaused(false)
+
     @Test
     fun `desktop runtime executes scraper code`() = runBlocking {
         val results = PluginRuntime.executePlugin(

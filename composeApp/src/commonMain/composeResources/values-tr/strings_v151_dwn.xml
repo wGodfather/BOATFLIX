@@ -1,0 +1,18 @@
+<resources>
+    <string name="v151_dwn_file_missing">Dosya bulunamadı; taşınmış veya silinmiş olabilir. Yeniden indirmek için tekrar deneyin.</string>
+    <string name="v151_dwn_waiting_for_internet">İnternet bekleniyor</string>
+    <string name="v151_dwn_torrent_not_opened">Torrent açılamadı. Biraz sonra tekrar deneyin veya başka bir kaynak seçin.</string>
+    <string name="v151_dwn_source_refused">Kaynak bu dosyayı vermiyor; bağlantının süresi dolmuş olabilir. İndirmeyi kaldırıp başka bir kaynak seçin.</string>
+    <string name="v151_dwn_source_unreachable">Kaynağa ulaşılamadı. Biraz sonra tekrar deneyin veya başka bir kaynak seçin.</string>
+    <string name="v151_dwn_android_not_started">Android indirmeyi başlatamadı. Uygulamayı açıp tekrar deneyin.</string>
+    <string name="v151_dwn_skip_version">Bu sürümü atla</string>
+    <string name="v151_dwn_pause_all">Tümünü duraklat</string>
+    <string name="v151_dwn_resume_all">Tümünü sürdür</string>
+    <string name="v151_dwn_retry_failed">Başarısızları tekrar dene</string>
+    <string name="v151_dwn_close_title">İndirmeler sürüyor</string>
+    <string name="v151_dwn_close_message">Bitmeyen indirme sayısı: %1$d. Şimdi kapatırsanız indirmeler durur ve uygulamayı yeniden açtığınızda kaldığı yerden devam eder.</string>
+    <string name="v151_dwn_close_now">Şimdi kapat</string>
+    <string name="v151_dwn_close_when_done">Bitince kapat</string>
+    <string name="v151_dwn_close_when_done_set">İndirmeler bitince BOATFLIX kendiliğinden kapanacak.</string>
+    <string name="v151_dwn_finished">İndirildi: %1$s</string>
+</resources>

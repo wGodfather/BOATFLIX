@@ -98,7 +98,7 @@ internal fun ProviderFilterRow(
 }
 
 @Composable
-private fun FilterChip(
+internal fun FilterChip(
     label: String? = null,
     icon: ImageVector? = null,
     contentDescription: String? = null,

@@ -10,6 +10,7 @@ import kotlinx.serialization.json.Json
  */
 internal const val HOME_SECTIONS_DISK_CACHE_VERSION = 1
 internal const val HOME_SECTIONS_DISK_CACHE_ITEM_LIMIT = 20
+internal const val HOME_SECTIONS_DISK_CACHE_SECTION_LIMIT = 12
 
 @Serializable
 internal data class HomeSectionsDiskCache(

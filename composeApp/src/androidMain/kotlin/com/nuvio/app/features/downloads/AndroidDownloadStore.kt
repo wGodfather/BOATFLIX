@@ -1,7 +1,9 @@
 package com.nuvio.app.features.downloads
 
 import android.util.AtomicFile
+import com.nuvio.app.core.diagnostics.DiagLog
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,13 +59,19 @@ internal class AndroidDownloadStore(private val directory: File) {
     private fun save(transfer: AndroidDownloadTransfer) {
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create download state directory" }
         val file = AtomicFile(recordFile(transfer.item.fileName))
-        val output = file.startWrite()
         try {
-            output.write(json.encodeToString(transfer).toByteArray())
-            file.finishWrite(output)
-        } catch (error: Throwable) {
-            file.failWrite(output)
-            throw error
+            val output = file.startWrite()
+            try {
+                output.write(json.encodeToString(transfer).toByteArray())
+                file.finishWrite(output)
+            } catch (error: Throwable) {
+                file.failWrite(output)
+                throw error
+            }
+        } catch (error: IOException) {
+            // Storage is full: the running app still has to know that the transfer failed and why. The
+            // record on storage stays at the previous state.
+            DiagLog.w("Downloads", "Could not save the state of download ${transfer.item.id}", error)
         }
         state.value = state.value + (transfer.item.fileName to transfer)
     }

@@ -1,0 +1,33 @@
+<resources>
+    <!-- Torrent engine on Windows and Linux. Shown whole on the error screen only up to 200 characters (see isAppMessage in UserFacingError.kt). -->
+    <string name="v151_dsk_engine_blocked">Your security software blocked or removed %1$s. Find this file in its quarantine, restore it and try again. More: Settings > Advanced > Playback check</string>
+    <string name="v151_dsk_engine_damaged">The torrent engine file is damaged or missing. Install BOATFLIX again and retry. More: Settings > Advanced > Playback check</string>
+    <string name="v151_dsk_engine_died">The torrent engine closed at once (code %1$s). Try again; if it stays, look for %2$s in the quarantine of your security software. More: Settings > Advanced > Playback check</string>
+    <string name="v151_dsk_engine_slow">The torrent engine did not open within %1$s seconds. Your internet may not be answering. Try again in a moment. More: Settings > Advanced > Playback check</string>
+    <string name="v151_dsk_engine_disk_full">The torrent engine could not open: the disk is full. Free up space and try again.</string>
+    <string name="v151_dsk_engine_not_writable">The torrent engine could not open: BOATFLIX cannot write to its own data folder. More: Settings > Advanced > Playback check</string>
+    <string name="v151_dsk_engine_unknown">The torrent engine could not open. Restart the computer and try again. More: Settings > Advanced > Playback check</string>
+    <string name="v151_dsk_engine_stopped">The torrent engine stopped; your place is kept. Try again; if it stays, look for %1$s in the quarantine of your security software.</string>
+    <string name="v151_dsk_engine_refused">This source could not be opened. Choose another source or try again.</string>
+    <string name="v151_dsk_network_blocked">No torrent found anyone sharing. Your router, firewall, VPN or internet provider may be blocking torrents. More: Settings > Advanced > Playback check</string>
+    <string name="v151_dsk_engine_starting_slow">The network answers slowly, the engine is opening…</string>
+    <!-- Player window and panel on Windows and Linux. -->
+    <string name="v151_dsk_window_failed">The player window could not open. Try again; if that fails, run Windows Update and install Microsoft Edge WebView2.</string>
+    <string name="v151_dsk_window_failed_linux">The player window could not open. Try again; if that fails, close and reopen the app.</string>
+    <string name="v151_dsk_window_busy">The previous player is still closing. Try again in a few seconds.</string>
+    <string name="v151_dsk_window_stuck">The player could not close. Close BOATFLIX and open it again.</string>
+    <string name="v151_dsk_buffering">Buffering… %1$s</string>
+    <string name="v151_dsk_loading_subtitles">Loading subtitles…</string>
+    <string name="v151_dsk_loading_streams">Loading sources…</string>
+    <string name="v151_dsk_fullscreen_enter">Full screen</string>
+    <string name="v151_dsk_fullscreen_exit">Exit full screen</string>
+    <string name="v151_dsk_mute">Mute</string>
+    <string name="v151_dsk_unmute">Unmute</string>
+    <string name="v151_dsk_volume_boosted">boosted</string>
+    <string name="v151_dsk_normal_speed">Normal</string>
+    <string name="v151_dsk_audio_track">Audio %1$s</string>
+    <string name="v151_dsk_unknown_language">Unknown</string>
+    <string name="v151_dsk_stream">Source</string>
+    <string name="v151_dsk_episode">Episode</string>
+    <string name="v151_dsk_check_times">Check the start and end times.</string>
+</resources>

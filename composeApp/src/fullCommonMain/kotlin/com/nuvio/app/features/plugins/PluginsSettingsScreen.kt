@@ -76,6 +76,7 @@ import nuvio.composeapp.generated.resources.plugins_section_providers
 import nuvio.composeapp.generated.resources.plugins_test_error_title
 import nuvio.composeapp.generated.resources.plugins_test_failed
 import nuvio.composeapp.generated.resources.plugins_test_results_count
+import nuvio.composeapp.generated.resources.v151_set_plugin_settings
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -403,7 +404,7 @@ fun PluginsSettingsPageContent(
                                 }) {
                                     Icon(
                                         imageVector = Icons.Rounded.Settings,
-                                        contentDescription = "Provider settings",
+                                        contentDescription = stringResource(Res.string.v151_set_plugin_settings),
                                         tint = MaterialTheme.colorScheme.primary,
                                     )
                                 }

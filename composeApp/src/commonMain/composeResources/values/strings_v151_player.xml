@@ -1,0 +1,10 @@
+<resources>
+    <string name="v151_player_torrent_start_failed">The torrent could not be started. Try again or choose another source.</string>
+    <string name="v151_player_torrent_failed">The torrent stopped unexpectedly. Try again or choose another source.</string>
+    <string name="v151_player_buffered_status">%1$s s buffered · %2$s · %3$s</string>
+    <string name="v151_player_no_subtitle_addon">No subtitle addon is installed. You can add one on the Addons page.</string>
+    <string name="v151_player_subtitles_none_found">No subtitles found. Tap to try again.</string>
+    <string name="v151_player_ends_at">Ends at %1$s</string>
+    <string name="v151_player_intro_times_invalid">Check the start and end times.</string>
+    <string name="v151_player_intro_submit_failed">The times could not be sent. Try again.</string>
+</resources>

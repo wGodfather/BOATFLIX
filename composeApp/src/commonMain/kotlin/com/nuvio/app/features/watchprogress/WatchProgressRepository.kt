@@ -254,6 +254,12 @@ object WatchProgressRepository {
     private var metadataResolutionJob: Job? = null
     private val metadataResolutionRetryCoordinator = MetadataResolutionRetryCoordinator()
     private val providerMetadataOverlay = ProviderProgressMetadataOverlay()
+
+    /**
+     * Held while the state is read and saved, and while a profile is loaded. Saves therefore reach the
+     * disk in the order of the changes, and never hold the rows of another profile.
+     */
+    private val persistLock = SynchronizedObject()
     private val nuvioPullMutex = Mutex()
     private val pendingSyncFlushMutex = Mutex()
     private var lastSuccessfulPushEpochMs = 0L
@@ -338,17 +344,28 @@ object WatchProgressRepository {
     }
 
     private fun loadFromDisk(profileId: Int) {
+        synchronized(persistLock) {
+            // Another thread may have loaded this profile while this one waited.
+            if (hasLoaded && currentProfileId == profileId) return
+            hasLoaded = false
+            replaceStateFromDisk(profileId)
+            hasLoaded = true
+            publish()
+        }
+        resolveRemoteMetadata()
+    }
+
+    private fun replaceStateFromDisk(profileId: Int) {
         cancelMetadataResolution(resetProviderHistory = true)
         currentProfileId = profileId
         profileGeneration += 1L
-        hasLoaded = true
         hasLoadedNuvioRemoteProgress = false
         providerMetadataOverlay.clear()
         clearLocalEntries()
 
         val payload = WatchProgressStorage.loadPayload(profileId).orEmpty().trim()
         if (payload.isNotEmpty()) {
-            val storedPayload = WatchProgressCodec.decodePayload(payload)
+            val storedPayload = decodeStoredPayload(profileId, payload)
             lastSuccessfulPushEpochMs = storedPayload.lastSuccessfulPushEpochMs
             deltaCursorEventId = storedPayload.deltaCursorEventId
             deltaInitialized = storedPayload.deltaInitialized
@@ -364,9 +381,14 @@ object WatchProgressRepository {
             "Loaded watch progress for profile $profileId: entries=${localEntryCount()} " +
                 "deltaInitialized=$deltaInitialized cursor=$deltaCursorEventId lastPush=$lastSuccessfulPushEpochMs"
         }
-        publish()
-        resolveRemoteMetadata()
     }
+
+    private fun decodeStoredPayload(profileId: Int, payload: String): StoredWatchProgressPayload =
+        WatchProgressCodec.decodePayloadOrNull(payload) ?: run {
+            log.w { "Stored watch progress of profile $profileId is damaged" }
+            WatchProgressStorage.keepDamagedPayload(profileId, payload)
+            StoredWatchProgressPayload()
+        }
 
     private fun activeOperationGeneration(profileId: Int): Long? {
         if (ProfileRepository.activeProfileId != profileId) return null
@@ -1102,11 +1124,9 @@ object WatchProgressRepository {
                     val appliedEntries = if (targetSource.providerId == null) {
                         var appliedLocalEntries = 0
                         for (entry in result.entries) {
-                            val current = localEntry(entry.resolvedProgressKey()) ?: continue
-                            val enriched = enrichWatchProgressEntry(current = current, meta = meta)
-                            if (enriched == current) continue
-                            upsertLocalEntry(enriched)
-                            appliedLocalEntries += 1
+                            if (enrichLocalEntry(entry.resolvedProgressKey(), meta, targetGeneration)) {
+                                appliedLocalEntries += 1
+                            }
                         }
                         appliedLocalEntries
                     } else if (providerMetadataOverlay.put(targetSource, result.key, meta)) {
@@ -1237,7 +1257,7 @@ object WatchProgressRepository {
             persist()
         }
         try {
-            persist()
+            persistOrThrow()
         } catch (error: Throwable) {
             runCatching(undo)
             throw error
@@ -1263,7 +1283,7 @@ object WatchProgressRepository {
                 entry.videoId in videoIds &&
                     (parentMetaId == null || entry.parentMetaId == parentMetaId)
             }
-            val locallyRemovedEntries = removeStoredLocalEntries(entriesToRemove)
+            val locallyRemovedEntries = removeStoredLocalEntries(entriesToRemove, provider)
             provider.applyOptimisticRemoval(entriesToRemove)
             if (locallyRemovedEntries.isNotEmpty()) persist()
             publish()
@@ -1287,14 +1307,15 @@ object WatchProgressRepository {
         }
     }
 
+    /** Returns the removed rows in the form [restoreRemovedProgress] puts back. */
     fun removeProgress(
         contentId: String,
         seasonNumber: Int? = null,
         episodeNumber: Int? = null,
-    ) {
+    ): List<WatchProgressEntry> {
         ensureLoaded()
         val normalizedContentId = contentId.trim()
-        if (normalizedContentId.isBlank()) return
+        if (normalizedContentId.isBlank()) return emptyList()
 
         val entriesToRemove = currentEntries().filter { entry ->
             if (entry.parentMetaId != normalizedContentId) {
@@ -1305,17 +1326,20 @@ object WatchProgressRepository {
                 true
             }
         }
-        if (entriesToRemove.isEmpty()) return
+        if (entriesToRemove.isEmpty()) return emptyList()
 
         activeProgressProvider()?.let { provider ->
-            val locallyRemovedEntries = removeStoredLocalEntries(entriesToRemove)
+            val locallyRemovedEntries = removeStoredLocalEntries(entriesToRemove, provider)
             provider.applyOptimisticRemoval(entriesToRemove)
             if (locallyRemovedEntries.isNotEmpty()) persist()
             publish()
             syncScope.launch {
                 removeProviderProgress(provider, entriesToRemove, "remove playback progress")
             }
-            return
+            return restorableProviderRemoval(
+                storedRows = locallyRemovedEntries,
+                shownRows = entriesToRemove,
+            )
         }
 
         entriesToRemove.forEach { entry ->
@@ -1325,6 +1349,28 @@ object WatchProgressRepository {
         publish()
         persist()
         pushDeleteToServer(entriesToRemove, pendingDeletes)
+        return entriesToRemove
+    }
+
+    /**
+     * Puts rows removed by [removeProgress] back on this device. A title played again in the meantime
+     * keeps its newer row. With a tracker as the source the rows show again as this device's positions.
+     */
+    internal fun restoreRemovedProgress(profileId: Int, entries: Collection<WatchProgressEntry>) {
+        if (entries.isEmpty()) return
+        ensureLoaded()
+        if (profileId != currentProfileId || ProfileRepository.activeProfileId != profileId) return
+        synchronized(entriesLock) {
+            entries.forEach { entry ->
+                val key = entry.resolvedProgressKey()
+                if (key in entriesByProgressKey) return@forEach
+                entriesByProgressKey[key] = entry.withResolvedProgressKey()
+                dirtyProgressKeys += key
+                pendingDeleteKeys.remove(key)
+            }
+        }
+        publish()
+        persist()
     }
 
     fun progressForVideo(
@@ -1497,10 +1543,10 @@ object WatchProgressRepository {
     private fun upsertStoredProfileProgress(
         profileId: Int,
         entry: WatchProgressEntry,
-    ): WatchProgressEntry {
+    ): WatchProgressEntry = synchronized(persistLock) {
         val payload = WatchProgressStorage.loadPayload(profileId).orEmpty().trim()
         val storedPayload = if (payload.isNotEmpty()) {
-            WatchProgressCodec.decodePayload(payload)
+            decodeStoredPayload(profileId, payload)
         } else {
             StoredWatchProgressPayload()
         }
@@ -1508,7 +1554,7 @@ object WatchProgressRepository {
         val progressKey = resolvedEntry.resolvedProgressKey()
         val updatedEntries = storedPayload.entries
             .filterNot { it.resolvedProgressKey() == progressKey } + resolvedEntry
-        WatchProgressStorage.savePayload(
+        savePayload(
             profileId,
             WatchProgressCodec.encodePayload(
                 entries = updatedEntries,
@@ -1519,7 +1565,7 @@ object WatchProgressRepository {
                 pendingDeleteKeys = storedPayload.pendingDeleteKeys - progressKey,
             ),
         )
-        return resolvedEntry
+        resolvedEntry
     }
 
     private fun resolveStoredProfileProgressIdentity(
@@ -1631,18 +1677,31 @@ object WatchProgressRepository {
         )
     }
 
+    /** A save that fails (disk full, file locked) is made up for by the next one; it must not stop playback. */
     private fun persist() {
-        WatchProgressStorage.savePayload(
-            currentProfileId,
-            WatchProgressCodec.encodePayload(
-                entries = localEntriesSnapshot(),
-                lastSuccessfulPushEpochMs = lastSuccessfulPushEpochMs,
-                deltaCursorEventId = deltaCursorEventId,
-                deltaInitialized = deltaInitialized,
-                dirtyProgressKeys = dirtyProgressKeysSnapshot(),
-                pendingDeleteKeys = pendingDeleteKeysSnapshot(),
-            ),
-        )
+        runCatching(::persistOrThrow)
+            .onFailure { error -> log.w { "Failed to save the watch progress: ${error.message}" } }
+    }
+
+    private fun persistOrThrow() {
+        synchronized(persistLock) {
+            WatchProgressStorage.savePayload(
+                currentProfileId,
+                WatchProgressCodec.encodePayload(
+                    entries = localEntriesSnapshot(),
+                    lastSuccessfulPushEpochMs = lastSuccessfulPushEpochMs,
+                    deltaCursorEventId = deltaCursorEventId,
+                    deltaInitialized = deltaInitialized,
+                    dirtyProgressKeys = dirtyProgressKeysSnapshot(),
+                    pendingDeleteKeys = pendingDeleteKeysSnapshot(),
+                ),
+            )
+        }
+    }
+
+    private fun savePayload(profileId: Int, payload: String) {
+        runCatching { WatchProgressStorage.savePayload(profileId, payload) }
+            .onFailure { error -> log.w { "Failed to save the watch progress: ${error.message}" } }
     }
 
     private fun recordSuccessfulPush(
@@ -1687,10 +1746,10 @@ object WatchProgressRepository {
     private fun acknowledgeStoredProfilePush(
         profileId: Int,
         pushedEntries: Collection<WatchProgressEntry>,
-    ) {
+    ) = synchronized(persistLock) {
         val payload = WatchProgressStorage.loadPayload(profileId).orEmpty().trim()
-        if (payload.isEmpty()) return
-        val storedPayload = WatchProgressCodec.decodePayload(payload)
+        if (payload.isEmpty()) return@synchronized
+        val storedPayload = decodeStoredPayload(profileId, payload)
         val storedByKey = storedPayload.entries.newestByProgressKey()
         val acknowledgedKeys = pushedEntries.mapNotNullTo(mutableSetOf()) { pushed ->
             val key = pushed.resolvedProgressKey()
@@ -1703,9 +1762,9 @@ object WatchProgressRepository {
             remainingDirtyKeys == storedPayload.dirtyProgressKeys &&
             latestPushed <= storedPayload.lastSuccessfulPushEpochMs
         ) {
-            return
+            return@synchronized
         }
-        WatchProgressStorage.savePayload(
+        savePayload(
             profileId,
             WatchProgressCodec.encodePayload(
                 entries = storedPayload.entries,
@@ -1727,13 +1786,20 @@ object WatchProgressRepository {
         _activeSourceState.value = source
     }
 
-    private fun removeStoredLocalEntries(entries: Collection<WatchProgressEntry>): List<WatchProgressEntry> =
-        synchronized(entriesLock) {
+    /** A stored row counts under every id [provider] knows for its title, as in the shown list. */
+    private fun removeStoredLocalEntries(
+        entries: Collection<WatchProgressEntry>,
+        provider: TrackingProgressProvider,
+    ): List<WatchProgressEntry> {
+        val contentIdAliases = providerContentIdAliases(provider)
+        return synchronized(entriesLock) {
             val targetKeys = entries.mapTo(mutableSetOf()) { entry -> entry.resolvedProgressKey() }
             val keysToRemove = entriesByProgressKey
                 .filterValues { localEntry ->
+                    val contentIds = contentIdAliases(localEntry.parentMetaId, localEntry.isSeriesItem()) +
+                        localEntry.parentMetaId
                     localEntry.resolvedProgressKey() in targetKeys || entries.any { target ->
-                        localEntry.parentMetaId == target.parentMetaId &&
+                        target.parentMetaId in contentIds &&
                             localEntry.seasonNumber == target.seasonNumber &&
                             localEntry.episodeNumber == target.episodeNumber
                     }
@@ -1743,6 +1809,7 @@ object WatchProgressRepository {
             dirtyProgressKeys.removeAll(keysToRemove.toSet())
             keysToRemove.mapNotNull(entriesByProgressKey::remove)
         }
+    }
 
     private fun currentEntries(): List<WatchProgressEntry> {
         val provider = activeProgressProvider()
@@ -1781,6 +1848,17 @@ object WatchProgressRepository {
     private fun localEntry(progressKey: String): WatchProgressEntry? =
         synchronized(entriesLock) {
             entriesByProgressKey[progressKey]
+        }
+
+    /** Adds metadata to a stored row, unless the rows of another profile were loaded since [generation]. */
+    private fun enrichLocalEntry(progressKey: String, meta: MetaDetails, generation: Long): Boolean =
+        synchronized(entriesLock) {
+            val current = entriesByProgressKey[progressKey]
+            if (current == null || generation != profileGeneration) return@synchronized false
+            val enriched = enrichWatchProgressEntry(current = current, meta = meta).withResolvedProgressKey()
+            if (enriched == current) return@synchronized false
+            entriesByProgressKey[progressKey] = enriched
+            true
         }
 
     private fun localEntryCount(): Int =

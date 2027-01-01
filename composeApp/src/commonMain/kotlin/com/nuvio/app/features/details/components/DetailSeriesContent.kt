@@ -722,9 +722,12 @@ private fun EpisodeHorizontalRow(
 ) {
     val rowMetrics = rememberEpisodeHorizontalCardMetrics(maxWidthDp)
     val listState = rememberLazyListState()
-    var hasPositioned by remember(episodes) { mutableStateOf(false) }
+    // Per season, not per list: when the episode titles arrive later the list is a new one, and the row must not
+    // jump back from where the viewer has moved it meanwhile.
+    val seasonKey = episodes.firstOrNull()?.season
+    var hasPositioned by remember(parentMetaId, seasonKey) { mutableStateOf(false) }
 
-    LaunchedEffect(episodes, preferredEpisodeNumber) {
+    LaunchedEffect(parentMetaId, seasonKey, episodes.size, preferredEpisodeNumber) {
         val targetIndex = if (preferredEpisodeNumber != null) {
             episodes.indexOfFirst { it.episode == preferredEpisodeNumber }
         } else {
@@ -739,6 +742,12 @@ private fun EpisodeHorizontalRow(
             }
         }
     }
+
+    DetailEpisodeRangeChips(
+        ranges = remember(episodes) { episodeRanges(episodes.map(MetaVideo::episode)) },
+        episodeRowState = listState,
+        horizontalScrollPadding = horizontalScrollPadding,
+    )
 
     LazyRow(
         state = listState,

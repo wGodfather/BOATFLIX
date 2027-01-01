@@ -67,6 +67,28 @@ internal fun resolveSerializedWatchProgressContext(
     it.profileId == queuedContext.profileId
 }
 
+private const val TRACKER_RETURN_REFRESH_INTERVAL_MS = 5L * 60L * 1_000L
+private const val TRACKER_RETURN_RETRY_INTERVAL_MS = 60L * 1_000L
+
+/**
+ * Whether coming back to the app should ask the tracker for news. Every window focus on desktop is a
+ * "return", hence the interval; a failed refresh may be repeated sooner.
+ */
+internal fun shouldRefreshTrackerOnReturn(
+    state: WatchProgressSourceTransitionState,
+    lastAttemptAtEpochMs: Long?,
+    nowEpochMs: Long,
+): Boolean {
+    if (state.effectiveSource.providerId == null || state.isRefreshing) return false
+    val lastAttempt = lastAttemptAtEpochMs ?: return false
+    val interval = if (state.lastRefreshSucceeded == false) {
+        TRACKER_RETURN_RETRY_INTERVAL_MS
+    } else {
+        TRACKER_RETURN_REFRESH_INTERVAL_MS
+    }
+    return nowEpochMs - lastAttempt !in 0L until interval
+}
+
 internal class WatchProgressSourceTransitionRunner(
     private val currentAppliedSource: () -> WatchProgressSource? = { null },
     private val invalidateCache: (profileId: Int, source: WatchProgressSource) -> Unit,
@@ -203,6 +225,7 @@ object WatchProgressSourceCoordinator {
     private val transitionStateMutex = Mutex()
     private var observeJob: Job? = null
     private var lifecycleGeneration: Long = 0L
+    private var lastAttemptAtEpochMs: Long? = null
     private val automaticTransitionPauseCount = atomic(0)
 
     private val _uiState = MutableStateFlow(WatchProgressSourceTransitionState())
@@ -325,6 +348,30 @@ object WatchProgressSourceCoordinator {
         },
     )
 
+    /**
+     * Refreshes the active tracker after a return to the app. Only for users without an account: the
+     * others are refreshed by the account sync. Before the first refresh of this run it does nothing.
+     */
+    fun refreshTrackerOnReturn() {
+        val isDue = synchronized(startLock) {
+            shouldRefreshTrackerOnReturn(
+                state = _uiState.value,
+                lastAttemptAtEpochMs = lastAttemptAtEpochMs,
+                nowEpochMs = WatchProgressClock.nowEpochMs(),
+            )
+        }
+        if (!isDue) return
+        scope.launch {
+            try {
+                refreshActiveSource(profileId = ProfileRepository.activeProfileId, force = false)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                log.w(error) { "Failed to refresh the tracker after a return to the app" }
+            }
+        }
+    }
+
     private fun ensureSourceStateLoadedForGeneration(expectedGeneration: Long) {
         synchronized(startLock) {
             ensureCoordinatorGeneration(expectedGeneration)
@@ -347,6 +394,7 @@ object WatchProgressSourceCoordinator {
             observeJob = null
             lifecycleGeneration += 1L
             runner.reset()
+            lastAttemptAtEpochMs = null
             automaticTransitionPauseCount.value = 0
             _uiState.value = WatchProgressSourceTransitionState()
         }
@@ -415,6 +463,7 @@ object WatchProgressSourceCoordinator {
                 if (transitionToken.coordinatorGeneration != lifecycleGeneration) {
                     false
                 } else {
+                    lastAttemptAtEpochMs = WatchProgressClock.nowEpochMs()
                     _uiState.value = WatchProgressSourceTransitionState(
                         profileId = resolvedContext.profileId,
                         requestedSource = resolvedContext.requestedSource,

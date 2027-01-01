@@ -68,6 +68,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.i18n.titleTypeLabel
 import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.build.TrailerPlaybackMode
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
@@ -476,7 +477,7 @@ private fun HomePosterPreviewCard(
             verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s10),
         ) {
             Text(
-                text = item.previewMetadataLine(tmdbLabel = stringResource(Res.string.source_tmdb)),
+                text = item.previewMetadataLine(typeLabel = titleTypeLabel(item.type), tmdbLabel = stringResource(Res.string.source_tmdb)),
                 style = MaterialTheme.typography.labelLarge,
                 color = tokens.colors.textSecondary,
                 maxLines = 1,
@@ -579,9 +580,9 @@ private fun HomePosterPreviewCard(
     }
 }
 
-internal fun MetaPreview.previewMetadataLine(tmdbLabel: String): String =
+internal fun MetaPreview.previewMetadataLine(typeLabel: String, tmdbLabel: String): String =
     buildList {
-        add(type.replaceFirstChar(Char::uppercase))
+        add(typeLabel)
         releaseInfo
             ?.takeIf { it.isNotBlank() }
             ?.let(::formatReleaseDateForDisplay)

@@ -160,6 +160,47 @@ class AppUpdaterControllerTest {
     }
 
     @Test
+    fun anUpdateThatArrivesDuringAFilmWaitsForTheViewer() {
+        val arrived = CompletableDeferred<Result<String>>()
+        val controller = AppUpdaterController(
+            scope, preferences, { Result.success(update("999.0.0")) }, { _, _ -> arrived.await() },
+        )
+        controller.checkForUpdates(force = true, showNoUpdateFeedback = false)
+        controller.downloadUpdate()
+        assertTrue(controller.uiState.value.isDownloading)
+
+        controller.playerOpen = true
+        arrived.complete(Result.success("/updates/app.apk"))
+
+        val ready = controller.uiState.value
+        assertFalse(ready.isDownloading)
+        assertEquals("/updates/app.apk", ready.downloadedUpdatePath)
+        assertTrue(ready.showDialog, "the banner offers it after the film")
+        // Either of the two is what starting the installation leaves behind in this test.
+        assertFalse(ready.showInstallPermissionDialog)
+        assertNull(ready.errorMessage)
+
+        controller.playerOpen = false
+        controller.installDownloadedUpdate()
+        val started = controller.uiState.value
+        assertTrue(started.showInstallPermissionDialog || started.errorMessage != null)
+    }
+
+    @Test
+    fun aSkippedVersionIsNotOfferedAtTheNextStart() {
+        val controller = controller { Result.success(update("999.0.0")) }
+        controller.checkForUpdates(force = false, showNoUpdateFeedback = false)
+        assertTrue(controller.uiState.value.showDialog)
+
+        controller.ignoreThisVersion()
+        assertFalse(controller.uiState.value.showDialog)
+
+        val nextStart = controller { Result.success(update("999.0.0")) }
+        nextStart.checkForUpdates(force = false, showNoUpdateFeedback = false)
+        assertFalse(nextStart.uiState.value.showDialog)
+    }
+
+    @Test
     fun onlyPackagesOlderThanTheInstalledVersionAreCleanedUp() {
         val directory = Files.createTempDirectory("updates").toFile()
         val installed = File(directory, "BOATFLIX-Android-universal-1.47.apk").apply { writeText("old") }

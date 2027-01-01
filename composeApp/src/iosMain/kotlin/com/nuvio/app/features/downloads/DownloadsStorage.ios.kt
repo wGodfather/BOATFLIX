@@ -7,15 +7,15 @@ internal actual object DownloadsStorage {
     private const val payloadKey = "downloads_payload"
     private const val settingsKey = "downloads_settings"
 
-    actual fun loadPayload(): String? =
-        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(payloadKey))
+    actual fun loadPayload(profileId: Int): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(payloadKey, profileId))
 
-    actual fun savePayload(payload: String) {
-        NSUserDefaults.standardUserDefaults.setObject(payload, forKey = ProfileScopedKey.of(payloadKey))
+    actual fun savePayload(profileId: Int, payload: String) {
+        NSUserDefaults.standardUserDefaults.setObject(payload, forKey = ProfileScopedKey.of(payloadKey, profileId))
     }
 
-    actual fun backupUnreadablePayload(payload: String) {
-        val backupKey = ProfileScopedKey.of(payloadKey) + UnreadableDownloadsPayloadSuffix
+    actual fun backupUnreadablePayload(profileId: Int, payload: String) {
+        val backupKey = ProfileScopedKey.of(payloadKey, profileId) + UnreadableDownloadsPayloadSuffix
         val defaults = NSUserDefaults.standardUserDefaults
         if (defaults.objectForKey(backupKey) == null) defaults.setObject(payload, forKey = backupKey)
     }

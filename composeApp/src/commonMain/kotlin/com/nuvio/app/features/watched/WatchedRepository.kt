@@ -169,6 +169,12 @@ object WatchedRepository {
     private var pendingProviderDeletes: Map<TrackingProviderId, Map<String, WatchedItem>> = emptyMap()
     private val pendingSyncFlushMutex = Mutex()
 
+    /**
+     * Held while the state is read and saved, and while a profile is loaded. Saves therefore reach the
+     * disk in the order of the changes, and never hold the marks of another profile.
+     */
+    private val persistLock = SynchronizedObject()
+
     fun ensureLoaded() {
         ensureTrackingProvidersRegistered()
         TrackingProviderRegistry.ensureLoaded()
@@ -228,11 +234,21 @@ object WatchedRepository {
     }
 
     private fun loadFromDisk(profileId: Int) {
+        synchronized(persistLock) {
+            // Another thread may have loaded this profile while this one waited.
+            if (hasLoaded && currentProfileId == profileId) return
+            hasLoaded = false
+            replaceStateFromDisk(profileId)
+            hasLoaded = true
+            publish()
+        }
+    }
+
+    private fun replaceStateFromDisk(profileId: Int) {
         currentProfileId = profileId
         profileGeneration += 1L
         activeSource = WatchProgressSource.NUVIO_SYNC
         sourceGeneration += 1L
-        hasLoaded = true
         itemsStore.update { nuvioItems, providerItems, dirtyNuvioKeys, dirtyProviderKeys ->
             nuvioItems.clear()
             providerItems.clear()
@@ -255,9 +271,13 @@ object WatchedRepository {
             val storedPayload = if (shouldRestoreWatchedPayload(payload.length)) {
                 runCatching {
                     json.decodeFromString<StoredWatchedPayload>(payload)
-                }.getOrDefault(StoredWatchedPayload())
+                }.getOrElse { error ->
+                    log.w { "Stored watched history of profile $profileId is damaged: ${error::class.simpleName}" }
+                    WatchedStorage.keepDamagedPayload(profileId, payload)
+                    StoredWatchedPayload()
+                }
             } else {
-                WatchedStorage.savePayload(profileId, "")
+                runCatching { WatchedStorage.savePayload(profileId, "") }
                 StoredWatchedPayload()
             }
             lastSuccessfulPushEpochMs = storedPayload.lastSuccessfulPushEpochMs
@@ -316,8 +336,6 @@ object WatchedRepository {
             deltaInitialized = false
             nuvioFullyWatchedSeriesKeys = emptySet()
         }
-
-        publish()
     }
 
     internal fun activateSource(source: WatchProgressSource): WatchProgressSource {
@@ -1040,7 +1058,7 @@ object WatchedRepository {
         try {
             // A larger payload would be thrown away on the next start, with the history already here.
             check(shouldRestoreWatchedPayload(encodedPayload().length)) { "Watched history would become too large" }
-            persist()
+            persistOrThrow()
         } catch (error: Throwable) {
             runCatching(undo)
             throw error
@@ -1606,8 +1624,16 @@ object WatchedRepository {
         extraKeysObserverJob = null
     }
 
+    /** A save that fails (disk full, file locked) is made up for by the next one; it must not stop the caller. */
     private fun persist() {
-        WatchedStorage.savePayload(currentProfileId, encodedPayload())
+        runCatching(::persistOrThrow)
+            .onFailure { error -> log.w { "Failed to save the watched history: ${error.message}" } }
+    }
+
+    private fun persistOrThrow() {
+        synchronized(persistLock) {
+            WatchedStorage.savePayload(currentProfileId, encodedPayload())
+        }
     }
 
     private fun encodedPayload(): String {

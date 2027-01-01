@@ -64,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.animateDpAsState
+import com.nuvio.app.core.i18n.titleTypeLabel
 import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioPrimaryButton
@@ -1039,9 +1040,7 @@ private fun CatalogPickerScreen(
                         }
                         PickerOptionRow(
                             title = catalog.catalogName,
-                            subtitle = catalog.type.replaceFirstChar {
-                                if (it.isLowerCase()) it.titlecase() else it.toString()
-                            },
+                            subtitle = titleTypeLabel(catalog.type),
                             selected = isSelected,
                             onClick = { onToggle(catalog) },
                         )
@@ -2339,9 +2338,7 @@ private fun FolderCatalogSourceCard(
     onRemove: () -> Unit,
     onOpenGenrePicker: () -> Unit,
 ) {
-    val typeLabel = source.type.replaceFirstChar {
-        if (it.isLowerCase()) it.titlecase() else it.toString()
-    }
+    val typeLabel = titleTypeLabel(source.type)
     val metaLine = buildString {
         append(typeLabel)
         append(" · ${source.catalogId}")

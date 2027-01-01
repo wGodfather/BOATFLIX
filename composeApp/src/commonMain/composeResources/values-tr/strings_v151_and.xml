@@ -1,0 +1,7 @@
+<resources>
+    <string name="v151_and_subtitle_load_failed">Altyazı yüklenemedi. Başka bir altyazı seçin.</string>
+    <string name="v151_and_video_too_slow">Bu cihaz bu video için yeterince hızlı değil. Daha düşük çözünürlüklü bir kaynak seçin.</string>
+    <string name="v151_and_video_too_slow_device_decoder">Uygulamanın kendi çözücüsü bu video için yavaş kalıyor. "Cihaz çözücüsüne dön" düğmesine basın veya daha düşük çözünürlüklü bir kaynak seçin.</string>
+    <string name="v151_and_playback_channel">Oynatma</string>
+    <string name="v151_and_playback_channel_description">Video oynarken oynat, duraklat ve sarma düğmeleri</string>
+</resources>

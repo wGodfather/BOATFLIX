@@ -116,6 +116,8 @@ internal class PlayerScreenRuntime(
     var addonsUiState: AddonsUiState = AddonsUiState()
     var addonSubtitles: List<AddonSubtitle> = emptyList()
     var isLoadingAddonSubtitles: Boolean = false
+    /** The last search in the subtitle addons ended without a result. */
+    var addonSubtitlesNoneFound by mutableStateOf(false)
 
     var horizontalSafePadding: Dp = 0.dp
     var metrics: PlayerLayoutMetrics = PlayerLayoutMetrics.fromWidth(0.dp)
@@ -129,7 +131,6 @@ internal class PlayerScreenRuntime(
     var downloadedLabel: String = ""
     var airsPrefix: String = ""
     var tbaLabel: String = ""
-    var genericUnknownLabel: String = ""
     var parentalGuideLabels: ParentalGuideLabels = ParentalGuideLabels("", "", "", "", "", "", "", "")
 
     var gestureController: PlayerGestureController? = null
@@ -176,6 +177,10 @@ internal class PlayerScreenRuntime(
     val playerReleaseSurfaceRetention = PlayerReleaseSurfaceRetention()
     var playerControllerSourceUrl by mutableStateOf<String?>(null)
     var errorMessage by mutableStateOf<String?>(null)
+    /** The player did not close in time: trying again means leaving again, there is nothing left to play. */
+    var leaveFailed by mutableStateOf(false)
+    /** The screen is fading out: it must not take the remote focus back from the screen below. */
+    var hasLeft = false
     var p2pRetryNonce by mutableStateOf(0)
     /** The opening screen offers another source because the torrent does not start. */
     var startStallOffered by mutableStateOf(false)
@@ -185,6 +190,8 @@ internal class PlayerScreenRuntime(
     var startKeptWaitingAtMs = 0L
     var isScrubbingTimeline by mutableStateOf(false)
     var scrubbingPositionMs by mutableStateOf<Long?>(null)
+    var remoteSeek: RemoteSeek? = null
+    var remoteSeekJob: Job? = null
     var pausedOverlayVisible by mutableStateOf(false)
     var gestureFeedback by mutableStateOf<GestureFeedbackState?>(null)
     var liveGestureFeedback by mutableStateOf<GestureFeedbackState?>(null)
@@ -196,7 +203,7 @@ internal class PlayerScreenRuntime(
     var accumulatedSeekState by mutableStateOf<PlayerAccumulatedSeekState?>(null)
     var initialLoadCompleted by mutableStateOf(false)
     var speedBoostRestoreSpeed by mutableStateOf<Float?>(null)
-    /** Speed picked with the speed button in this player session; re-applied to every new controller. */
+    /** Speed picked for this title, now or an earlier time; applied to every new controller. */
     var sessionPlaybackSpeed by mutableStateOf(1f)
     var isHoldToSpeedGestureActive by mutableStateOf(false)
     var initialSeekApplied by mutableStateOf(
@@ -248,6 +255,8 @@ internal class PlayerScreenRuntime(
     var nextEpisodeAutoPlayCountdown by mutableStateOf<Int?>(null)
     var nextEpisodeAutoPlayJob by mutableStateOf<Job?>(null)
     var nextEpisodeAutoPlayAutomatic by mutableStateOf(false)
+    /** The next episode whose sources were already looked up while this one is ending. */
+    var nextEpisodeSearchedVideoId: String? = null
     var sleepTimer by mutableStateOf(PlayerSleepTimer())
     var sleepTimerRemainingMs by mutableStateOf<Long?>(null)
     var sleepTimerJob by mutableStateOf<Job?>(null)

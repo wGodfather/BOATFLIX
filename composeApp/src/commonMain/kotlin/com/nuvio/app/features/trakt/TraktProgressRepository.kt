@@ -370,6 +370,17 @@ object TraktProgressRepository {
         ensureLoaded()
         val requestId = nextRefreshRequestId()
         val headers = TraktAuthRepository.authorizedHeaders()
+        if (headers == null && TraktAuthRepository.isAuthenticated.value) {
+            // The expired token could not be refreshed (offline, Trakt down): keep what is shown and
+            // let the next periodic check load again.
+            if (!isLatestRefreshRequest(requestId)) return
+            lastKnownActivityFingerprint = null
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                errorMessage = getString(Res.string.trakt_progress_load_failed),
+            )
+            return
+        }
         if (headers == null) {
             remoteEntriesSnapshot = emptyList()
             optimisticProgress.value = emptyMap()
@@ -388,6 +399,7 @@ object TraktProgressRepository {
 
         if (playbackEntries == null) {
             if (!isLatestRefreshRequest(requestId)) return
+            lastKnownActivityFingerprint = null
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
                 errorMessage = getString(Res.string.trakt_progress_load_failed),
@@ -614,87 +626,70 @@ object TraktProgressRepository {
         publishProgressState()
     }
 
-    suspend fun removeProgress(
-        contentId: String,
-        seasonNumber: Int? = null,
-        episodeNumber: Int? = null,
-    ) {
-        val normalizedContentId = contentId.trim()
-        if (normalizedContentId.isBlank()) return
-        if (!hasCompleteTraktEpisodeContext(seasonNumber, episodeNumber)) return
+    /**
+     * Deletes the paused positions of [targets] and refreshes once. The rows of a watched show can be
+     * one per episode, so the lists are read once for all of them. Only the resume points exist as
+     * rows at Trakt; watched episodes are left in the history.
+     */
+    internal suspend fun removeProgress(targets: Collection<TraktProgressRemovalTarget>) {
+        val validTargets = targets
+            .map { target -> target.copy(contentId = target.contentId.trim()) }
+            .filter { target ->
+                target.contentId.isNotBlank() &&
+                    hasCompleteTraktEpisodeContext(target.seasonNumber, target.episodeNumber)
+            }
+            .distinct()
+        if (validTargets.isEmpty()) return
         val headers = TraktAuthRepository.authorizedHeaders() ?: return
 
-        applyOptimisticRemoval(
-            contentId = normalizedContentId,
-            seasonNumber = seasonNumber,
-            episodeNumber = episodeNumber,
-        )
-
-        val playbackMovies = runCatching {
-            json.decodeFromString<List<TraktPlaybackItem>>(
-                httpGetTextWithHeaders(
-                    url = "$BASE_URL/sync/playback/movies",
-                    headers = headers,
-                ),
+        validTargets.forEach { target ->
+            applyOptimisticRemoval(
+                contentId = target.contentId,
+                seasonNumber = target.seasonNumber,
+                episodeNumber = target.episodeNumber,
             )
-        }.getOrDefault(emptyList())
-        val playbackEpisodes = runCatching {
-            json.decodeFromString<List<TraktPlaybackItem>>(
-                httpGetTextWithHeaders(
-                    url = "$BASE_URL/sync/playback/episodes",
-                    headers = headers,
-                ),
+        }
+
+        val playbackMovies = fetchPlaybackItems("$BASE_URL/sync/playback/movies", headers)
+        val playbackEpisodes = fetchPlaybackItems("$BASE_URL/sync/playback/episodes", headers)
+        val playbackRows = playbackMovies.map { item ->
+            TraktPlaybackRow(
+                id = item.id,
+                contentId = normalizeTraktContentId(item.movie?.ids, fallback = item.movie?.title),
             )
-        }.getOrDefault(emptyList())
+        } + playbackEpisodes.map { item ->
+            TraktPlaybackRow(
+                id = item.id,
+                contentId = normalizeTraktContentId(item.show?.ids, fallback = item.show?.title),
+                seasonNumber = item.episode?.season,
+                episodeNumber = item.episode?.number,
+            )
+        }
 
-        playbackMovies
-            .filter { item -> normalizeTraktContentId(item.movie?.ids, fallback = item.movie?.title) == normalizedContentId }
-            .forEach { item ->
-                item.id?.let { playbackId ->
-                    runCatching {
-                        val response = httpRequestRaw(
-                            method = "DELETE",
-                            url = "$BASE_URL/sync/playback/$playbackId",
-                            headers = headers,
-                            body = "",
-                        )
-                        if (response.status == 401) TraktAuthRepository.onUnauthorizedResponse(headers)
-                    }.onFailure { error ->
-                        if (error is CancellationException) throw error
-                        log.w { "Failed to delete Trakt movie playback $playbackId: ${error.message}" }
-                    }
-                }
+        traktPlaybackIdsToDelete(rows = playbackRows, targets = validTargets).forEach { playbackId ->
+            runCatching {
+                val response = httpRequestRaw(
+                    method = "DELETE",
+                    url = "$BASE_URL/sync/playback/$playbackId",
+                    headers = headers,
+                    body = "",
+                )
+                if (response.status == 401) TraktAuthRepository.onUnauthorizedResponse(headers)
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                log.w { "Failed to delete Trakt playback $playbackId: ${error.message}" }
             }
-
-        playbackEpisodes
-            .filter { item ->
-                val sameContent = normalizeTraktContentId(item.show?.ids, fallback = item.show?.title) == normalizedContentId
-                val sameEpisode = if (seasonNumber != null && episodeNumber != null) {
-                    item.episode?.season == seasonNumber && item.episode.number == episodeNumber
-                } else {
-                    true
-                }
-                sameContent && sameEpisode
-            }
-            .forEach { item ->
-                item.id?.let { playbackId ->
-                    runCatching {
-                        val response = httpRequestRaw(
-                            method = "DELETE",
-                            url = "$BASE_URL/sync/playback/$playbackId",
-                            headers = headers,
-                            body = "",
-                        )
-                        if (response.status == 401) TraktAuthRepository.onUnauthorizedResponse(headers)
-                    }.onFailure { error ->
-                        if (error is CancellationException) throw error
-                        log.w { "Failed to delete Trakt episode playback $playbackId: ${error.message}" }
-                    }
-                }
-            }
+        }
 
         refreshNow()
     }
+
+    private suspend fun fetchPlaybackItems(url: String, headers: Map<String, String>): List<TraktPlaybackItem> =
+        runCatching {
+            json.decodeFromString<List<TraktPlaybackItem>>(httpGetTextWithHeaders(url = url, headers = headers))
+        }.onFailure { error ->
+            if (error is CancellationException) throw error
+        }.getOrDefault(emptyList())
 
     private suspend fun fetchHiddenShowIds(headers: Map<String, String>): Set<String> {
         val allIds = mutableSetOf<String>()
@@ -1591,6 +1586,38 @@ object TraktProgressRepository {
             ?.let { return it }
         return TraktPlatformClock.nowEpochMs() - (fallbackIndex * 1_000L)
     }
+}
+
+/** One row to remove; without season and episode the whole title. */
+internal data class TraktProgressRemovalTarget(
+    val contentId: String,
+    val seasonNumber: Int? = null,
+    val episodeNumber: Int? = null,
+)
+
+/** A paused position as Trakt stores it. */
+internal data class TraktPlaybackRow(
+    val id: Long?,
+    val contentId: String,
+    val seasonNumber: Int? = null,
+    val episodeNumber: Int? = null,
+)
+
+internal fun traktPlaybackIdsToDelete(
+    rows: Collection<TraktPlaybackRow>,
+    targets: Collection<TraktProgressRemovalTarget>,
+): List<Long> {
+    val exact = targets.toSet()
+    val wholeTitles = targets
+        .filter { target -> target.seasonNumber == null }
+        .mapTo(HashSet()) { target -> target.contentId }
+    return rows
+        .filter { row ->
+            row.contentId in wholeTitles ||
+                TraktProgressRemovalTarget(row.contentId, row.seasonNumber, row.episodeNumber) in exact
+        }
+        .mapNotNull { row -> row.id }
+        .distinct()
 }
 
 internal fun hasCompleteTraktEpisodeContext(

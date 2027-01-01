@@ -9,6 +9,11 @@ internal actual object LibraryStorage {
         store.getString("library_$profileId")
 
     actual fun savePayload(profileId: Int, payload: String) {
-        store.putString("library_$profileId", payload)
+        store.putStringOrThrow("library_$profileId", payload)
+    }
+
+    actual fun keepDamagedPayload(profileId: Int, payload: String) {
+        val key = "library_damaged_$profileId"
+        if (!store.contains(key)) store.putString(key, payload)
     }
 }

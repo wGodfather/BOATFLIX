@@ -12,6 +12,9 @@ private data class DesktopExternalPlayerIntent(
 internal actual object ExternalPlayerPlatform {
     private const val systemPlayerId = "system"
 
+    /** Whether a video player was found. Without one a stream address would only open the browser, which downloads it. */
+    val hasInstalledPlayer: Boolean by lazy { installedPlayers().isNotEmpty() }
+
     actual fun defaultPlayerId(): String? = systemPlayerId
 
     actual fun availablePlayers(): List<ExternalPlayerApp> =
@@ -44,16 +47,7 @@ internal actual object ExternalPlayerPlatform {
     // Starts the first installed video player with the stream as one argument. When no player is
     // found (or none starts) the caller falls back to the system URL handler as before.
     private fun launchInstalledPlayer(request: ExternalPlayerPlaybackRequest): Boolean {
-        val osName = System.getProperty("os.name").orEmpty().lowercase()
-        val pathEntries = System.getenv("PATH").orEmpty().split(File.pathSeparatorChar)
-        val players = detectDesktopPlayers(
-            isWindows = osName.contains("win"),
-            isMac = osName.contains("mac"),
-            env = System.getenv(),
-            pathEntries = pathEntries,
-            fileExists = { runCatching { File(it).isFile }.getOrDefault(false) },
-        )
-        for (player in players) {
+        for (player in installedPlayers()) {
             val args = buildDesktopPlayerArguments(
                 player = player,
                 sourceUrl = request.sourceUrl,
@@ -70,6 +64,18 @@ internal actual object ExternalPlayerPlatform {
             if (started) return true
         }
         return false
+    }
+
+    private fun installedPlayers(): List<DesktopPlayerExecutable> {
+        val osName = System.getProperty("os.name").orEmpty().lowercase()
+        val pathEntries = System.getenv("PATH").orEmpty().split(File.pathSeparatorChar)
+        return detectDesktopPlayers(
+            isWindows = osName.contains("win"),
+            isMac = osName.contains("mac"),
+            env = System.getenv(),
+            pathEntries = pathEntries,
+            fileExists = { runCatching { File(it).isFile }.getOrDefault(false) },
+        )
     }
 
     private fun openUri(rawUri: String): Boolean {

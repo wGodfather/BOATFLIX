@@ -23,12 +23,15 @@ import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DebridSettingsStorage
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsStorage
+import com.nuvio.app.features.home.HomeCatalogSettingsRepository
+import com.nuvio.app.features.home.HomeCatalogSettingsStorage
 import com.nuvio.app.features.home.HomeRepository
 import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.mdblist.MdbListMetadataService
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
 import com.nuvio.app.features.mdblist.MdbListSettingsStorage
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
+import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsStorage
 import com.nuvio.app.features.plugins.AddPluginRepositoryResult
@@ -265,6 +268,8 @@ internal object SettingsBackupManager {
                     )
                 },
             )
+            put(HOME_LAYOUT_FEATURE_KEY, HomeCatalogSettingsStorage.loadPayload().orEmpty().trim())
+            put(P2P_FEATURE_KEY, P2pSettingsRepository.uiState.value.toBackupPayload())
         }
     }
 
@@ -374,6 +379,10 @@ internal object SettingsBackupManager {
         settings.objectOf("notifications_settings")
             ?.let { (it[NOTIFICATIONS_EPISODE_RELEASE_KEY] as? JsonPrimitive)?.booleanOrNull }
             ?.let(EpisodeReleaseNotificationsRepository::applyFromSyncEnabled)
+
+        settings.stringOf(HOME_LAYOUT_FEATURE_KEY)?.let(HomeCatalogSettingsRepository::applyBackupPayload)
+
+        settings.objectOf(P2P_FEATURE_KEY)?.let(::applyP2pBackupPayload)
     }
 
     private fun ensureRepositoriesLoaded() {
@@ -392,6 +401,7 @@ internal object SettingsBackupManager {
         TrackingSettingsRepository.ensureLoaded()
         TraktCommentsSettings.ensureLoaded()
         EpisodeReleaseNotificationsRepository.ensureLoaded()
+        P2pSettingsRepository.ensureLoaded()
     }
 
     private fun JsonObject.objectOf(key: String): JsonObject? = this[key] as? JsonObject

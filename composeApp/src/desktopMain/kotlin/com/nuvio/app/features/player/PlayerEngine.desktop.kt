@@ -284,7 +284,7 @@ private fun NativePlayerSurface(
         CompositionLocalProvider(LocalDensity provides platformDensity) {
             SwingPanel(
                 factory = { host },
-                modifier = if (isInPip) {
+                modifier = if (isInPip || controller.hasNoWindow) {
                     Modifier
                         .align(Alignment.BottomEnd)
                         .requiredSize(1.dp)

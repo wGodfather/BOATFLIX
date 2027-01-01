@@ -8,7 +8,6 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
 object StreamParser {
@@ -65,33 +64,36 @@ object StreamParser {
         }
     }
 
+    // A field of an unexpected shape counts as absent: one odd stream must not cost the addon's whole answer.
+    private fun JsonObject.primitive(name: String): JsonPrimitive? = this[name] as? JsonPrimitive
+
     private fun JsonObject.string(name: String): String? =
-        this[name]?.jsonPrimitive?.contentOrNull
+        primitive(name)?.contentOrNull
 
     private fun JsonObject.int(name: String): Int? =
-        this[name]?.jsonPrimitive?.let { primitive ->
+        primitive(name)?.let { primitive ->
             primitive.intOrNull ?: primitive.contentOrNull?.toIntOrNull()
         }
 
     private fun JsonObject.long(name: String): Long? =
-        this[name]?.jsonPrimitive?.let { primitive ->
+        primitive(name)?.let { primitive ->
             primitive.longOrNull ?: primitive.contentOrNull?.toLongOrNull()
         }
 
     private fun JsonObject.boolean(name: String): Boolean? =
-        this[name]?.jsonPrimitive?.booleanOrNull
+        primitive(name)?.booleanOrNull
 
     private fun JsonObject.objectValue(name: String): JsonObject? =
         this[name] as? JsonObject
 
     private fun JsonObject.stringList(name: String): List<String> =
         (this[name] as? JsonArray)
-            ?.mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf(String::isNotBlank) }
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
             .orEmpty()
 
     private fun JsonObject.intList(name: String): List<Int> =
         (this[name] as? JsonArray)
-            ?.mapNotNull { it.jsonPrimitive.intOrNull }
+            ?.mapNotNull { (it as? JsonPrimitive)?.intOrNull }
             .orEmpty()
 
     private fun JsonObject.stringMap(): Map<String, String> =

@@ -69,9 +69,28 @@ class SoftwareVideoByReportTest {
         assertTrue("playback goes on where the viewer was: ${snapshot.get()}", snapshot.get().positionMs >= 3_000L)
     }
 
-    private fun show(clip: File, run: Int) {
+    /** The software player used to begin at zero here, and the saved position was overwritten. */
+    @Test fun aRememberedVideoKindStartsAtTheSavedPosition() {
+        memory.edit().putBoolean("video/avc 8-bit", true).commit()
+        val clip = File(instrumentation.targetContext.cacheDir, "interrupted.mkv")
+        instrumentation.context.assets.open("interrupted.mkv").use { input -> clip.outputStream().use(input::copyTo) }
+
+        show(clip, run = 1, initialPositionMs = 6_000L)
+        awaitSoftwareVideo(true, "the remembered kind starts in the software player")
+        val deadline = System.currentTimeMillis() + 25_000L
+        while (System.currentTimeMillis() < deadline && firstPlayedMs.get() == null) Thread.sleep(50L)
+
+        assertTrue("started at ${firstPlayedMs.get()}, error=${error.get()}", (firstPlayedMs.get() ?: 0L) >= 4_500L)
+        assertTrue("the start position was used", startHandled.get() == true)
+    }
+
+    private val firstPlayedMs = AtomicReference<Long?>()
+    private val startHandled = AtomicReference<Boolean?>()
+
+    private fun show(clip: File, run: Int, initialPositionMs: Long? = null) {
         controller.set(null)
         snapshot.set(PlayerPlaybackSnapshot())
+        firstPlayedMs.set(null)
         activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 key(run) {
@@ -79,8 +98,14 @@ class SoftwareVideoByReportTest {
                         sourceUrl = Uri.fromFile(clip).toString(),
                         modifier = Modifier.fillMaxSize(),
                         playWhenReady = true,
+                        initialPositionMs = initialPositionMs,
+                        initialPositionRequestKey = initialPositionMs?.let { "start:$it" },
+                        onInitialPositionHandled = { _, handled -> startHandled.set(handled) },
                         onControllerReady = { controller.set(it) },
-                        onSnapshot = { snapshot.set(it) },
+                        onSnapshot = {
+                            snapshot.set(it)
+                            if (it.isPlaying) firstPlayedMs.compareAndSet(null, it.positionMs)
+                        },
                         onError = { error.set(it) },
                     )
                 }

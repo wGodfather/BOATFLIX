@@ -2,6 +2,7 @@ package com.nuvio.app.features.watched
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.simkl.SimklSyncRepository
 import com.nuvio.app.features.simkl.toSimklShowIdSiblings
 import com.nuvio.app.features.tracking.TrackingProviderId
@@ -15,9 +16,9 @@ import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watching.domain.isSeriesLikeWatchingContentType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -26,6 +27,7 @@ private const val BADGE_RESOLUTION_CONCURRENCY = 2
 private const val AMBIGUOUS_MARKER = "__ambiguous__"
 
 private val log = Logger.withTag("WatchedBadgeBulk")
+private val badgeMemo = WatchedBadgeResolutionMemo()
 
 suspend fun resolveWatchedBadgesBulk(
     watchedItems: List<WatchedItem>,
@@ -63,53 +65,103 @@ suspend fun resolveWatchedBadgesBulk(
     // provider alternate IDs (e.g. Simkl anime alternate MAL/Kitsu keys).
     val watchedKeys = WatchedRepository.uiState.value.watchedKeys
 
-    log.i { "Bulk badge resolution starting: ${touchedSeriesIds.size} series candidates" }
+    val scope = currentWatchedBadgeScope()
+    val inputsBySeries = watchedBadgeInputs(
+        seriesIds = touchedSeriesIds,
+        watchedKeys = watchedKeys,
+        progressEntries = progressEntries,
+        todayIsoDate = todayIsoDate,
+    )
+    val pendingSeriesIds = badgeMemo.pending(
+        scope = scope,
+        inputsBySeries = inputsBySeries,
+        fullyWatchedContentIds = WatchedRepository.baseFullyWatchedSeriesKeys()
+            .mapNotNullTo(mutableSetOf<String>(), ::extractContentIdFromWatchedKey),
+        nowEpochMs = WatchedClock.nowEpochMs(),
+    )
+
+    log.i { "Bulk badge resolution starting: ${pendingSeriesIds.size} of ${touchedSeriesIds.size} series" }
 
     val semaphore = Semaphore(BADGE_RESOLUTION_CONCURRENCY)
-    val resolutions = coroutineScope {
-        touchedSeriesIds.map { contentId ->
-            async {
-                semaphore.withPermit {
-                    val meta = try {
-                        MetaDetailsRepository.fetch(type = "series", id = contentId, cacheResult = false)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Throwable) {
-                        null
-                    }
-                    if (meta == null || !meta.type.isSeriesLikeWatchingContentType(includeAnime = true) || meta.videos.isEmpty()) return@withPermit null
-                    val isFullyWatched = WatchedRepository.calculateFullyWatchedSeriesState(
-                        meta = meta,
-                        todayIsoDate = todayIsoDate,
-                        isEpisodeWatched = { episode ->
-                            val keys = watchedItemKeys(meta.type, meta.id, episode.season, episode.episode)
-                            if (keys.any(watchedKeys::contains)) {
-                                true
-                            } else {
-                                val episodeNumber = episode.episode
-                                if (episodeNumber != null) {
-                                    com.nuvio.app.features.simkl.SimklAnimeWatchedFallback.isWatched(episode.id, episodeNumber)
+    val resolutions = Channel<Pair<String, Boolean>>(Channel.UNLIMITED)
+    try {
+        coroutineScope {
+            pendingSeriesIds.forEach { contentId ->
+                launch {
+                    semaphore.withPermit {
+                        val inputs = inputsBySeries.getValue(contentId)
+                        val meta = try {
+                            MetaDetailsRepository.fetch(type = "series", id = contentId, cacheResult = false)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        if (meta == null || !meta.type.isSeriesLikeWatchingContentType(includeAnime = true) || meta.videos.isEmpty()) {
+                            badgeMemo.recordFailed(scope, contentId, inputs, WatchedClock.nowEpochMs())
+                            return@withPermit
+                        }
+                        val isFullyWatched = WatchedRepository.calculateFullyWatchedSeriesState(
+                            meta = meta,
+                            todayIsoDate = todayIsoDate,
+                            isEpisodeWatched = { episode ->
+                                val keys = watchedItemKeys(meta.type, meta.id, episode.season, episode.episode)
+                                if (keys.any(watchedKeys::contains)) {
+                                    true
                                 } else {
-                                    false
+                                    val episodeNumber = episode.episode
+                                    if (episodeNumber != null) {
+                                        com.nuvio.app.features.simkl.SimklAnimeWatchedFallback.isWatched(episode.id, episodeNumber)
+                                    } else {
+                                        false
+                                    }
                                 }
-                            }
-                        },
-                        isEpisodeCompleted = { episode ->
-                            meta.episodePlaybackId(episode) in completedProgressVideoIds
-                        },
-                    )
-                    watchedItemKey(meta.type, meta.id) to isFullyWatched
+                            },
+                            isEpisodeCompleted = { episode ->
+                                meta.episodePlaybackId(episode) in completedProgressVideoIds
+                            },
+                        )
+                        resolutions.trySend(watchedItemKey(meta.type, meta.id) to isFullyWatched)
+                        badgeMemo.recordResolved(scope, contentId, inputs, meta.id, isFullyWatched)
+                    }
                 }
             }
         }
-    }.awaitAll()
-    val resolvedStates = resolutions.filterNotNull().toMap(linkedMapOf())
-
-    WatchedRepository.updateFullyWatchedSeriesStates(resolvedStates)
-    log.i { "Bulk badge resolution complete: resolved ${resolutions.count { it != null }}/${touchedSeriesIds.size}" }
+    } finally {
+        // Also when Home is left half way: what has been loaded by then is not loaded again.
+        val resolvedStates = generateSequence { resolutions.tryReceive().getOrNull() }.toMap(linkedMapOf())
+        if (currentWatchedBadgeScope() == scope) {
+            WatchedRepository.updateFullyWatchedSeriesStates(resolvedStates)
+        }
+        log.i { "Bulk badge resolution complete: resolved ${resolvedStates.size}/${pendingSeriesIds.size}" }
+    }
 
     expandFullyWatchedWithSiblings()
-    resolutions.count { it != null } == touchedSeriesIds.size
+    badgeMemo.isComplete(touchedSeriesIds)
+}
+
+private fun currentWatchedBadgeScope() = WatchedBadgeScope(
+    profileId = ProfileRepository.activeProfileId,
+    source = WatchProgressRepository.activeSourceState.value,
+)
+
+internal fun watchedBadgeInputs(
+    seriesIds: Set<String>,
+    watchedKeys: Set<String>,
+    progressEntries: List<WatchProgressEntry>,
+    todayIsoDate: String,
+): Map<String, WatchedBadgeInputs> {
+    val keysBySeries = watchedKeys.groupBy(::extractContentIdFromWatchedKey)
+    val completedBySeries = progressEntries
+        .filter { entry -> entry.isEffectivelyCompleted }
+        .groupBy(WatchProgressEntry::parentMetaId, WatchProgressEntry::videoId)
+    return seriesIds.associateWith { contentId ->
+        WatchedBadgeInputs(
+            todayIsoDate = todayIsoDate,
+            watchedKeys = keysBySeries[contentId].orEmpty().toSet(),
+            completedVideoIds = completedBySeries[contentId].orEmpty().toSet(),
+        )
+    }
 }
 
 fun expandFullyWatchedWithSiblings() {

@@ -30,11 +30,13 @@
             android:name="io.sentry.auto-init"
             android:value="false" />
 
+        <!-- configChanges: recreating the activity restarts the film where it was opened. Language is left out on
+             purpose, because switching it relies on the recreation. -->
         <activity
             android:name="com.nuvio.app.BoatflixTvActivity"
             android:exported="true"
             android:screenOrientation="landscape"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:configChanges="keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|fontScale|colorMode|screenSize|smallestScreenSize|screenLayout|orientation"
             android:banner="@drawable/boatflix_tv_banner"
             android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
@@ -48,7 +50,7 @@
         <activity
             android:exported="true"
             android:name="com.nuvio.app.MainActivity"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:configChanges="keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|fontScale|colorMode|screenSize|smallestScreenSize|screenLayout|orientation"
             android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Nuvio.Splash">
             <intent-filter>
@@ -93,7 +95,7 @@
 
         <activity
             android:name="com.nuvio.app.launcher.AppIconDefault"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:configChanges="keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|fontScale|colorMode|screenSize|smallestScreenSize|screenLayout|orientation"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
@@ -108,7 +110,7 @@
 
         <activity
             android:name="com.nuvio.app.launcher.AppIconArcticBlue"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:configChanges="keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|fontScale|colorMode|screenSize|smallestScreenSize|screenLayout|orientation"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_arctic_blue"
@@ -123,7 +125,7 @@
 
         <activity
             android:name="com.nuvio.app.launcher.AppIconEmerald"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:configChanges="keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|fontScale|colorMode|screenSize|smallestScreenSize|screenLayout|orientation"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_emerald"
@@ -138,7 +140,7 @@
 
         <activity
             android:name="com.nuvio.app.launcher.AppIconRoseGold"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:configChanges="keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|fontScale|colorMode|screenSize|smallestScreenSize|screenLayout|orientation"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_rose_gold"
@@ -153,7 +155,7 @@
 
         <activity
             android:name="com.nuvio.app.launcher.AppIconCopper"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:configChanges="keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|fontScale|colorMode|screenSize|smallestScreenSize|screenLayout|orientation"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_copper"
@@ -168,7 +170,7 @@
 
         <activity
             android:name="com.nuvio.app.launcher.AppIconGraphite"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:configChanges="keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|fontScale|colorMode|screenSize|smallestScreenSize|screenLayout|orientation"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_graphite"

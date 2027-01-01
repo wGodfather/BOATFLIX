@@ -1,9 +1,14 @@
 package com.nuvio.app.core.diagnostics
 
 import android.content.ClipData
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import com.nuvio.app.core.ui.TvMode
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -20,7 +25,8 @@ internal class AndroidDiagnosticsExporter(
     private val context: Context,
     private val log: DiagnosticsFileLog,
 ) : DiagnosticsExporter {
-    override val opensShareSheet: Boolean = true
+    // A TV has next to no app that takes a zip file, so its share sheet leads nowhere.
+    override val opensShareSheet: Boolean get() = !TvMode.isTv
 
     /** The receiver is picked in the share sheet, so only the file name is decided here. */
     override fun chooseTarget(dialogTitle: String): String =
@@ -35,9 +41,33 @@ internal class AndroidDiagnosticsExporter(
                 log = log,
             )
         }
+        if (!opensShareSheet) return withContext(Dispatchers.IO) { saveToDownloads(file) }
         withContext(Dispatchers.Main.immediate) { share(file) }
         return file.path
     }
+
+    /** Copies the archive to where a file manager finds it, and returns that place for the viewer. */
+    private fun saveToDownloads(file: File): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            // The public folder would need a permission there.
+            val directory = checkNotNull(context.getExternalFilesDir(null)) { "No external storage" }
+            return file.copyTo(File(directory, file.name), overwrite = true).path
+        }
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+        }
+        val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)) { "No Downloads folder" }
+        checkNotNull(resolver.openOutputStream(uri)) { "The Downloads folder cannot be written" }
+            .use { output -> file.inputStream().use { it.copyTo(output) } }
+        return "${Environment.DIRECTORY_DOWNLOADS}/${file.name}"
+    }
+
+    override suspend fun logSizeBytes(): Long = withContext(Dispatchers.IO) { log.sizeBytes() }
+
+    override suspend fun clearLogs(): Boolean = withContext(Dispatchers.IO) { log.clear() }
 
     private fun share(file: File) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

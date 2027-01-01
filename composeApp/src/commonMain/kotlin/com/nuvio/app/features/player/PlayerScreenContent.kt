@@ -36,7 +36,6 @@ import nuvio.composeapp.generated.resources.compose_player_resize_fill
 import nuvio.composeapp.generated.resources.compose_player_resize_fit
 import nuvio.composeapp.generated.resources.compose_player_resize_stretch
 import nuvio.composeapp.generated.resources.compose_player_resize_zoom
-import nuvio.composeapp.generated.resources.generic_unknown
 import nuvio.composeapp.generated.resources.parental_alcohol
 import nuvio.composeapp.generated.resources.parental_frightening
 import nuvio.composeapp.generated.resources.parental_nudity
@@ -78,8 +77,9 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
     val addonsUiState by AddonRepository.uiState.collectAsStateWithLifecycle()
     val addonSubtitles by SubtitleRepository.addonSubtitles.collectAsStateWithLifecycle()
     val isLoadingAddonSubtitles by SubtitleRepository.isLoading.collectAsStateWithLifecycle()
+    val addonSubtitlesError by SubtitleRepository.error.collectAsStateWithLifecycle()
 
-    val runtime = remember { PlayerScreenRuntime(args) }
+    val runtime = remember { PlayerScreenRuntime(args).apply { restorePlaybackSpeed() } }
     runtime.args = args
 
     BoxWithConstraints(
@@ -120,6 +120,7 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
         runtime.addonsUiState = addonsUiState
         runtime.addonSubtitles = mergeStreamAndAddonSubtitles(addonSubtitles, runtime.externalSubtitles)
         runtime.isLoadingAddonSubtitles = isLoadingAddonSubtitles
+        runtime.addonSubtitlesNoneFound = addonSubtitlesError != null
         runtime.horizontalSafePadding = horizontalSafePadding
         runtime.metrics = metrics
         runtime.sliderEdgePadding = horizontalSafePadding + metrics.horizontalPadding
@@ -139,7 +140,6 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
         runtime.downloadedLabel = stringResource(Res.string.compose_player_downloaded)
         runtime.airsPrefix = stringResource(Res.string.compose_player_airs_prefix)
         runtime.tbaLabel = stringResource(Res.string.compose_player_tba)
-        runtime.genericUnknownLabel = stringResource(Res.string.generic_unknown)
         runtime.parentalGuideLabels = ParentalGuideLabels(
             nudity = stringResource(Res.string.parental_nudity),
             violence = stringResource(Res.string.parental_violence),

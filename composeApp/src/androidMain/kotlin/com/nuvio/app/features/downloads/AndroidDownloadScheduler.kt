@@ -17,6 +17,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.nuvio.app.core.diagnostics.DiagLog
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -29,10 +30,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.v151_dwn_android_not_started
 import okhttp3.ConnectionPool
+import org.jetbrains.compose.resources.getString
 
 internal class AndroidDownloadScheduler(val context: Context) {
     val store = AndroidDownloadStore(File(context.filesDir, "download-transfers"))
@@ -48,7 +53,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
         try {
             if (Build.VERSION.SDK_INT >= 34) {
                 check(jobScheduler().schedule(buildJob(transfer)) == JobScheduler.RESULT_SUCCESS) {
-                    "Android could not start the download. Open the app and try again."
+                    runBlocking { getString(Res.string.v151_dwn_android_not_started) }
                 }
             } else {
                 val work = OneTimeWorkRequestBuilder<DownloadsTransferWorker>()
@@ -255,8 +260,15 @@ internal class AndroidDownloadScheduler(val context: Context) {
     } == true
 
     fun fail(transfer: AndroidDownloadTransfer, error: Exception) {
+        DiagLog.w("Downloads", "Download ${transfer.item.id} failed", error)
+        val message = if (error.isStorageFull()) {
+            val item = store.get(transfer.item.fileName)?.item ?: transfer.item
+            notEnoughSpaceMessage(((item.totalBytes ?: 0L) - item.downloadedBytes).coerceAtLeast(0L))
+        } else {
+            runBlocking { downloadFailureMessage(error) }
+        }
         updateActive(transfer) {
-            it.copy(item = it.item.copy(status = DownloadStatus.Failed, errorMessage = error.message ?: "Download failed"))
+            it.copy(item = it.item.copy(status = DownloadStatus.Failed, errorMessage = message))
         }
     }
 
@@ -283,8 +295,12 @@ internal class AndroidDownloadScheduler(val context: Context) {
     }
 }
 
+/** Android's "No space left on device", whichever call noticed it. */
+internal fun Throwable.isStorageFull(): Boolean =
+    generateSequence(this) { it.cause }.take(8).any { "ENOSPC" in it.message.orEmpty() }
+
 internal fun shouldRetryAndroidDownload(error: Exception, retries: Int): Boolean =
-    retries < 4 && when (error) {
+    retries < 4 && !error.isStorageFull() && when (error) {
         is DownloadHttpException -> error.statusCode == 408 || error.statusCode == 429 || error.statusCode in 500..599
         is IOException -> true
         else -> false

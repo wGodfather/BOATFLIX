@@ -22,5 +22,10 @@ actual object WatchedStorage {
             ?.putString(payloadKey(profileId), payload)
             ?.apply()
     }
+
+    actual fun keepDamagedPayload(profileId: Int, payload: String) {
+        val key = "watched_payload_damaged_$profileId"
+        preferences?.takeUnless { it.contains(key) }?.edit()?.putString(key, payload)?.apply()
+    }
 }
 

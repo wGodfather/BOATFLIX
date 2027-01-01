@@ -44,6 +44,27 @@ internal fun PlayerScreenRuntime.updatePlaybackSnapshot(
     return true
 }
 
+/**
+ * One report of the engine. The end is handled only when it arrives: the engine keeps reporting an ended item, and
+ * reopening the controls each time would take away hiding them (and with it BACK on a TV remote).
+ */
+internal fun PlayerScreenRuntime.onPlaybackSnapshot(snapshot: PlayerPlaybackSnapshot, cutShortMessage: String) {
+    val previous = playbackSnapshot
+    if (!updatePlaybackSnapshot(snapshot)) return
+    if (snapshot.isCutShort && !previous.isCutShort) handlePlaybackError(cutShortMessage)
+    refreshAudioTracksIfChanged()
+    if (!snapshot.isLoading) initialLoadCompleted = true
+    if (snapshot.isEnded && !previous.isEnded) {
+        shouldPlay = false
+        controlsVisible = !playerControlsLocked
+    }
+}
+
+/** Whether the viewer wants playback: while the video only waits for data the engine reports "not playing". */
+internal val PlayerScreenRuntime.isPlaybackRequested: Boolean
+    get() = playbackSnapshot.isPlaying ||
+        (shouldPlay && playbackSnapshot.isLoading && !playbackSnapshot.isEnded)
+
 internal val PlayerScreenRuntime.activePlaybackIdentity: String
     get() = activeTorrentInfoHash
         ?.let { hash -> "torrent:$hash:${activeTorrentFileIdx ?: -1}" }
@@ -114,7 +135,7 @@ internal fun PlayerScreenRuntime.resetIdentityStateIfNeeded() {
     }
 }
 
-private fun PlayerScreenRuntime.resetTrackSelectionState() {
+internal fun PlayerScreenRuntime.resetTrackSelectionState() {
     trackPreferenceRestoreApplied = false
     preferredAudioSelectionApplied = false
     appliedAudioPreferences = null
@@ -304,6 +325,10 @@ internal suspend fun PlayerScreenRuntime.resolveParentalGuideImdbId(): String? {
     )
 }
 
+/** The stored row already has the position the video opens at, and its length too, which is not known here yet. */
+private val PlayerScreenRuntime.isStillOpening: Boolean
+    get() = playbackSnapshot.isLoading && playbackSnapshot.durationMs <= 0L
+
 internal fun PlayerScreenRuntime.flushWatchProgress(
     scrobbleAction: TrackingScrobbleAction = TrackingScrobbleAction.STOP,
 ) {
@@ -313,6 +338,7 @@ internal fun PlayerScreenRuntime.flushWatchProgress(
         TrackingScrobbleAction.STOP -> emitStopScrobbleForCurrentProgress()
         TrackingScrobbleAction.START -> Unit
     }
+    if (isStillOpening) return
     WatchProgressRepository.flushPlaybackProgress(
         session = playbackSession,
         snapshot = playbackSnapshot,
@@ -405,7 +431,7 @@ internal fun PlayerScreenRuntime.persistPlaybackProgressTick() {
 
 /** Local-only save of the current position (no remote push, no scrobble), e.g. when the app goes to the background. */
 internal fun PlayerScreenRuntime.persistPlaybackProgressNow() {
-    if (!initialSeekApplied || handedOverToExternalPlayer) return
+    if (!initialSeekApplied || handedOverToExternalPlayer || isStillOpening) return
     lastProgressPersistEpochMs = WatchProgressClock.nowEpochMs()
     WatchProgressRepository.upsertPlaybackProgress(
         session = playbackSession,

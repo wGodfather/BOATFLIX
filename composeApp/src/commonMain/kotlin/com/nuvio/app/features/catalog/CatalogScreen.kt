@@ -168,10 +168,11 @@ fun CatalogScreen(
             NetworkCondition.Online -> {
                 if (!observedOfflineState) return@LaunchedEffect
                 observedOfflineState = false
-                CatalogRepository.load(
-                    target = target,
-                    force = true,
-                )
+                when {
+                    uiState.items.isEmpty() -> CatalogRepository.load(target = target, force = true)
+                    // A list that is already there keeps its place and only goes on where it stopped.
+                    uiState.loadMoreError != null -> CatalogRepository.loadMore()
+                }
             }
 
             NetworkCondition.Unknown,
@@ -290,6 +291,11 @@ fun CatalogScreen(
                     if (uiState.isLoading) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             CatalogLoadingFooter()
+                        }
+                    }
+                    uiState.loadMoreError?.let { message ->
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            LoadMoreErrorFooter(message = message, onRetry = CatalogRepository::loadMore)
                         }
                     }
                 }

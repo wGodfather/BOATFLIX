@@ -26,4 +26,7 @@ internal expect object PlayerTrackPreferenceStorage {
     fun save(contentId: String, preference: PersistedPlayerTrackPreference)
     fun loadSubtitleDelayMs(videoId: String): Int?
     fun saveSubtitleDelayMs(videoId: String, delayMs: Int)
+    fun loadPlaybackSpeed(contentId: String): Float?
+    /** Null forgets the speed of this title. */
+    fun savePlaybackSpeed(contentId: String, speed: Float?)
 }

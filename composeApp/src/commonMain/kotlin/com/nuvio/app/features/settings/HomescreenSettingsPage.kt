@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioActionLabel
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.home.HomeCatalogSettingsItem
@@ -43,6 +44,7 @@ import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_retry
+import nuvio.composeapp.generated.resources.action_cancel
 import nuvio.composeapp.generated.resources.action_reset
 import nuvio.composeapp.generated.resources.layout_hide_unreleased
 import nuvio.composeapp.generated.resources.layout_hide_unreleased_sub
@@ -65,6 +67,8 @@ import nuvio.composeapp.generated.resources.settings_homescreen_show_hero
 import nuvio.composeapp.generated.resources.settings_homescreen_show_hero_description
 import nuvio.composeapp.generated.resources.settings_homescreen_summary
 import nuvio.composeapp.generated.resources.settings_homescreen_summary_hint
+import nuvio.composeapp.generated.resources.v151_set_home_reset_message
+import nuvio.composeapp.generated.resources.v151_set_home_reset_title
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableCollectionItemScope
 import sh.calvin.reorderable.ReorderableItem
@@ -172,13 +176,27 @@ internal fun LazyListScope.homescreenSettingsContent(
                 collectionCount > 0 -> stringResource(Res.string.settings_homescreen_section_collections)
                 else -> stringResource(Res.string.settings_homescreen_section_catalogs)
             }
+            var confirmReset by remember { mutableStateOf(false) }
+            NuvioStatusModal(
+                title = stringResource(Res.string.v151_set_home_reset_title),
+                message = stringResource(Res.string.v151_set_home_reset_message),
+                isVisible = confirmReset,
+                confirmText = stringResource(Res.string.action_reset),
+                dismissText = stringResource(Res.string.action_cancel),
+                isDestructive = true,
+                onConfirm = {
+                    confirmReset = false
+                    HomeCatalogSettingsRepository.resetToDefaults()
+                },
+                onDismiss = { confirmReset = false },
+            )
             SettingsSection(
                 title = sectionTitle,
                 isTablet = isTablet,
                 actions = {
                     NuvioActionLabel(
                         text = stringResource(Res.string.action_reset),
-                        onClick = HomeCatalogSettingsRepository::resetToDefaults,
+                        onClick = { confirmReset = true },
                     )
                 },
             ) {

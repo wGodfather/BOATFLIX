@@ -25,7 +25,13 @@ object WatchingActions {
 
     suspend fun togglePosterWatched(preview: MetaPreview) {
         if (!preview.type.isSeriesLikeWatchingContentType()) {
+            val wasWatched = WatchedRepository.isWatched(id = preview.id, type = preview.type)
             WatchedRepository.toggleWatched(preview.toWatchedItem(markedAtEpochMs = 0L))
+            // As for episodes: a film marked as watched has no position left to continue from. An anime comes here
+            // as well, and its positions belong to single episodes.
+            if (!wasWatched && !preview.type.isSeriesLikeWatchingContentType(includeAnime = true)) {
+                WatchProgressRepository.removeProgress(contentId = preview.id)
+            }
             return
         }
 
@@ -157,6 +163,19 @@ object WatchingActions {
 
     fun onProgressEntryUpdated(entry: WatchProgressEntry, syncRemote: Boolean = true) {
         if (!entry.isCompleted) return
+        // The local save runs every few seconds until the end of the credits. The mark is made once;
+        // the save that also goes to the server (pause, exit) renews its time.
+        if (
+            !syncRemote &&
+            WatchedRepository.isWatched(
+                id = entry.parentMetaId,
+                type = entry.parentMetaType,
+                season = entry.seasonNumber,
+                episode = entry.episodeNumber,
+            )
+        ) {
+            return
+        }
 
         val watchedItem = WatchedItem(
             id = entry.parentMetaId,

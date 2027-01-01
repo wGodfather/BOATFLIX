@@ -1,6 +1,7 @@
 package com.nuvio.app.features.player
 
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.isDesktop
 import com.nuvio.app.isIos
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -12,7 +13,7 @@ internal const val EXTERNAL_TORRENT_START_TIMEOUT_MS = 60_000L
  * it, as soon as the other one is in front.
  */
 internal val torrentServesOtherApps: Boolean
-    get() = AppFeaturePolicy.externalPlayerSupported && !isIos
+    get() = (AppFeaturePolicy.externalPlayerSupported || isDesktop) && !isIos
 
 internal fun opensTorrentExternally(
     servesOtherApps: Boolean,

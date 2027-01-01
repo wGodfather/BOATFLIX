@@ -6,17 +6,13 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.nuvio.app.core.diagnostics.SentryNetworkBreadcrumbInterceptor
 import com.nuvio.app.core.network.IPv4FirstDns
+import okhttp3.Call
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.HostnameVerifier
-import javax.net.ssl.HttpsURLConnection
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 internal object PlayerPlaybackNetworking {
     internal const val DEFAULT_USER_AGENT =
@@ -27,27 +23,11 @@ internal object PlayerPlaybackNetworking {
         "User-Agent" to DEFAULT_USER_AGENT,
     )
 
-    private val trustAllManager = object : X509TrustManager {
-        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-
-        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-
-        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-    }
-
-    private val playbackHostnameVerifier = HostnameVerifier { _, _ -> true }
-
-    private val sslContext: SSLContext by lazy {
-        SSLContext.getInstance("TLS").apply {
-            init(null, arrayOf<TrustManager>(trustAllManager), SecureRandom())
-        }
-    }
-
+    // Certificates are checked: stream links and headers can hold the viewer's keys. Never retry without the check,
+    // or whoever sits in between only has to fail it.
     private val playbackHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dns(IPv4FirstDns())
-            .sslSocketFactory(sslContext.socketFactory, trustAllManager)
-            .hostnameVerifier(playbackHostnameVerifier)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
@@ -58,11 +38,20 @@ internal object PlayerPlaybackNetworking {
             .build()
     }
 
+    @Volatile private var loopbackCall: WeakReference<Call>? = null
+
+    /**
+     * The player's latest request to the torrent engine. Cancelling it ends a read that waits for a missing piece, which
+     * takes up to a minute and which interrupting the thread does not end.
+     */
+    fun currentLoopbackCall(): Call? = loopbackCall?.get()
+
     private val loopbackPlaybackHttpClient: OkHttpClient by lazy {
         playbackHttpClient.newBuilder()
             .addInterceptor { chain ->
                 val request = chain.request()
                 val requestChain = if (isLoopbackHost(request.url.host)) {
+                    loopbackCall = WeakReference(chain.call())
                     chain.withReadTimeout(65, TimeUnit.SECONDS)
                 } else {
                     chain
@@ -71,6 +60,17 @@ internal object PlayerPlaybackNetworking {
             }
             .build()
     }
+
+    /** A client of its own, so that the read-ahead request is never taken for the player's. */
+    private val readAheadHttpClient: OkHttpClient by lazy {
+        playbackHttpClient.newBuilder().readTimeout(65, TimeUnit.SECONDS).build()
+    }
+
+    /** The torrent engine's stream from [position] to its end, for [TorrentReadAhead]. */
+    fun newReadAheadCall(streamUrl: String, position: Long): Call =
+        readAheadHttpClient.newCall(
+            Request.Builder().url(streamUrl).header("Range", "bytes=$position-").build(),
+        )
 
     fun createHttpDataSourceFactory(
         defaultHeaders: Map<String, String> = emptyMap(),
@@ -124,10 +124,6 @@ internal object PlayerPlaybackNetworking {
     ): HttpURLConnection {
         val mergedHeaders = withDefaultUserAgent(headers)
         return (URL(url).openConnection() as HttpURLConnection).apply {
-            if (this is HttpsURLConnection) {
-                sslSocketFactory = sslContext.socketFactory
-                hostnameVerifier = playbackHostnameVerifier
-            }
             instanceFollowRedirects = true
             connectTimeout = connectTimeoutMs
             readTimeout = readTimeoutMs

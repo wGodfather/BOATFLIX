@@ -5,19 +5,25 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import com.nuvio.app.features.details.DetailsPreviewStore
 import com.nuvio.app.features.details.MetaDetailsScreen
 import com.nuvio.app.features.details.PersonDetailScreen
 import com.nuvio.app.features.details.TmdbEntityBrowseScreen
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.tmdb.TmdbEntityKind
 import com.nuvio.app.features.tmdb.TmdbService
+import com.nuvio.app.features.watchprogress.ContinueWatchingItem
 import com.nuvio.app.navigation.DetailRoute
 import com.nuvio.app.navigation.EntityBrowseRoute
 import com.nuvio.app.navigation.NuvioNavigator
 import com.nuvio.app.navigation.PersonDetailRoute
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.person_role_creator
 import nuvio.composeapp.generated.resources.person_role_director
@@ -41,32 +47,48 @@ internal typealias ContentPlayAction = (
     resumePositionMs: Long?,
 ) -> Unit
 
+/**
+ * Opens the details page of a title picked from a list, with what the list knows about it, so that its picture and
+ * title are there in the first frame. A TMDB id is not looked up before opening: the page does that while it loads.
+ */
+internal fun NuvioNavigator.openDetails(preview: MetaPreview) {
+    DetailsPreviewStore.put(preview)
+    navigate(DetailRoute(type = preview.type, id = preview.id, title = preview.name))
+}
+
+/**
+ * The poster menu of pages that list titles by their TMDB id. Library and watched marks are kept under the IMDb id the
+ * title's own page uses, so the menu is opened for that one; with no answer in time it works like on a TMDB row.
+ */
 @Composable
-private fun rememberOpenMeta(navController: NuvioNavigator): (MetaPreview) -> Unit {
+private fun rememberPosterMenu(onPosterLongClick: (MetaPreview) -> Unit): (MetaPreview) -> Unit {
     val scope = rememberCoroutineScope()
-    return { preview ->
-        scope.launch {
-            val resolvedId = if (preview.id.startsWith("tmdb:")) {
-                val tmdbId = preview.id.removePrefix("tmdb:").toIntOrNull()
-                tmdbId?.let {
-                    TmdbService.tmdbToImdb(
-                        tmdbId = it,
-                        mediaType = preview.type,
-                    )
-                } ?: preview.id
-            } else {
-                preview.id
+    val openMenu by rememberUpdatedState(onPosterLongClick)
+    return remember(scope) {
+        { preview: MetaPreview ->
+            scope.launch {
+                val tmdbId = preview.id.takeIf { it.startsWith("tmdb:") }?.removePrefix("tmdb:")?.toIntOrNull()
+                val imdbId = tmdbId?.let { id ->
+                    withTimeoutOrNull(POSTER_MENU_LOOKUP_MS) { TmdbService.tmdbToImdb(tmdbId = id, mediaType = preview.type) }
+                }
+                openMenu(if (imdbId != null) preview.copy(id = imdbId) else preview)
             }
-            navController.navigate(
-                DetailRoute(
-                    type = preview.type,
-                    id = resolvedId,
-                    title = preview.name,
-                ),
-            )
+            Unit
         }
     }
 }
+
+private const val POSTER_MENU_LOOKUP_MS = 800L
+
+internal fun ContinueWatchingItem.toDetailsPreview(): MetaPreview =
+    MetaPreview(
+        id = parentMetaId,
+        type = parentMetaType,
+        name = title,
+        poster = poster,
+        banner = background,
+        logo = logo,
+    )
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -75,11 +97,12 @@ internal fun DetailsDestination(
     navController: NuvioNavigator,
     onPlay: ContentPlayAction,
     onPlayManually: ContentPlayAction,
+    onPosterLongClick: (MetaPreview) -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
     val onBack = rememberGuardedPopBackStack(navController, route)
-    val onOpenMeta = rememberOpenMeta(navController)
+    val onOpenMeta = navController::openDetails
     val directorRole = stringResource(Res.string.person_role_director)
     val writerRole = stringResource(Res.string.person_role_writer)
     val creatorRole = stringResource(Res.string.person_role_creator)
@@ -90,6 +113,7 @@ internal fun DetailsDestination(
         onPlay = onPlay,
         onPlayManually = onPlayManually,
         onOpenMeta = onOpenMeta,
+        onPosterLongClick = rememberPosterMenu(onPosterLongClick),
         onCastClick = { person, avatarTransitionKey ->
             val tmdbId = person.tmdbId
             if (tmdbId != null && tmdbId > 0) {
@@ -135,6 +159,7 @@ internal fun DetailsDestination(
 internal fun PersonDestination(
     route: PersonDetailRoute,
     navController: NuvioNavigator,
+    onPosterLongClick: (MetaPreview) -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
@@ -146,7 +171,8 @@ internal fun PersonDestination(
         avatarTransitionKey = route.castAvatarTransitionKey,
         preferCrew = route.preferCrew,
         onBack = onBack,
-        onOpenMeta = rememberOpenMeta(navController),
+        onOpenMeta = navController::openDetails,
+        onPosterLongClick = rememberPosterMenu(onPosterLongClick),
         sharedTransitionScope = sharedTransitionScope,
         animatedVisibilityScope = animatedVisibilityScope,
         modifier = Modifier.fillMaxSize(),
@@ -157,6 +183,7 @@ internal fun PersonDestination(
 internal fun EntityDestination(
     route: EntityBrowseRoute,
     navController: NuvioNavigator,
+    onPosterLongClick: (MetaPreview) -> Unit,
 ) {
     val onBack = rememberGuardedPopBackStack(navController, route)
     TmdbEntityBrowseScreen(
@@ -165,7 +192,8 @@ internal fun EntityDestination(
         entityName = route.entityName,
         sourceType = route.sourceType,
         onBack = onBack,
-        onOpenMeta = rememberOpenMeta(navController),
+        onOpenMeta = navController::openDetails,
+        onPosterLongClick = rememberPosterMenu(onPosterLongClick),
         modifier = Modifier.fillMaxSize(),
     )
 }

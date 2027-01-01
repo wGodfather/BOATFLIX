@@ -85,7 +85,8 @@ internal actual object DownloadsLiveStatusPlatform {
         if (!canPostNotifications(context)) return
         val manager = NotificationManagerCompat.from(context)
         if (item.status == DownloadStatus.Completed) {
-            removeNotification(item.id)
+            manager.cancel(notificationId(item.id))
+            manager.notify(notificationId("inactive:${item.id}"), buildNotification(context, item))
         } else {
             val active = item.status == DownloadStatus.Downloading
             manager.cancel(notificationId(if (active) "inactive:${item.id}" else item.id))
@@ -156,9 +157,10 @@ internal actual object DownloadsLiveStatusPlatform {
             DownloadStatus.Completed,
             DownloadStatus.Queued,
             -> {
+                val completed = item.status == DownloadStatus.Completed
                 notificationBuilder
                     .setOngoing(false)
-                    .setAutoCancel(false)
+                    .setAutoCancel(completed)
                     .setPriority(
                         if (item.status == DownloadStatus.Failed) {
                             NotificationCompat.PRIORITY_DEFAULT
@@ -167,7 +169,8 @@ internal actual object DownloadsLiveStatusPlatform {
                         },
                     )
                     .setProgress(0, 0, false)
-                    .addAction(
+                if (!completed) {
+                    notificationBuilder.addAction(
                         0,
                         runBlocking { getString(Res.string.action_resume) },
                         buildActionPendingIntent(
@@ -177,6 +180,7 @@ internal actual object DownloadsLiveStatusPlatform {
                             fileName = item.fileName,
                         ),
                     )
+                }
             }
         }
 
@@ -184,7 +188,8 @@ internal actual object DownloadsLiveStatusPlatform {
     }
 
     private fun buildSubtitle(item: DownloadItem): String {
-        val detail = item.displaySubtitle
+        // A film has no episode title, and the texts below need a name.
+        val detail = item.displaySubtitle.ifBlank { item.title }
         return when (item.status) {
             DownloadStatus.Downloading -> {
                 val downloaded = formatBytes(item.downloadedBytes)

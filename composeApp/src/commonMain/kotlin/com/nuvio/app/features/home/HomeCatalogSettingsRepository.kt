@@ -584,6 +584,27 @@ object HomeCatalogSettingsRepository {
         HomeRepository.applyCurrentSettings()
     }
 
+    /**
+     * Replaces the layout with the stored form kept in a settings backup. The known catalogs stay, so Home does not
+     * go empty until the add-ons change; entries of add-ons that are installed later wait for them.
+     */
+    internal fun applyBackupPayload(payload: String) {
+        val restored = runCatching { json.decodeFromString<StoredHomeCatalogSettingsPayload>(payload) }.getOrNull() ?: return
+        ensureLoaded()
+        heroEnabled = restored.heroEnabled
+        showCatalogType = restored.showCatalogType
+        hideUnreleasedContent = restored.hideUnreleasedContent
+        preferences = restored.items.associateBy { it.key }
+        if (definitions.isNotEmpty() || collectionDefinitions.isNotEmpty()) {
+            normalizePreferences()
+            enforcePinnedCollectionsAtTop()
+        }
+        publish()
+        persist()
+        HomeRepository.applyCurrentSettings()
+        HomeCatalogSettingsSyncService.triggerPush()
+    }
+
     private fun allOrderedKeys(): List<String> {
         val catalogKeys = definitions.map { it.key }
         val collectionKeys = collectionDefinitions.map { it.key }

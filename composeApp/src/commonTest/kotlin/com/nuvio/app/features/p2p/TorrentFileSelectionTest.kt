@@ -86,6 +86,21 @@ class TorrentFileSelectionTest {
         }
     }
 
+    @Test fun anEpisodeTitleThatStartsWithANumberIsNotARange() {
+        val next = TorrentSelectionFile(5, "Show - S07E09 - Next.mkv", 100)
+        for (name in listOf("Show - S07E08 - 100.mkv", "Show - S07E08 - 13 Steps.mkv", "Show.S07E08.-.24.Hours.mkv",
+            "Show - 7x08 - 99 Reasons.mkv", "Show - S07E08 - 9.mkv", "Show - S07E08 - 08.mkv")) {
+            assertEquals(4, selectTorrentFile(listOf(TorrentSelectionFile(4, name, 100), next), season = 7, episode = 8).index, name)
+            assertFailsWith<IllegalStateException>(name) {
+                selectTorrentFile(listOf(TorrentSelectionFile(4, name, 100), next), season = 7, episode = 10)
+            }
+        }
+        // The next episode's two-digit number still combines the file, with or without spaces.
+        for (name in listOf("Show S07E08 - 09.mkv", "Show S07E08-09.mkv", "Show S07E08 - E09.mkv")) {
+            assertEquals(4, selectTorrentFile(listOf(TorrentSelectionFile(4, name, 100)), season = 7, episode = 9).index, name)
+        }
+    }
+
     @Test fun ambiguousUnlabelledPackRequiresAnExplicitFileIdentity() {
         val files = listOf(TorrentSelectionFile(3, "a.mkv", 100), TorrentSelectionFile(8, "b.mkv", 200))
         assertFailsWith<IllegalStateException> { selectTorrentFile(files, season = 2, episode = 8) }

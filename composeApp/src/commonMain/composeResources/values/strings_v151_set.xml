@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v151_set_plugin_settings_title">%1$s settings</string>
+    <string name="v151_set_plugin_settings">Provider settings</string>
+    <string name="v151_set_select_option">Select…</string>
+    <string name="v151_set_libmpv_gpu_next_description">The newer renderer with better picture processing.</string>
+    <string name="v151_set_libmpv_gpu_description">For devices that have picture problems with GPU next.</string>
+    <string name="v151_set_link_failed">This device could not open the page. Address: %1$s</string>
+    <string name="v151_set_home_reset_title">Reset the Home layout?</string>
+    <string name="v151_set_home_reset_message">The order, names and visibility of your catalogs and the featured sources go back to the defaults. This cannot be undone.</string>
+    <string name="v151_set_pin_repeat">Enter the new PIN again</string>
+    <string name="v151_set_pin_mismatch">The two PINs were not the same. Enter a new PIN.</string>
+    <string name="v151_set_pin_local_note">The PIN is kept only on this device. If you forget it, the profile can only be opened again by deleting its data.</string>
+    <string name="v151_set_pin_forgot_title">Forgot the PIN?</string>
+    <string name="v151_set_pin_forgot_profile">The PIN of "%1$s" cannot be read or reset. You can delete this profile and create it again: its library, watch history, downloads and settings are lost. The other profiles stay as they are.</string>
+    <string name="v151_set_pin_forgot_first_profile">The PIN of "%1$s" cannot be read or reset, and the first profile cannot be deleted on its own. The only way is to delete all BOATFLIX data on this device and start again: every profile, library, watch history, addon and setting. Downloaded videos stay. If you have a backup file, you can restore it afterwards.</string>
+    <string name="v151_set_profile_color_title">Choose a color</string>
+    <string name="v151_set_profile_color_description">The circle with the first letter of the name gets this color.</string>
+    <string name="v151_set_scale_title">Interface size</string>
+    <string name="v151_set_scale_description">Makes everything in the window larger or smaller. Ctrl and +, − or 0 do the same.</string>
+    <string name="v151_set_scale_value">%1$d%</string>
+    <string name="v151_set_scale_smaller">Smaller</string>
+    <string name="v151_set_scale_larger">Larger</string>
+</resources>

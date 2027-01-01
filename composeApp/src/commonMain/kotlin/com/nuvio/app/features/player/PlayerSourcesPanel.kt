@@ -33,6 +33,7 @@ fun PlayerSourcesPanel(
     currentEpisodeTitle: String?,
     currentStreamUrl: String?,
     currentStreamName: String?,
+    currentStreamIdentityKey: String? = null,
     onFilterSelected: (String?) -> Unit,
     onStreamSelected: (StreamItem) -> Unit,
     onReload: () -> Unit,
@@ -100,6 +101,7 @@ fun PlayerSourcesPanel(
                 modifier = Modifier.weight(1f),
                 currentStreamUrl = currentStreamUrl,
                 currentStreamName = currentStreamName,
+                currentStreamIdentityKey = currentStreamIdentityKey,
                 currentLabel = stringResource(Res.string.compose_player_playing),
                 episodeContext = if (currentSeason != null && currentEpisode != null)
                     StreamEpisodeContext(contentTitle, currentSeason, currentEpisode) else null,
@@ -125,7 +127,10 @@ internal fun List<StreamItem>.stablePlayerKeys(): List<String> {
 internal fun StreamItem.isCurrentPlayerStream(
     currentUrl: String?,
     currentName: String?,
+    currentIdentityKey: String? = null,
 ): Boolean {
+    // A torrent has no URL to compare; its hash and file say whether it is the one playing.
+    if (currentIdentityKey != null && playerSourceIdentityKey() == currentIdentityKey) return true
     if (!currentUrl.isNullOrBlank() && playableDirectUrl == currentUrl) return true
     return !currentName.isNullOrBlank() && streamLabel.equals(currentName, ignoreCase = true) &&
         playableDirectUrl == currentUrl

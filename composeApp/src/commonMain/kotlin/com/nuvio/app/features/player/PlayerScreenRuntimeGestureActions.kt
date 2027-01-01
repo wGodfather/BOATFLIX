@@ -70,6 +70,7 @@ internal fun PlayerScreenRuntime.lockPlayerControls() {
     showEpisodesPanel = false
     episodeStreamsPanelState = EpisodeStreamsPanelState()
     PlayerStreamsRepository.clearEpisodeStreams()
+    nextEpisodeSearchedVideoId = null
 }
 
 internal fun PlayerScreenRuntime.unlockPlayerControls() {
@@ -99,21 +100,30 @@ internal fun PlayerScreenRuntime.showSeekFeedback(direction: PlayerSeekDirection
 }
 
 internal fun PlayerScreenRuntime.showHorizontalSeekPreview(previewPositionMs: Long, baselinePositionMs: Long) {
-    val deltaMs = previewPositionMs - baselinePositionMs
-    val direction = if (deltaMs < 0L) PlayerSeekDirection.Backward else PlayerSeekDirection.Forward
-    liveGestureFeedback = GestureFeedbackState(
-        message = formatPlaybackTime(previewPositionMs),
+    val direction = if (previewPositionMs < baselinePositionMs) PlayerSeekDirection.Backward else PlayerSeekDirection.Forward
+    liveGestureFeedback = seekTargetFeedback(previewPositionMs, baselinePositionMs, direction)
+}
+
+/** Where a seek leads, and how far that is from where it started. */
+private fun seekTargetFeedback(
+    targetPositionMs: Long,
+    baselinePositionMs: Long,
+    direction: PlayerSeekDirection,
+): GestureFeedbackState {
+    val seconds = (abs(targetPositionMs - baselinePositionMs) / 1000f).roundToInt()
+    return GestureFeedbackState(
+        message = formatPlaybackTime(targetPositionMs),
         icon = if (direction == PlayerSeekDirection.Forward) {
             GestureFeedbackIcon.SeekForward
         } else {
             GestureFeedbackIcon.SeekBackward
         },
-        secondaryMessageRes = if (deltaMs >= 0L) {
-            Res.string.compose_player_seek_delta_forward
-        } else {
-            Res.string.compose_player_seek_delta_backward
+        secondaryMessageRes = when {
+            seconds == 0 -> null
+            direction == PlayerSeekDirection.Forward -> Res.string.compose_player_seek_delta_forward
+            else -> Res.string.compose_player_seek_delta_backward
         },
-        secondaryMessageArgs = listOf((abs(deltaMs) / 1000f).roundToInt()),
+        secondaryMessageArgs = listOf(seconds),
         secondaryMessageColor = if (direction == PlayerSeekDirection.Forward) {
             Color(0xFF6EE7A8)
         } else {
@@ -152,7 +162,7 @@ internal fun PlayerScreenRuntime.showVolumeFeedback(level: PlayerAudioLevel) {
 }
 
 internal fun PlayerScreenRuntime.togglePlayback() {
-    if (playbackSnapshot.isPlaying) {
+    if (isPlaybackRequested) {
         shouldPlay = false
         playerController?.pause()
     } else {
@@ -242,7 +252,7 @@ private fun PlayerScreenRuntime.handleDoubleTapSeek(
         playerController?.seekTo(targetPositionMs)
     }
     scheduleProgressSyncAfterSeek()
-    showSeekFeedback(direction, nextState.amountMs)
+    showGestureFeedback(seekTargetFeedback(targetPositionMs, nextState.baselinePositionMs, direction))
 
     accumulatedSeekResetJob?.cancel()
     accumulatedSeekResetJob = scope.launch {
@@ -284,9 +294,22 @@ internal fun nextPlaybackSpeed(current: Float): Float {
 internal fun playbackSpeedForNewController(sessionSpeed: Float): Float? =
     sessionSpeed.takeIf { abs(it - 1f) >= 0.01f }
 
+/** Keeps the speed picked by the viewer for the rest of this session and for the next time this title is opened. */
+internal fun PlayerScreenRuntime.keepPlaybackSpeed(speed: Float) {
+    sessionPlaybackSpeed = speed
+    PlayerTrackPreferenceStorage.savePlaybackSpeed(parentMetaId, playbackSpeedForNewController(speed))
+}
+
+/** The speed this title was last watched at; engines get it like any speed picked in this session. */
+internal fun PlayerScreenRuntime.restorePlaybackSpeed() {
+    PlayerTrackPreferenceStorage.loadPlaybackSpeed(parentMetaId)
+        ?.takeIf { it in 0.25f..4f }
+        ?.let { sessionPlaybackSpeed = it }
+}
+
 internal fun PlayerScreenRuntime.cyclePlaybackSpeed() {
     val next = nextPlaybackSpeed(playbackSnapshot.playbackSpeed)
-    sessionPlaybackSpeed = next
+    keepPlaybackSpeed(next)
     playerController?.setPlaybackSpeed(next)
     showGestureMessage(formatPlaybackSpeedLabel(next))
     controlsVisible = true

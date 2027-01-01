@@ -206,6 +206,8 @@ data class P2pStreamRequest(
     val trackers: List<String> = emptyList(),
     val seasonNumber: Int? = null,
     val episodeNumber: Int? = null,
+    /** Where playback starts, as a fraction of the file, when that is known: less has to fit on storage then. */
+    val startFraction: Float? = null,
 )
 
 internal fun canonicalP2pInfoHash(infoHash: String): String {
@@ -279,8 +281,12 @@ sealed class P2pStreamingState {
         val deliveredBytes: Long = 0L,
     ) : P2pStreamingState()
 
-    data class Error(val message: String) : P2pStreamingState()
+    /** [engineFailed]: the torrent engine itself does not run, so another source would fail the same way. */
+    data class Error(val message: String, val engineFailed: Boolean = false) : P2pStreamingState()
 }
+
+/** [P2pStreamingState.Connecting.phase] of an engine that takes unusually long to open (desktop only). */
+internal const val P2P_PHASE_ENGINE_SLOW = "starting_engine_slow"
 
 class P2pStreamingException(message: String) : Exception(message)
 

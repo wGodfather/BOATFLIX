@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v151_dat_history_title">Son izlenenler</string>
+    <string name="v151_dat_history_empty_title">Henüz bir şey izlemediniz</string>
+    <string name="v151_dat_history_empty_message">İzlediğiniz filmler ve bölümler burada gün gün listelenir.</string>
+    <string name="v151_dat_yesterday">Dün</string>
+    <string name="v151_dat_day_with_year">%1$s %2$d</string>
+    <string name="v151_dat_episode_range">%1$s – %2$s</string>
+    <string name="v151_dat_episode_count">%1$d bölüm</string>
+    <string name="v151_dat_percent_watched">%%1$d izlendi</string>
+    <string name="v151_dat_removed_from_continue_watching">İzlemeye Devam Et rafından kaldırıldı</string>
+    <string name="v151_dat_undo">Geri al</string>
+    <string name="v151_dat_new_episode">Yeni bölüm: %1$s %2$s</string>
+    <string name="v151_dat_new_episodes">Takip ettiğiniz dizilerden %1$d yeni bölüm var</string>
+    <string name="v151_dat_open_calendar">Takvimi aç</string>
+</resources>

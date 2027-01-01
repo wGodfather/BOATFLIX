@@ -2,6 +2,7 @@ package com.nuvio.app.features.player
 
 import androidx.media3.common.PlaybackException
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import kotlin.math.abs
 
 internal enum class DecoderErrorAction {
     /** Re-prepare the same player; the decoders stay as they are and playback continues from the error position. */
@@ -76,9 +77,23 @@ internal data class SourceRetryState(val count: Int = 0, val lastPositionMs: Lon
 
 /**
  * The bookkeeping after a failure at [positionMs], or null when the retries are used up and the error is shown.
- * Failures count as one run until [TORRENT_SOURCE_RETRY_RESET_MS] of film played beyond the last one.
+ * Failures count as one run while they are within [TORRENT_SOURCE_RETRY_RESET_MS] of film of each other.
  */
 internal fun nextSourceRetry(state: SourceRetryState, positionMs: Long): SourceRetryState? {
-    val count = if (positionMs > state.lastPositionMs + TORRENT_SOURCE_RETRY_RESET_MS) 0 else state.count
+    val count = if (abs(positionMs - state.lastPositionMs) > TORRENT_SOURCE_RETRY_RESET_MS) 0 else state.count
     return if (count >= TORRENT_SOURCE_RETRY_LIMIT) null else SourceRetryState(count + 1, positionMs)
 }
+
+/**
+ * The type the server reports for a stream that failed, when it is news. Starting again with the type that just failed
+ * would change nothing: the player would stay stopped without a message.
+ */
+internal fun newStreamType(knownMimeType: String?, probedMimeType: String?): String? =
+    probedMimeType?.takeIf { it != knownMimeType }
+
+/**
+ * Where libmpv starts: where ExoPlayer got to with a picture ([played]), else where this playback was to start. Null is
+ * the beginning.
+ */
+internal fun libmpvStart(played: PlayerPlaybackSnapshot?, initialPositionMs: Long?): PlayerPlaybackSnapshot? =
+    played ?: initialPositionMs?.takeIf { it > 0L }?.let { PlayerPlaybackSnapshot(positionMs = it) }

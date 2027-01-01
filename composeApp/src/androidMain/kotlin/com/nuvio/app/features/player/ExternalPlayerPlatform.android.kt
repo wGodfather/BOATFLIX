@@ -99,8 +99,9 @@ internal actual object ExternalPlayerPlatform {
 
         // Headers
         if (request.sourceHeaders.isNotEmpty()) {
+            // MX Player's format: name and value take turns in one array.
             val headerArray = request.sourceHeaders.entries
-                .map { "${it.key}: ${it.value}" }
+                .flatMap { listOf(it.key, it.value) }
                 .toTypedArray()
             putExtra("headers", headerArray)
         }

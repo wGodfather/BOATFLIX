@@ -22,10 +22,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
+import com.nuvio.app.features.debrid.callsForReload
 import com.nuvio.app.features.debrid.toastMessage
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.p2p.P2pConsentDialog
@@ -78,6 +80,15 @@ private data class PendingP2pStreamOpen(
     val isAutoPlay: Boolean,
 )
 
+private data class PendingTorrentFallback(
+    val stream: StreamItem,
+    val reason: String,
+    val resumePositionMs: Long?,
+    val resumeProgressFraction: Float?,
+    val forceExternal: Boolean,
+    val forceInternal: Boolean,
+)
+
 @Composable
 internal fun StreamDestination(
     route: StreamRoute,
@@ -100,7 +111,11 @@ internal fun StreamDestination(
     val pauseDescription = launch.pauseDescription
     val streamRouteScope = rememberCoroutineScope()
     var autoPlayNavigationStarted by remember(route.launchId) { mutableStateOf(false) }
-    var resolvingDebridStream by rememberSaveable(route.launchId) { mutableStateOf(false) }
+    // Not saved: nothing resolves any more when the screen is restored, and the loading picture would stay.
+    var resolvingDebridStream by remember(route.launchId) { mutableStateOf(false) }
+    // A debrid refusal of a torrent: the viewer decides whether it is played over the torrent network instead.
+    var pendingTorrentFallback by remember { mutableStateOf<PendingTorrentFallback?>(null) }
+    var autoPlayReloaded by remember(route.launchId) { mutableStateOf(false) }
     var pendingP2pStreamOpen by remember { mutableStateOf<PendingP2pStreamOpen?>(null) }
     // The ranked sources after the one auto-play chose; the player tries them if that one fails before it plays.
     var autoPlayFallbackCandidates by remember(route.launchId) { mutableStateOf<List<StreamItem>>(emptyList()) }
@@ -200,7 +215,11 @@ internal fun StreamDestination(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> externalTorrent.onAppPaused()
-                Lifecycle.Event.ON_RESUME -> externalTorrent.onAppResumed()
+                Lifecycle.Event.ON_RESUME -> {
+                    externalTorrent.onAppResumed()
+                    // Back from a source that opened in another app: the list goes on where it was stopped.
+                    StreamsRepository.resumeInterruptedLoad()
+                }
                 else -> Unit
             }
         }
@@ -494,7 +513,7 @@ internal fun StreamDestination(
                 reuseNavigated = true
                 return@LaunchedEffect
             }
-            StreamsRepository.clear()
+            StreamsRepository.clear(keepFinished = true)
             reuseNavigated = true
             autoPlayNavigationStarted = true
             val launchId = PlayerLaunchStore.put(playerLaunch)
@@ -554,7 +573,8 @@ internal fun StreamDestination(
                     if (!hasNextCandidate) {
                         resolved.toastMessage()?.let { NuvioToastController.show(it) }
                     }
-                    if (!hasNextCandidate && resolved == DirectDebridPlayableResult.Stale) {
+                    if (!hasNextCandidate && resolved.callsForReload(alreadyReloaded = autoPlayReloaded)) {
+                        autoPlayReloaded = true
                         StreamsRepository.reload(
                             type = launch.type,
                             videoId = effectiveVideoId,
@@ -562,6 +582,8 @@ internal fun StreamDestination(
                             season = launch.seasonNumber,
                             episode = launch.episodeNumber,
                             manualSelection = launch.manualSelection,
+                            title = launch.title,
+                            parentMetaType = launch.parentMetaType ?: launch.type,
                         )
                     }
                     return@LaunchedEffect
@@ -690,12 +712,15 @@ internal fun StreamDestination(
             if (resolvingDebridStream) return
             streamRouteScope.launch {
                 resolvingDebridStream = true
-                val resolved = DirectDebridPlaybackResolver.resolveToPlayableStream(
-                    stream = stream,
-                    season = launch.seasonNumber,
-                    episode = launch.episodeNumber,
-                )
-                resolvingDebridStream = false
+                val resolved = try {
+                    DirectDebridPlaybackResolver.resolveToPlayableStream(
+                        stream = stream,
+                        season = launch.seasonNumber,
+                        episode = launch.episodeNumber,
+                    )
+                } finally {
+                    resolvingDebridStream = false
+                }
                 when (resolved) {
                     is DirectDebridPlayableResult.Success -> openSelectedStream(
                         stream = resolved.stream,
@@ -704,9 +729,18 @@ internal fun StreamDestination(
                         forceExternal = forceExternal,
                         forceInternal = forceInternal,
                     )
-                    else -> {
+                    else -> if (stream.needsLocalDebridResolve && stream.p2pInfoHash != null && P2pSettingsRepository.isVisible) {
+                        pendingTorrentFallback = PendingTorrentFallback(
+                            stream = stream,
+                            reason = resolved.toastMessage().orEmpty(),
+                            resumePositionMs = resolvedResumePositionMs,
+                            resumeProgressFraction = resolvedResumeProgressFraction,
+                            forceExternal = forceExternal,
+                            forceInternal = forceInternal,
+                        )
+                    } else {
                         resolved.toastMessage()?.let { NuvioToastController.show(it) }
-                        if (resolved == DirectDebridPlayableResult.Stale) {
+                        if (resolved.callsForReload()) {
                             StreamsRepository.reload(
                                 type = launch.type,
                                 videoId = effectiveVideoId,
@@ -714,6 +748,8 @@ internal fun StreamDestination(
                                 season = launch.seasonNumber,
                                 episode = launch.episodeNumber,
                                 manualSelection = launch.manualSelection,
+                                title = launch.title,
+                                parentMetaType = launch.parentMetaType ?: launch.type,
                             )
                         }
                     }
@@ -877,6 +913,27 @@ internal fun StreamDestination(
                     }
                     pendingP2pStreamOpen = null
                 },
+            )
+        }
+        pendingTorrentFallback?.let { fallback ->
+            NuvioStatusModal(
+                title = stringResource(Res.string.v151_sources_torrent_instead_title),
+                message = stringResource(Res.string.v151_sources_torrent_instead_message, fallback.reason),
+                isVisible = true,
+                confirmText = stringResource(Res.string.v151_sources_torrent_instead_confirm),
+                dismissText = stringResource(Res.string.action_cancel),
+                onConfirm = {
+                    pendingTorrentFallback = null
+                    requestOrOpenP2pStream(
+                        stream = fallback.stream,
+                        resolvedResumePositionMs = fallback.resumePositionMs,
+                        resolvedResumeProgressFraction = fallback.resumeProgressFraction,
+                        forceExternal = fallback.forceExternal,
+                        forceInternal = fallback.forceInternal,
+                        isAutoPlay = false,
+                    )
+                },
+                onDismiss = { pendingTorrentFallback = null },
             )
         }
         meteredNetworkAnswer?.let { answer ->

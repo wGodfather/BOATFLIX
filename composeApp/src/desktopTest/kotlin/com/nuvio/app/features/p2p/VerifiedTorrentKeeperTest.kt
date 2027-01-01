@@ -38,6 +38,13 @@ class VerifiedTorrentKeeperTest {
         assertEquals(emptyList<String>(), keeper.expire(10_000L))
     }
 
+    @Test fun `a torrent that stopped playing can be kept for a shorter time`() {
+        keeper.keep("verified", 0L)
+        keeper.keep("played", 0L, forMillis = 300L)
+        assertEquals(listOf("played"), keeper.expire(300L))
+        assertEquals(listOf("verified"), keeper.hashes)
+    }
+
     @Test fun `releasing hands back everything and keeps nothing`() {
         keeper.keep("a", 0L)
         keeper.keep("b", 1L)

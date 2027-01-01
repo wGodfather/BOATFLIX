@@ -5,10 +5,9 @@ import android.content.SharedPreferences
 import com.nuvio.app.core.diagnostics.SentryNetworkBreadcrumbInterceptor
 import com.nuvio.app.core.network.IPv4FirstDns
 import com.nuvio.app.features.plugins.PluginFetchDns
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import nuvio.composeapp.generated.resources.Res
@@ -16,15 +15,19 @@ import nuvio.composeapp.generated.resources.network_empty_response_body
 import nuvio.composeapp.generated.resources.network_request_failed_http
 import org.jetbrains.compose.resources.getString
 import okhttp3.Cache
+import okhttp3.Call
 import okhttp3.ResponseBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.net.Proxy
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.text.Charsets
 import java.util.concurrent.TimeUnit
 
@@ -113,7 +116,7 @@ internal object AddonHttpClientProvider {
 private fun buildAddonHttpClient(cache: Cache? = null): OkHttpClient =
     OkHttpClient.Builder()
         .dns(IPv4FirstDns())
-        .connectTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -184,9 +187,14 @@ private fun readResponseBodyLimited(body: ResponseBody?, maxBytes: Int): String 
     return if (readResult.truncated) "$decoded\n...[truncated]" else decoded
 }
 
+/** A text answer is read as a whole, so its unpacked size needs a limit; cut JSON would be of no use. */
+private const val MaxTextResponseBytes = 32 * 1024 * 1024
+
 private fun readResponseBody(body: ResponseBody?): String {
     if (body == null) return ""
-    val bytes = body.bytes()
+    val answer = body.byteStream().use { stream -> readAtMostBytes(stream, MaxTextResponseBytes) }
+    if (answer.truncated) throw IOException("The answer is larger than ${MaxTextResponseBytes / (1024 * 1024)} MB")
+    val bytes = answer.bytes
     return runCatching {
         val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
         String(bytes, charset)
@@ -194,6 +202,22 @@ private fun readResponseBody(body: ResponseBody?): String {
         String(bytes, Charsets.UTF_8)
     }
 }
+
+/**
+ * [Call.execute], except that cancelling the coroutine (a time limit of the caller, a closed screen)
+ * closes the connection at once instead of after the client's own time limits. Not [Call.enqueue]:
+ * that runs at most five calls per host at the same time.
+ */
+private suspend fun <T> Call.executeCancellable(onResponse: (Response) -> T): T =
+    suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { cancel() }
+        try {
+            continuation.resume(execute().use(onResponse))
+        } catch (error: Throwable) {
+            // Ignored when the coroutine was cancelled, which is what closed the connection then.
+            continuation.resumeWithException(error)
+        }
+    }
 
 private suspend fun executeTextRequest(
     method: String,
@@ -218,7 +242,7 @@ private suspend fun executeTextRequest(
         builder.method(normalizedMethod, null)
     }.build()
 
-    AddonHttpClientProvider.get().newCall(request).execute().use { response ->
+    AddonHttpClientProvider.get().newCall(request).executeCancellable { response ->
         val payload = readResponseBody(response.body)
         if (!response.isSuccessful) {
             error(runBlocking { getString(Res.string.network_request_failed_http, response.code) })
@@ -311,38 +335,25 @@ actual suspend fun httpRequestRaw(
                 .build()
         }
 
-        val call = client.newCall(request)
-        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
-            if (cause is CancellationException) {
-                call.cancel()
-            }
-        }
-        try {
-            call.execute().use { response ->
-                val contentType = response.body?.contentType()
-                val readResult = response.body?.byteStream()?.use { stream ->
-                    readAtMostBytes(stream, maxResponseBodyBytes.coerceAtLeast(0))
-                } ?: LimitedReadResult(ByteArray(0), truncated = false)
-                val charset = contentType?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
-                val decoded = runCatching { String(readResult.bytes, charset) }
-                    .getOrElse { String(readResult.bytes, Charsets.UTF_8) }
-                RawHttpResponse(
-                    status = response.code,
-                    statusText = response.message,
-                    url = response.request.url.toString(),
-                    body = if (readResult.truncated) "$decoded\n...[truncated]" else decoded,
-                    bodyBytes = readResult.bytes,
-                    headers = response.headers.toMultimap().mapValues { (_, values) ->
-                        values.joinToString(",")
-                    }.mapKeys { (name, _) ->
-                        name.lowercase()
-                    },
-                )
-            }
-        } catch (error: IOException) {
-            if (call.isCanceled()) throw CancellationException("Cancelled HTTP request", error)
-            throw error
-        } finally {
-            cancelHandle?.dispose()
+        client.newCall(request).executeCancellable { response ->
+            val contentType = response.body?.contentType()
+            val readResult = response.body?.byteStream()?.use { stream ->
+                readAtMostBytes(stream, maxResponseBodyBytes.coerceAtLeast(0))
+            } ?: LimitedReadResult(ByteArray(0), truncated = false)
+            val charset = contentType?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+            val decoded = runCatching { String(readResult.bytes, charset) }
+                .getOrElse { String(readResult.bytes, Charsets.UTF_8) }
+            RawHttpResponse(
+                status = response.code,
+                statusText = response.message,
+                url = response.request.url.toString(),
+                body = if (readResult.truncated) "$decoded\n...[truncated]" else decoded,
+                bodyBytes = readResult.bytes,
+                headers = response.headers.toMultimap().mapValues { (_, values) ->
+                    values.joinToString(",")
+                }.mapKeys { (name, _) ->
+                    name.lowercase()
+                },
+            )
         }
     }

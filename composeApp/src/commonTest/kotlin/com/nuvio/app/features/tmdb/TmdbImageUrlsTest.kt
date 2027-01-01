@@ -29,6 +29,16 @@ class TmdbImageUrlsTest {
     }
 
     @Test
+    fun `a picture is recognised at every tmdb size`() {
+        val variants = tmdbImageUrlVariants("https://image.tmdb.org/t/p/w1280/backdrop.jpg")
+
+        assertEquals("https://image.tmdb.org/t/p/w1280/backdrop.jpg", variants.first())
+        assertEquals(true, "https://image.tmdb.org/t/p/w342/backdrop.jpg" in variants)
+        assertEquals(true, "https://image.tmdb.org/t/p/original/backdrop.jpg" in variants)
+        assertEquals(setOf("https://example.com/a.jpg"), tmdbImageUrlVariants("https://example.com/a.jpg"))
+    }
+
+    @Test
     fun `null image url remains null`() {
         assertNull(originalTmdbImageUrl(null))
     }

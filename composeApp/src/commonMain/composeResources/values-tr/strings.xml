@@ -64,7 +64,7 @@
     <string name="addons_loading_manifest_details">Manifest detayları yükleniyor...</string>
     <string name="addons_modal_checking_message">Kurulumdan önce manifest URL'si doğrulanıyor ve eklenti detayları yükleniyor.</string>
     <string name="addons_modal_checking_title">Eklenti kontrol ediliyor</string>
-    <string name="addons_modal_failure_title">Kurulum olmadı</string>
+    <string name="addons_modal_failure_title">Kurulum başarısız oldu</string>
     <string name="addons_modal_success_message">%1$s doğrulandı ve başarıyla eklendi.</string>
     <string name="addons_modal_success_title">Eklenti kuruldu</string>
     <string name="addons_move_down">Eklentiyi aşağı taşı</string>
@@ -161,7 +161,7 @@
     <string name="collections_editor_tmdb_network_placeholder">Netflix için 213, HBO için 49, Disney+ için 2739</string>
     <string name="collections_editor_tmdb_collection_placeholder">Star Wars Koleksiyonu için 10</string>
     <string name="collections_editor_tmdb_company_placeholder">Marvel Studios, 420 veya şirket URL'si</string>
-    <string name="collections_editor_tmdb_person_placeholder">31 için Tom Hanks veya kişi URL'si</string>
+    <string name="collections_editor_tmdb_person_placeholder">Tom Hanks için 31 veya kişi URL'si</string>
     <string name="collections_editor_tmdb_search_helper">Örnekler: Marvel Studios, 420 veya https://www.themoviedb.org/company/420</string>
     <string name="collections_editor_tmdb_collection_helper">Örnek: Star Wars Koleksiyonu, Harry Potter Koleksiyonu veya koleksiyon URL'si</string>
     <string name="collections_editor_tmdb_network_helper">Örnek ID'ler: Netflix 213, HBO 49, Disney+ 2739</string>
@@ -497,12 +497,12 @@
     <string name="compose_search_clear">Aramayı temizle</string>
     <string name="compose_search_discover_title">Keşfet</string>
     <string name="compose_search_empty_failed_message">Kurulu eklentiler geçerli arama sonucu döndürmedi.</string>
-    <string name="compose_search_empty_failed_title">Arama olmadı</string>
-    <string name="compose_search_empty_no_active_addons_message">Arama yapmadan önce en az bir eklenti kurup doğrula.</string>
+    <string name="compose_search_empty_failed_title">Arama başarısız oldu</string>
+    <string name="compose_search_empty_no_active_addons_message">Arama yapmadan önce bir eklentiyi etkinleştir veya ekle.</string>
     <string name="compose_search_empty_no_active_addons_title">Aktif eklenti yok</string>
     <string name="compose_search_empty_no_results_message">Aranabilir kataloglar bu arama için sonuç döndürmedi.</string>
     <string name="compose_search_empty_no_results_title">Sonuç bulunamadı</string>
-    <string name="compose_search_empty_no_search_catalogs_message">Kurulu eklentilerin katalog araması sunmuyor.</string>
+    <string name="compose_search_empty_no_search_catalogs_message">Etkin eklentilerin katalog aramasını desteklemiyor.</string>
     <string name="compose_search_empty_no_search_catalogs_title">Aranabilir katalog yok</string>
     <string name="compose_search_placeholder">Film, dizi ara...</string>
     <string name="compose_search_recent_searches">Son aramalar</string>
@@ -585,7 +585,7 @@
     <string name="sentry_help_body">Raporlar uygulama sürümü, cihaz modeli, Android sürümü ve yığın izine göre gruplandırılır, böylece en yaygın çökmeler önce düzeltilebilir.</string>
     <string name="sentry_help_body_desktop">Raporlar uygulama sürümü, işletim sistemi, mimari ve yığın izine göre gruplandırılır; böylece en sık görülen gerçek çökmeler önce düzeltilebilir.</string>
     <string name="sentry_sent_title">Gönderilenler</string>
-    <string name="sentry_sent_body">Çökmeler, mevcut ANR'ler, yığın izleri, uygulama sürümü, derleme türü, sürüm varyantı, cihaz ve İŞ metadata'sı, ayrıca yöntem, ana bilgisayar, yol, durum, süre ve istisna türü içeren güvenli ağ kırıntıları.</string>
+    <string name="sentry_sent_body">Çökmeler, mevcut ANR'ler, yığın izleri, uygulama sürümü, derleme türü, sürüm varyantı, cihaz ve işletim sistemi bilgileri, ayrıca yöntem, ana bilgisayar, yol, durum, süre ve istisna türü içeren güvenli ağ kırıntıları.</string>
     <string name="sentry_sent_body_desktop">İşlenmemiş uygulama hataları, yığın izleri, uygulama sürümü, işletim sistemi, mimari, Java çalışma zamanı meta verileri ve güvenli tanılama izleri.</string>
     <string name="sentry_not_sent_title">Gönderilmeyenler</string>
     <string name="sentry_not_sent_body">Şifreler, erişim belirteçleri, yenileme belirteçleri, istek gövdeleri, yanıt gövdeleri, üstbilgiler, çerezler, ekran görüntüleri, görünüm hiyerarşisi, oturum tekrarı, ham tanılama verileri ve yayın URL sorgu veya parçacık değerleri.</string>
@@ -662,7 +662,7 @@
     <string name="downloads_show_downloads">İndirilenleri göster</string>
     <string name="downloads_status_completed">Tamamlandı • %1$s</string>
     <string name="downloads_status_downloading">İndiriliyor • %1$s</string>
-    <string name="downloads_status_failed">Olmadı</string>
+    <string name="downloads_status_failed">Başarısız</string>
     <string name="downloads_status_paused">Duraklatıldı • %1$s</string>
     <string name="episodes_cd_watched">İzlendi</string>
     <string name="episodes_season">%1$d. sezon</string>
@@ -1032,7 +1032,7 @@
     <string name="settings_meta_tab_layout_description">Bölümleri TV uygulamasındaki gibi sekmelerde grupla. Her sekme grubuna en fazla 3 bölüm ata.</string>
     <string name="settings_meta_trailers">Fragmanlar</string>
     <string name="settings_meta_trailers_description">Fragman alanı ve oynatma kısayolları.</string>
-    <string name="settings_notifications_disabled_in_app">BOATFLIX'da bildirimler şu anda kapalı.</string>
+    <string name="settings_notifications_disabled_in_app">BOATFLIX'te bildirimler şu anda kapalı.</string>
     <string name="settings_notifications_episode_release_alerts">Yeni bölüm bildirimleri</string>
     <string name="settings_notifications_episode_release_alerts_description">Kaydettiğin bir dizinin yeni bölümü yayınlandığında yerel bildirim planla.</string>
     <string name="settings_notifications_permission_disabled">BOATFLIX için sistem bildirimleri kapalı. Uyarıları ve test bildirimlerini almak için aç.</string>
@@ -1171,7 +1171,7 @@
     <string name="settings_playback_presets">Hazır ayarlar</string>
     <string name="settings_playback_regex_matches_against">Yayın adı, etiketi, açıklaması, eklentisi ve URL'siyle eşleşir.</string>
     <string name="settings_playback_regex_pattern">Regex deseni</string>
-    <string name="settings_playback_regex_placeholder">4K|2160p|Remux</string>
+    <string name="settings_playback_regex_placeholder">Desen ayarlanmadı. Örnek: 4K|2160p|Remux</string>
     <string name="settings_playback_regex_preset_any_1080p">Herhangi bir 1080p+</string>
     <string name="settings_playback_regex_preset_avc_x264">AVC / x264</string>
     <string name="settings_playback_regex_preset_bluray_quality">BluRay kalitesi</string>
@@ -1344,7 +1344,7 @@
     <string name="settings_tracking_nuvio_library_description">Kaydedilen içerikleri BOATFLIX kitaplığınızda tutun.</string>
     <string name="settings_tracking_trakt_library_description">Trakt izleme listenizi ve kişisel listelerinizi kullanın.</string>
     <string name="settings_tracking_simkl_library_description">Simkl izlenecekler ve durum listelerinizi kullanın.</string>
-    <string name="settings_tracking_nuvio_progress_description">Nuvio Sync tarafından saklanan ilerleme ile devam edin.</string>
+    <string name="settings_tracking_nuvio_progress_description">BOATFLIX'in kaydettiği ilerlemeyle devam edin.</string>
     <string name="settings_tracking_trakt_progress_description">Trakt'taki oynatma ilerlemesi ile devam edin.</string>
     <string name="settings_tracking_trakt_progress_required">Trakt izleme ilerlemesi kaynağı olduğunda kullanılabilir</string>
     <string name="settings_tracking_simkl_progress_description">Simkl'deki oynatma ilerlemesi ile devam edin.</string>
@@ -1376,7 +1376,7 @@
     <string name="settings_simkl_open_pin">Simkl PIN Sayfasını Aç</string>
     <string name="settings_simkl_open_login">Simkl Girişini Aç</string>
     <string name="settings_simkl_sign_in_description">Listeleri, izleme geçmişini, oynatma ilerlemesini ve scrobble'ları senkronize etmek için Simkl'e bağlanın.</string>
-    <string name="settings_simkl_missing_credentials">Eksik SIMKL_CLIENT_ID</string>
+    <string name="settings_simkl_missing_credentials">Bu sürümde Simkl hesap bağlantısı yapılandırılmamış.</string>
     <string name="settings_simkl_visit">Simkl'i Ziyaret Et</string>
     <string name="settings_simkl_invalid_callback">Simkl giriş geri çağrısını kabul etmedi. Lütfen tekrar deneyin.</string>
     <string name="settings_simkl_authorization_expired">Simkl kodunun süresi doldu. Tekrar başlayın.</string>
@@ -1386,7 +1386,7 @@
     <string name="settings_simkl_sync_info_title">Simkl senkronizasyonu nasıl çalışır</string>
     <string name="settings_simkl_sync_info_description">BOATFLIX, Simkl'i otomatik olarak en fazla %1$d dakikada bir kontrol eder. Başka bir uygulama veya Simkl web sitesi üzerinden yapılan değişikliklerin görünmesi bu kadar sürebilir.</string>
     <string name="settings_simkl_sync_info_activity">Her yenileme öncelikle Simkl'in herhangi bir değişiklik bildirip bildirmediğini kontrol eder ve yalnızca güncellemeleri indirir. Bu, Simkl'in API kurallarına uyar, gereksiz veri kullanımını azaltır ve hizmetin kararlı kalmasına yardımcı olur.</string>
-    <string name="settings_simkl_sync_info_manual">BOATFLIX'da yapılan değişiklikler Simkl'e anında gönderilir. BOATFLIX'in uzaktaki değişiklikleri daha erken kontrol etmesini istediğinizde "Şimdi senkronize et"i kullanın.</string>
+    <string name="settings_simkl_sync_info_manual">BOATFLIX'te yapılan değişiklikler Simkl'e anında gönderilir. BOATFLIX'in uzaktaki değişiklikleri daha erken kontrol etmesini istediğinizde "Şimdi senkronize et"i kullanın.</string>
     <string name="settings_simkl_sync_info_library_statuses">Simkl'in Beklemede veya Bırakıldı listelerine yerleştirilen diziler İzlemeye Devam Et bölümünden gizlenir. Her iki listede kaldıkları sürece gizli kalırlar.</string>
     <string name="settings_simkl_sync_info_docs">Simkl senkronizasyon rehberini oku</string>
     <string name="settings_simkl_authorization_revoked">Simkl yetkilendirmesi iptal edildi. Yeniden bağlanın.</string>
@@ -1408,7 +1408,7 @@
     <string name="trakt_watch_progress_dialog_title">İzleme İlerlemesi</string>
     <string name="trakt_watch_progress_dialog_subtitle">Trakt eşitlemesi aktifken, kaldığın yerden devam etme ve izlemeye devam etmenin Trakt mı yoksa BOATFLIX Eşitleme mi kullanacağını seç.</string>
     <string name="trakt_watch_progress_source_trakt">Trakt</string>
-    <string name="trakt_watch_progress_source_nuvio">BOATFLIX Eşitleme</string>
+    <string name="trakt_watch_progress_source_nuvio">BOATFLIX</string>
     <string name="trakt_watch_progress_trakt_selected">İzleme ilerlemesi kaynağı Trakt olarak ayarlandı</string>
     <string name="trakt_watch_progress_nuvio_selected">İzleme ilerlemesi kaynağı BOATFLIX Eşitleme olarak ayarlandı</string>
     <string name="trakt_more_like_this_source_title">Buna Benzerler kaynağı</string>
@@ -1582,29 +1582,29 @@
     <string name="discover_catalog_context">%1$s • %2$s</string>
     <string name="discover_empty_load_failed_message">Seçilen katalog keşif öğeleri döndüremedi.</string>
     <string name="discover_empty_load_failed_title">Keşif yüklenemedi</string>
-    <string name="discover_empty_no_catalogs_message">Kurulu eklentiler keşif için ana sayfaya uyumlu katalog sunmuyor.</string>
+    <string name="discover_empty_no_catalogs_message">Etkin eklentilerin Keşfet'te gösterilebilecek katalog sunmuyor.</string>
     <string name="discover_empty_no_catalogs_title">Keşif kataloğu yok</string>
     <string name="discover_empty_no_results_message">Seçilen katalog ve filtreler hiçbir öğe döndürmedi.</string>
     <string name="discover_empty_no_results_title">Başlık bulunamadı</string>
-    <string name="discover_empty_no_active_addons_message">Keşif kataloglarına göz atmadan önce en az bir eklenti kurup doğrula.</string>
+    <string name="discover_empty_no_active_addons_message">Keşfet'e göz atmadan önce bir eklentiyi etkinleştir veya ekle.</string>
     <string name="discover_select_catalog">Katalog seç</string>
     <string name="discover_select_genre">Tür seç</string>
     <string name="discover_select_type">Tip seç</string>
     <string name="discover_type">Tip</string>
     <string name="episode_mark_previous_unwatched">Öncekileri izlenmedi yap</string>
     <string name="episode_mark_previous_watched">Öncekileri izlendi yap</string>
-    <string name="episode_mark_season_unwatched">%1$s izlenmedi yapılsın</string>
-    <string name="episode_mark_season_watched">%1$s izlendi yapılsın</string>
+    <string name="episode_mark_season_unwatched">%1$s: izlenmedi olarak işaretle</string>
+    <string name="episode_mark_season_watched">%1$s: izlendi olarak işaretle</string>
     <string name="episode_mark_previous_seasons_watched">Önceki sezonları izlendi olarak işaretle</string>
     <string name="episode_mark_unwatched">İzlenmedi olarak işaretle</string>
     <string name="episode_mark_watched">İzlendi olarak işaretle</string>
     <string name="home_continue_watching_up_next">Sıradaki</string>
     <string name="home_continue_watching_watched">%1$s izlendi</string>
-    <string name="home_continue_watching_hours_minutes_left">%1$ds %2$dd kaldı</string>
-    <string name="home_continue_watching_minutes_left">%1$dd kaldı</string>
-    <string name="home_empty_no_active_addons_message">Ana sayfada katalog satırlarını yüklemeden önce en az bir eklenti kurup doğrula.</string>
-    <string name="home_empty_no_rows_message">Kurulu eklentiler şu anda gerekli ek bilgiler olmadan ana sayfaya uyumlu katalog sunmuyor.</string>
-    <string name="home_empty_no_rows_title">Ana sayfa satırı yok</string>
+    <string name="home_continue_watching_hours_minutes_left">%1$ds %2$ddk kaldı</string>
+    <string name="home_continue_watching_minutes_left">%1$ddk kaldı</string>
+    <string name="home_empty_no_active_addons_message">Ana sayfada katalogları görmek için bir eklentiyi etkinleştir veya ekle.</string>
+    <string name="home_empty_no_rows_message">Etkin eklentilerin Ana sayfada gösterilebilecek katalog sunmuyor.</string>
+    <string name="home_empty_no_rows_title">Ana sayfada gösterilecek içerik yok</string>
     <string name="home_load_failed_title">Ana sayfa yüklenemedi</string>
     <string name="home_view_details">Detayları gör</string>
     <string name="meta_section_actions_description">Oynatma ve kaydetme kontrolleri.</string>
@@ -1742,9 +1742,9 @@
     <string name="tracking_removal_impact_rating">puanlama</string>
     <string name="tracking_removal_impact_history_and_rating">izleme geçmişi ve puanlama</string>
     <string name="updates_asset_line">%1$s • %2$s</string>
-    <string name="updates_check_failed">Güncelleme kontrolü olmadı</string>
+    <string name="updates_check_failed">Güncelleme kontrol edilemedi</string>
     <string name="updates_source_unreachable">Güncelleme kaynağına erişilemedi (HTTP %1$d). Sürümleri GitHub'dan elle indirin.</string>
-    <string name="updates_download_failed">İndirme olmadı</string>
+    <string name="updates_download_failed">İndirme başarısız oldu</string>
     <string name="updates_download_empty_body">Boş indirme gövdesi</string>
     <string name="updates_download_file_missing">İndirilen güncelleme dosyası eksik.</string>
     <string name="updates_downloading_progress">İndiriliyor %1$d%</string>
@@ -1780,13 +1780,13 @@
     <string name="details_load_failed_all_addons">Detaylar hiçbir eklentiden yüklenemedi.</string>
     <string name="details_networks">Kanallar</string>
     <string name="details_no_addon_meta">Bu içerik için meta sağlayan eklenti yok.</string>
-    <string name="download_failed">İndirme olmadı</string>
+    <string name="download_failed">İndirme başarısız oldu</string>
     <string name="downloads_channel_description">Canlı indirme ilerlemesini ve kontrolleri gösterir.</string>
     <string name="downloads_channel_name">İndirilenler</string>
     <string name="downloads_live_completed">İndirme tamamlandı</string>
     <string name="downloads_live_downloading">%1$s indiriliyor • %2$s</string>
     <string name="downloads_live_downloading_with_total">%1$s indiriliyor • %2$s / %3$s</string>
-    <string name="downloads_live_failed">İndirme olmadı</string>
+    <string name="downloads_live_failed">İndirme başarısız oldu</string>
     <string name="downloads_live_paused">Duraklatıldı %1$s</string>
     <string name="library_remove_confirm">Kaldır</string>
     <string name="library_remove_from_list_message">%1$s, %2$s listesinden kaldırılsın mı?</string>
@@ -1947,7 +1947,7 @@
     <string name="library_empty_title">Kitaplığın boş</string>
     <string name="library_filter_all_types">Tüm türler</string>
     <string name="library_filter_list">Liste seç</string>
-    <string name="library_filter_sort">Kütüphaneyi sırala</string>
+    <string name="library_filter_sort">Kitaplığı sırala</string>
     <string name="library_filter_type">Tür seç</string>
     <string name="library_layout_show_horizontal">Yatay rafları göster</string>
     <string name="library_layout_show_vertical">Dikey ızgarayı göster</string>
@@ -1976,7 +1976,7 @@
     <string name="cloud_library_disabled_action">Bağlı Servisleri Aç</string>
     <string name="cloud_library_disabled_message">Bağlı hesaplardaki dosyalara göz atmak için Bağlı Servisler ayarlarından Bulut kitaplığını aç.</string>
     <string name="cloud_library_disabled_title">Bulut kitaplığı kapalı</string>
-    <string name="cloud_library_empty_message">Mevcut filtrelere uyan oynatılabilir bulut dosyası yok.</string>
+    <string name="cloud_library_empty_message">Bağlı bulut hesaplarında oynatılabilir dosya bulunamadı.</string>
     <string name="cloud_library_empty_title">Henüz burada hiçbir şey yok</string>
     <string name="cloud_library_file_picker_title">Oynatmak için bir dosya seç</string>
     <string name="cloud_library_load_failed">%1$s bulut kitaplığı yüklenemedi</string>
@@ -1993,7 +1993,7 @@
     <string name="cloud_library_playable_file_count">%1$d oynatılabilir dosya</string>
     <string name="cloud_library_provider_all">Tümü</string>
     <string name="cloud_library_refresh">Bulut kitaplığını yenile</string>
-    <string name="cloud_library_search_label">Bulut kütüphanesinde ara</string>
+    <string name="cloud_library_search_label">Bulut kitaplığında ara</string>
     <string name="cloud_library_select_provider">Sağlayıcı seç</string>
     <string name="cloud_library_select_type">Tür seç</string>
     <string name="cloud_library_status_ready">Oynatmaya hazır</string>
@@ -2034,7 +2034,7 @@
     <string name="player_action_submit_intro">Jenerik Gönder</string>
     <string name="player_action_video_settings">Video ayarları</string>
     <!-- CloudLibrary -->
-    <string name="cloud_library_provider_unavailable">Bulut kütüphanesi %1$s için kullanılabilir değil.</string>
+    <string name="cloud_library_provider_unavailable">Bulut kitaplığı %1$s için kullanılamıyor.</string>
     <!-- Player iOS video settings modal -->
     <string name="player_video_settings_title">Video</string>
     <string name="player_video_settings_reset_tuning">Ayarları sıfırla</string>
@@ -2199,7 +2199,7 @@
     <string name="collections_editor_media_movies_suffix">Filmler</string>
     <string name="collections_editor_media_series_suffix">Diziler</string>
     <!-- Cloud library -->
-    <string name="cloud_library_playback_disabled">Bulut kütüphanesi devre dışı.</string>
+    <string name="cloud_library_playback_disabled">Bulut kitaplığı kapalı.</string>
     <!-- IntroDB settings -->
     <string name="settings_playback_introdb_invalid_api_key">Geçersiz API Anahtarı veya bağlantı başarısız oldu</string>
     <string name="addons_manifest_missing_field">Manifest dosyasında "%1$s" eksik</string>
@@ -2386,8 +2386,8 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
     <string name="streams_size_unknown">Boyut bilinmiyor</string>
     <string name="streams_verified_marker">✓ Doğrulandı</string>
     <string name="p2p_error_no_playable_video">Torrent içinde oynatılabilir video bulunamadı.</string>
-    <string name="p2p_error_episode_multiple_files">S%1$dE%2$d için birden fazla dosya var. Dosyası belirtilmiş başka bir kaynak seçin.</string>
-    <string name="p2p_error_episode_not_in_pack">Seçilen S%1$dE%2$d torrent paketinde güvenilir biçimde bulunamadı. Başka bir kaynak seçin.</string>
+    <string name="p2p_error_episode_multiple_files">S%1$dB%2$d için birden fazla dosya var. Dosyası belirtilmiş başka bir kaynak seçin.</string>
+    <string name="p2p_error_episode_not_in_pack">Seçilen S%1$dB%2$d torrent paketinde güvenilir biçimde bulunamadı. Başka bir kaynak seçin.</string>
     <string name="p2p_error_metadata_unavailable">Torrent dosya bilgileri alınamadı. Kaynakta erişilebilir eş bulunamadı; başka kaynak seçin veya yeniden deneyin.</string>
     <string name="downloads_error_incomplete_size">İndirme tamamlanmadı: beklenen dosya boyutuna ulaşılamadı. Yeniden deneyin.</string>
     <string name="tmdb_episode_fallback_title">Bölüm %1$d</string>
@@ -2420,7 +2420,7 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
     <string name="player_torrent_peer_info">%1$d seed · %2$d eş</string>
     <string name="player_torrent_buffered_status">%1$s önbelleğe alındı · %2$s · %3$s</string>
     <string name="player_torrent_status">%1$s · %2$s</string>
-    <string name="player_torrent_stats">%1$d eş · %2$d seed · %3$d%%</string>
+    <string name="player_torrent_stats">%1$d eş · %2$d seed · %3$d%</string>
     <string name="player_torrent_connecting_peers">Eşlere bağlanılıyor…</string>
     <string name="player_torrent_starting_engine">P2P motoru başlatılıyor…</string>
     <string name="player_torrent_fetching_metadata">Torrent üst verileri alınıyor…</string>
@@ -2438,13 +2438,13 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
     <string name="entity_browse_type">Tür</string>
     <string name="entity_browse_catalogue">Katalog</string>
     <string name="entity_browse_about">Hakkında</string>
-    <string name="entity_browse_title_count_one">%d içerik</string>
-    <string name="entity_browse_title_count_other">%d içerik</string>
+    <string name="entity_browse_title_count_one">%1$d içerik</string>
+    <string name="entity_browse_title_count_other">%1$d içerik</string>
     <string name="player_external_loading_subtitles">Eklentilerden altyazılar yükleniyor...</string>
     <string name="player_external_downloading_subtitles">Altyazılar indiriliyor...</string>
     <plurals name="entity_browse_title_count">
-        <item quantity="one">%d başlık</item>
-        <item quantity="other">%d başlık</item>
+        <item quantity="one">%1$d başlık</item>
+        <item quantity="other">%1$d başlık</item>
     </plurals>
     <string name="settings_playback_auto_skip_movie_credits">Kapanış Jeneriği</string>
     <string name="settings_playback_auto_skip_movie_credits_description">Film jeneriğini geç, jenerik sonrası sahneleri koru.</string>
@@ -2589,7 +2589,7 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
     <string name="settings_backup_error_wrong_file">Bu dosya bir ayar yedeği değil.</string>
     <string name="settings_backup_error_newer_version">Bu yedek uygulamanın daha yeni bir sürümüyle oluşturulmuş. Uygulamayı güncelleyip tekrar deneyin.</string>
     <string name="settings_backup_error_unreadable">Dosya okunamadı veya bozuk. Hiçbir şey değiştirilmedi.</string>
-    <string name="settings_advanced_section_logs">KAYITLAR</string>
+    <string name="settings_advanced_section_logs">SORUN GİDERME</string>
     <string name="settings_advanced_export_diagnostics">Tanılamayı dışa aktar</string>
     <string name="settings_advanced_export_diagnostics_description">Uygulama kayıtlarını destek için paylaşabileceğiniz bir zip dosyası olarak kaydeder. Magnet bağlantıları, bağlantı yolları, IP adresleri ve kullanıcı klasörünüz çıkarılır.</string>
     <string name="settings_advanced_export_diagnostics_in_progress">Dışa aktarılıyor…</string>

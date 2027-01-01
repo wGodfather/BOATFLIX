@@ -149,6 +149,7 @@
           <button class="header-button" id="submitIntroButton" data-command="submitIntro" aria-label="Submit intro"><svg><use href="#icon-flag"></use></svg></button>
           <button class="header-button" id="statsButton" data-command="toggleStatsOverlay" aria-pressed="false" aria-label="Stats for nerds"><svg><use href="#icon-stats"></use></svg></button>
           <button class="header-button" id="videoSettingsButton" data-command="videoSettings" aria-label="Video settings"><svg><use href="#icon-build"></use></svg></button>
+          <button class="header-button" id="externalPlayerButton" data-command="external" aria-label="Open in external player" hidden><svg><use href="#icon-open"></use></svg></button>
           <button class="header-button pip-lock-button" id="pipLockButton" type="button" aria-pressed="false" aria-label="Lock player controls"><svg><use href="#icon-lock"></use></svg></button>
           <button class="header-button" id="pipButton" data-command="pictureInPicture" aria-label=""><svg><use href="#icon-pip"></use></svg></button>
           <button class="header-button" id="fullscreenButton" data-command="toggleFullscreen" aria-label="Enter fullscreen"><svg><use id="fullscreenIcon" href="#icon-fullscreen"></use></svg></button>
@@ -163,6 +164,7 @@
 
       <section class="center-status" id="bufferingStatus" aria-label="Buffering" aria-hidden="true">
         <span class="center-spinner" aria-hidden="true"></span>
+        <span class="center-status-text" id="bufferingText"></span>
       </section>
 
       <section class="playback-error" id="playbackError" aria-label="Playback error" aria-hidden="true">
@@ -216,6 +218,9 @@
           <span id="nextEpisodeAction">Play</span>
         </span>
       </button>
+      <button class="next-episode-dismiss" id="nextEpisodeDismiss" type="button" aria-label="Close" hidden>
+        <svg><use href="#icon-close"></use></svg>
+      </button>
 
       <section class="progress" aria-label="Playback progress">
         <section class="metadata" aria-label="Playback metadata">
@@ -255,6 +260,7 @@
               <input id="volumeSlider" class="volume-slider" type="range" min="0" max="200" value="100" aria-label="Volume">
             </div>
             <div class="time-label" id="timeLabel">00:00 / 00:00</div>
+            <div class="time-label end-time-label" id="endsAtLabel" hidden></div>
           </div>
         </div>
       </section>

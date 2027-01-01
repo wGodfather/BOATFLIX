@@ -16,6 +16,7 @@ import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.ui.SubtitleView
 import com.nuvio.app.R
+import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.addons.httpRequestRaw
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +25,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.v151_and_subtitle_load_failed
+import org.jetbrains.compose.resources.getString
+import java.io.File
 import java.lang.ref.WeakReference
+import java.net.URI
 
 private const val SIDECAR_TAG = "NuvioSidecar"
 private val sidecarParserFactory = DefaultSubtitleParserFactory()
@@ -37,6 +43,8 @@ internal class SidecarSubtitleController(
     private val scope: CoroutineScope,
     private val getPlayer: () -> Player?,
     private val getSubtitleDelayMs: () -> Int = { 0 },
+    private val stripsSdh: () -> Boolean = { false },
+    private val onFailed: suspend () -> Unit = {},
 ) {
     private var sidecarSubtitleJob: Job? = null
     var activeSidecarSubtitleKey: String? = null
@@ -102,25 +110,7 @@ internal class SidecarSubtitleController(
 
         sidecarSubtitleJob = scope.launch {
             try {
-                val rawBody = withContext(Dispatchers.IO) {
-                    val response = httpRequestRaw(
-                        method = "GET",
-                        url = url,
-                        headers = headers,
-                        body = "",
-                        maxResponseBodyBytes = SIDECAR_MAX_SUBTITLE_BYTES,
-                    )
-                    if (response.status !in 200..299) {
-                        throw java.io.IOException("Subtitle HTTP ${response.status}")
-                    }
-                    decodeSubtitleBytes(
-                        response.bodyBytes,
-                        turkish = prefersTurkishSubtitles(),
-                        declaredCharset = response.headers.entries
-                            .firstOrNull { it.key.equals("content-type", ignoreCase = true) }?.value
-                            ?.substringAfter("charset=", "")?.substringBefore(';'),
-                    )
-                }
+                val rawBody = loadSubtitleText(url, headers)
                 if (activeSidecarSubtitleKey != subtitleKey) return@launch
 
                 val resolvedMime = PlayerSubtitleUtils.sniffSubtitleMimeType(rawBody, url)
@@ -140,6 +130,7 @@ internal class SidecarSubtitleController(
                         view.setTag(R.id.player_view_sidecar_generation_tag, null)
                         view.setCues(emptyList())
                     }
+                    onFailed()
                     return@launch
                 }
 
@@ -167,6 +158,7 @@ internal class SidecarSubtitleController(
                     view.setTag(R.id.player_view_sidecar_generation_tag, null)
                     view.setCues(emptyList())
                 }
+                onFailed()
             }
         }
         return true
@@ -179,13 +171,15 @@ internal class SidecarSubtitleController(
         val delayUs = getSubtitleDelayMs().toLong() * 1_000L
         val positionUs = (player.currentPosition.coerceAtLeast(0L) * 1_000L - delayUs).coerceAtLeast(0L)
         val active = collectActiveSidecarCues(cues, positionUs)
-        val signature = activeCueSignature(active)
+        val withoutSdh = stripsSdh()
+        val signature = 31L * activeCueSignature(active) + if (withoutSdh) 1L else 0L
         if (signature == lastSidecarCueSignature) return
         lastSidecarCueSignature = signature
         val currentKey = activeSidecarSubtitleKey ?: return
+        val shown = if (withoutSdh) active.mapNotNull(Cue::withoutSdhOrNull) else active
         postToSubtitleView { view ->
             if (view.getTag(R.id.player_view_sidecar_generation_tag) == currentKey) {
-                view.setCues(active)
+                view.setCues(shown)
             }
         }
     }
@@ -200,6 +194,48 @@ internal class SidecarSubtitleController(
             }
         }
     }
+}
+
+/** The cue without sound descriptions and speaker labels, null when nothing else is in it. */
+internal fun Cue.withoutSdhOrNull(): Cue? {
+    val original = text?.toString() ?: return this
+    val filtered = SubtitleSdhFilter.filter(original) ?: return null
+    return if (filtered == original) this else buildUpon().setText(filtered).build()
+}
+
+/** Downloads a subtitle with its own [headers] only, and decodes it. Throws when that fails. */
+internal suspend fun loadSubtitleText(url: String, headers: Map<String, String>): String =
+    withContext(Dispatchers.IO) {
+        if (url.startsWith("file:", ignoreCase = true)) {
+            val file = File(URI(url))
+            if (file.length() > SIDECAR_MAX_SUBTITLE_BYTES) throw java.io.IOException("Subtitle too large")
+            return@withContext decodeSubtitleBytes(file.readBytes(), turkish = prefersTurkishSubtitles())
+        }
+        val response = httpRequestRaw(
+            method = "GET",
+            url = url,
+            headers = headers,
+            body = "",
+            maxResponseBodyBytes = SIDECAR_MAX_SUBTITLE_BYTES,
+        )
+        if (response.status !in 200..299) {
+            throw java.io.IOException("Subtitle HTTP ${response.status}")
+        }
+        decodeSubtitleBytes(
+            response.bodyBytes,
+            turkish = prefersTurkishSubtitles(),
+            declaredCharset = response.headers.entries
+                .firstOrNull { it.key.equals("content-type", ignoreCase = true) }?.value
+                ?.substringAfter("charset=", "")?.substringBefore(';'),
+        )
+    }
+
+/** As libmpv takes it in a command: without a NUL, which ends the text there, and without the halves of emojis. */
+internal fun String.forLibmpv(): String = filterNot { it == '\u0000' || it.isSurrogate() }
+
+internal suspend fun showSubtitleLoadError() {
+    val message = getString(Res.string.v151_and_subtitle_load_failed)
+    withContext(Dispatchers.Main) { NuvioToastController.show(message, durationMillis = 4_000L) }
 }
 
 private fun prefersTurkishSubtitles(): Boolean =

@@ -8,11 +8,9 @@ object StreamBadgePresentation {
             group.copy(
                 streams = group.streams.map { stream ->
                     val matchedBadges = StreamBadgeMatcher.matchedBadges(stream, filters)
-                    if (matchedBadges.isEmpty()) {
-                        stream
-                    } else {
-                        stream.copy(badges = mergeBadges(stream.badges, matchedBadges))
-                    }
+                    val badges = if (matchedBadges.isEmpty()) stream.badges else mergeBadges(stream.badges, matchedBadges)
+                    // Badges are only added, so the same number means the same badges: keep the object and what it has worked out.
+                    if (badges.size == stream.badges.size) stream else stream.copy(badges = badges)
                 },
             )
         }

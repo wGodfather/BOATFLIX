@@ -32,6 +32,7 @@ internal object AndroidDiagnostics {
                 AndroidCrashLogHandler(log, Thread.getDefaultUncaughtExceptionHandler()),
             )
             DiagnosticsExport.install(AndroidDiagnosticsExporter(context, log))
+            PlaybackCheck.install(AndroidPlaybackCheckProbe(context))
         } catch (error: Throwable) {
             Log.w("AndroidDiagnostics", "Could not start the diagnostics log", error)
         }

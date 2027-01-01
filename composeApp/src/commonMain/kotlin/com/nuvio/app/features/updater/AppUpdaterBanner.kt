@@ -21,9 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -77,12 +75,14 @@ import nuvio.composeapp.generated.resources.updates_preparing_download
 import nuvio.composeapp.generated.resources.updates_release_notes
 import nuvio.composeapp.generated.resources.updates_title_allow_installs
 import nuvio.composeapp.generated.resources.updates_title_available
+import nuvio.composeapp.generated.resources.v151_dwn_skip_version
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun AppUpdaterHost(
     controller: AppUpdaterController,
     modifier: Modifier = Modifier,
+    playerOpen: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     if (!AppFeaturePolicy.inAppUpdaterEnabled || !AppUpdaterPlatform.isSupported) {
@@ -96,12 +96,16 @@ fun AppUpdaterHost(
     LaunchedEffect(controller) {
         controller.ensureAutoCheckStarted()
     }
+    LaunchedEffect(controller, playerOpen) {
+        controller.playerOpen = playerOpen
+    }
     LaunchedEffect(state.update?.tag) {
         showReleaseNotes = false
     }
 
     val update = state.update
-    val showBanner = state.showDialog && update != null
+    // A film is not covered by an offer to update; the banner is back once the player closes.
+    val showBanner = state.showDialog && update != null && !playerOpen
 
     Column(modifier = modifier) {
         AnimatedVisibility(
@@ -147,6 +151,10 @@ fun AppUpdaterHost(
     if (showReleaseNotes && update != null) {
         ReleaseNotesDialog(
             update = update,
+            onSkipVersion = {
+                showReleaseNotes = false
+                controller.ignoreThisVersion()
+            }.takeUnless { state.isDownloading },
             onDismiss = { showReleaseNotes = false },
         )
     }
@@ -313,6 +321,7 @@ private fun AppUpdateBanner(
 @Composable
 private fun ReleaseNotesDialog(
     update: AppUpdate,
+    onSkipVersion: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     BasicAlertDialog(onDismissRequest = onDismiss) {
@@ -363,15 +372,18 @@ private fun ReleaseNotesDialog(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                Text(
-                    text = update.notes.ifBlank { stringResource(Res.string.updates_no_release_notes) },
+                ReleaseNotesText(
+                    notes = update.notes.ifBlank { stringResource(Res.string.updates_no_release_notes) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState()),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        .heightIn(max = 420.dp),
                 )
+
+                if (onSkipVersion != null) {
+                    TextButton(onClick = onSkipVersion, modifier = Modifier.align(Alignment.End)) {
+                        Text(stringResource(Res.string.v151_dwn_skip_version))
+                    }
+                }
             }
         }
     }

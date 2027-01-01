@@ -103,15 +103,16 @@ private class TorboxDebridProviderApi(
         return try {
             val create = TorboxApiClient.createTorrent(apiKey = apiKey, magnet = magnet)
             val torrentId = create.body?.takeIf { it.success != false }?.data?.resolvedTorrentId()
-                ?: return create.toFailureForCreate()
+                ?: return create.torboxFailure()
 
             val torrent = TorboxApiClient.getTorrent(apiKey = apiKey, id = torrentId)
             if (!torrent.isSuccessful) {
-                return DirectDebridResolveResult.Stale
+                return torrent.torboxFailure()
             }
             val files = torrent.body?.data?.files.orEmpty()
+            if (files.isEmpty()) return DirectDebridResolveResult.Error
             val file = fileSelector.selectFile(files, resolve, season, episode)
-                ?: return DirectDebridResolveResult.Stale
+                ?: return DirectDebridResolveResult.FileNotFound
             val fileId = file.id ?: return DirectDebridResolveResult.Stale
 
             val link = TorboxApiClient.requestDownloadLink(
@@ -120,7 +121,7 @@ private class TorboxDebridProviderApi(
                 fileId = fileId,
             )
             if (!link.isSuccessful) {
-                return DirectDebridResolveResult.Stale
+                return link.torboxFailure()
             }
             val url = link.body?.data?.takeIf { it.isNotBlank() }
                 ?: return DirectDebridResolveResult.Stale
@@ -366,27 +367,24 @@ internal suspend fun resolvePremiumizeDirectDownload(
     val normalizedSource = source.trim().takeIf { it.isNotBlank() } ?: return DirectDebridResolveResult.Stale
     return try {
         val response = PremiumizeApiClient.directDownload(apiKey = apiKey, source = normalizedSource)
-        if (!response.isSuccessful) {
-            return when (response.status) {
-                401, 403 -> DirectDebridResolveResult.Error
-                else -> DirectDebridResolveResult.Stale
-            }
-        }
-        val body = response.body ?: return DirectDebridResolveResult.Stale
+        val message = listOfNotNull(response.body?.message, response.body?.code).joinToString(" ").lowercase()
+        if (!response.isSuccessful) return debridFailure(response.status, message)
+        val body = response.body ?: return DirectDebridResolveResult.Error
         if (body.status.equals("error", ignoreCase = true)) {
-            val message = listOfNotNull(body.message, body.code).joinToString(" ").lowercase()
-            return if (message.contains("cache") || message.contains("not found")) {
+            return if (message.contains("not found")) {
                 DirectDebridResolveResult.NotCached
             } else {
-                DirectDebridResolveResult.Stale
+                debridFailure(response.status, message)
             }
         }
+        val files = body.content.orEmpty()
+        if (files.isEmpty()) return DirectDebridResolveResult.Error
         val file = fileSelector.selectFile(
-            files = body.content.orEmpty(),
+            files = files,
             resolve = resolve,
             season = season,
             episode = episode,
-        ) ?: return DirectDebridResolveResult.Stale
+        ) ?: return DirectDebridResolveResult.FileNotFound
         val url = file.link?.takeIf { it.isNotBlank() } ?: return DirectDebridResolveResult.Stale
         DirectDebridResolveResult.Success(
             url = url,
@@ -404,13 +402,6 @@ private fun String.toTrackerUrlOrNull(): String? {
     if (value.isBlank() || value.startsWith("dht:", ignoreCase = true)) return null
     return value.removePrefix("tracker:").trim().takeIf { it.isNotBlank() }
 }
-
-private fun DebridApiResponse<TorboxEnvelopeDto<TorboxCreateTorrentDataDto>>.toFailureForCreate(): DirectDebridResolveResult =
-    when (status) {
-        401, 403 -> DirectDebridResolveResult.Error
-        409 -> DirectDebridResolveResult.NotCached
-        else -> DirectDebridResolveResult.Stale
-    }
 
 private fun DebridApiResponse<RealDebridAddTorrentDto>.toFailureForAdd(): DirectDebridResolveResult =
     when (status) {

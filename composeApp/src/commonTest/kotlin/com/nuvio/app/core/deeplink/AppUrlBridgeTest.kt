@@ -49,6 +49,33 @@ class AppUrlBridgeTest {
     }
 
     @Test
+    fun `addon links that hide their real host are refused`() {
+        listOf(
+            "stremio://known-addon.example@evil.example/manifest.json",
+            "stremio://known-addon.example:x@evil.example/manifest.json",
+            "stremio://known-addon.example@evil.example/manifest.json?next=https://addon.example/",
+            "nuvio://known-addon.example@evil.example/manifest.json",
+            "boatflix://known-addon.example@evil.example?x=/manifest.json",
+            "stremio://evil.example\\.known-addon.example/manifest.json",
+        ).forEach { assertNull(parseAppDeepLink(it), it) }
+    }
+
+    @Test
+    fun `an at sign after the host is part of a normal addon link`() {
+        assertEquals(
+            AppDeepLink.AddonInstall("https://addon.example/user@mail/manifest.json"),
+            parseAppDeepLink("stremio://addon.example/user@mail/manifest.json"),
+        )
+    }
+
+    @Test
+    fun `the install question shows host and port only`() {
+        assertEquals("addon.example:8443", addonLinkHost("https://addon.example:8443/config/manifest.json"))
+        assertEquals("evil.example", addonLinkHost("https://evil.example?known-addon.example/manifest.json"))
+        assertEquals("evil.example", addonLinkHost("https://evil.example#known-addon.example/manifest.json"))
+    }
+
+    @Test
     fun `parses direct imdb detail deeplink`() {
         assertEquals(
             AppDeepLink.Meta(type = "series", id = "tt0944947"),

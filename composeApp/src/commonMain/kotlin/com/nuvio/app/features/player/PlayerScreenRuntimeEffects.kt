@@ -10,10 +10,12 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.nuvio.app.core.i18n.localizedP2pUnknownTorrentError
 import com.nuvio.app.core.network.toUserMessage
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.TvMode
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.p2p.P2P_PHASE_ENGINE_SLOW
 import com.nuvio.app.features.p2p.P2pMeteredNetworkDialog
 import com.nuvio.app.features.p2p.P2pMeteredWarning
 import com.nuvio.app.features.p2p.P2pSettingsRepository
@@ -83,13 +85,21 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         }
     }
 
+    // The sources auto-play may still try when the one it started fails before it plays. A source the user
+    // picked has no plan, and the plan ends once playback has started.
+    var autoPlayFallback by remember { mutableStateOf(PlayerAutoPlayFallbackStore.take(activeSourceUrl)) }
+
     LaunchedEffect(activePlaybackKey, activeSourceUrl, activeSourceAudioUrl, activeSourceHeaders, activeSourceResponseHeaders) {
+        // The next episode, started by auto-play, brings its own plan.
+        PlayerAutoPlayFallbackStore.take(activeSourceUrl)?.let { plan -> autoPlayFallback = plan }
+        nextEpisodeSearchedVideoId = null
         errorMessage = null
         playerController = null
         playerControllerSourceUrl = null
         playbackSnapshot = PlayerPlaybackSnapshot()
         playbackSnapshotKey = null
         cancelNextEpisodeAutoPlay()
+        cancelRemoteSeek()
         isScrubbingTimeline = false
         scrubbingPositionMs = null
         liveGestureFeedback = null
@@ -128,10 +138,6 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
 
     // The answer to the metered-network question that is open, if any.
     var meteredNetworkAnswer by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
-
-    // The sources auto-play may still try when the one it started fails before it plays. A source the user
-    // picked has no plan, and the plan ends once playback has started.
-    var autoPlayFallback by remember { mutableStateOf(PlayerAutoPlayFallbackStore.take(activeSourceUrl)) }
 
     LaunchedEffect(
         activeTorrentInfoHash,
@@ -199,6 +205,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
                     trackers = requestedTrackers,
                     seasonNumber = requestedSeason,
                     episodeNumber = requestedEpisode,
+                    startFraction = startFractionOrNull(),
                 ),
             )
             if (activeTorrentInfoHash == infoHash && activeTorrentFileIdx == requestedFileIdx &&
@@ -212,10 +219,10 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            errorMessage = getString(
-                Res.string.player_error_failed_start_torrent,
-                error.toUserMessage(genericUnknownLabel) ?: genericUnknownLabel,
-            )
+            // Without a known reason say what helps instead of "Unknown".
+            errorMessage = error.toUserMessage("")?.takeIf { it.isNotBlank() }
+                ?.let { reason -> getString(Res.string.player_error_failed_start_torrent, reason) }
+                ?: getString(Res.string.v151_player_torrent_start_failed)
             controlsVisible = !playerControlsLocked
             initialLoadCompleted = true
         }
@@ -231,13 +238,20 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     LaunchedEffect(p2pStreamingState, activeTorrentInfoHash) {
         val state = p2pStreamingState
         if (activeTorrentInfoHash != null && state is P2pStreamingState.Error) {
+            // Without an engine every other torrent fails the same way.
+            if (state.engineFailed) autoPlayFallback = null
+            cancelRemoteSeek()
             keepPlayedPositionForRecovery()
             p2pResolvedSourceUrl = null
             playerController = null
             playerControllerSourceUrl = null
             playbackSnapshot = PlayerPlaybackSnapshot()
             initialLoadCompleted = true
-            errorMessage = getString(Res.string.player_error_torrent, state.message)
+            errorMessage = if (state.message.isBlank() || state.message == localizedP2pUnknownTorrentError()) {
+                getString(Res.string.v151_player_torrent_failed)
+            } else {
+                getString(Res.string.player_error_torrent, state.message)
+            }
             controlsVisible = !playerControlsLocked
         }
     }
@@ -262,13 +276,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
             step.stream.streamLabel.replace('\n', ' '),
         )
         autoPlayFallback = step.plan
-        if (isDesktop) {
-            // The desktop player draws its own controls; this is their notification.
-            playerNotificationMessage = notice
-            playerNotificationToken += 1L
-        } else {
-            NuvioToastController.show(notice)
-        }
+        showPlayerNotice(notice)
         // The same switch as picking the source in the panel: it keeps the position playback was to start from.
         switchToSource(step.stream)
         if (activeSourceUrl != failedSourceUrl) errorMessage = null
@@ -290,6 +298,8 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
                 continue
             }
             if (initialLoadCompleted) break
+            // The engine itself is still opening: another source would only wait for the same engine.
+            if ((p2pStreamingState as? P2pStreamingState.Connecting)?.phase == P2P_PHASE_ENGINE_SLOW) continue
             // Time only counts while the user is looking at the opening screen.
             if (meteredNetworkAnswer != null || showSourcesPanel || showEpisodesPanel ||
                 !playerLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
@@ -371,7 +381,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     LaunchedEffect(
         playerController,
         playerControllerSourceUrl,
-        activeSourceUrl,
+        playingSourceUrl,
         title,
         activeStreamTitle,
         activeSeasonNumber,
@@ -381,7 +391,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         background,
     ) {
         val controller = playerController ?: return@LaunchedEffect
-        if (playerControllerSourceUrl != activeSourceUrl) return@LaunchedEffect
+        if (playerControllerSourceUrl != playingSourceUrl) return@LaunchedEffect
         controller.updateNowPlayingMetadata(buildNowPlayingInfo())
     }
 
@@ -396,8 +406,8 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         fetchAddonSubtitlesForActiveItem()
     }
 
-    LaunchedEffect(playerController, playerControllerSourceUrl, activeSourceUrl, preferredAudioLanguageTargets) {
-        if (playerControllerSourceUrl == activeSourceUrl) {
+    LaunchedEffect(playerController, playerControllerSourceUrl, playingSourceUrl, preferredAudioLanguageTargets) {
+        if (playerControllerSourceUrl == playingSourceUrl) {
             applyPreferredAudioTrack(preferredAudioLanguageTargets)
         }
     }
@@ -443,7 +453,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         initialSeekApplied,
     ) {
         val controller = playerController ?: return@LaunchedEffect
-        if (playerControllerSourceUrl != activeSourceUrl) return@LaunchedEffect
+        if (playerControllerSourceUrl != playingSourceUrl) return@LaunchedEffect
         // mpv can seek as soon as the file is open (duration known). Waiting for the first buffering
         // to finish only fetched data at position 0 that the resume seek then threw away.
         val canSeekWhileLoading = isDesktop && playbackSnapshot.durationMs > 0L
@@ -713,7 +723,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         initialSeekApplied,
         lastManualSkipSeekPositions,
         playerControllerSourceUrl,
-        activeSourceUrl,
+        playingSourceUrl,
     ) {
         if (skipIntervals.isEmpty()) {
             activeSkipInterval = null
@@ -746,7 +756,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
             val intervalKey = current.autoSkipKey()
             val controller = playerController
             if (
-                playerControllerSourceUrl == activeSourceUrl &&
+                playerControllerSourceUrl == playingSourceUrl &&
                 playerSettingsUiState.skipIntroEnabled &&
                 playbackSnapshot.isPlaying &&
                 !isScrubbingTimeline && initialSeekApplied &&
@@ -767,15 +777,16 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 autoSkippedIntervals.add(current)
                 scheduleProgressSyncAfterSeek()
                 skipIntervalDismissed = true
-                playerNotificationMessage = getString(
-                    when (segmentType) {
-                        AutoSkipSegmentType.INTRO -> Res.string.player_auto_skip_intro_notification
-                        AutoSkipSegmentType.RECAP -> Res.string.player_auto_skip_recap_notification
-                        AutoSkipSegmentType.OUTRO, AutoSkipSegmentType.MOVIE_CREDITS -> Res.string.player_auto_skip_outro_notification
-                    },
-                    formatPlaybackTime(seekPositionMs),
+                showPlayerNotice(
+                    getString(
+                        when (segmentType) {
+                            AutoSkipSegmentType.INTRO -> Res.string.player_auto_skip_intro_notification
+                            AutoSkipSegmentType.RECAP -> Res.string.player_auto_skip_recap_notification
+                            AutoSkipSegmentType.OUTRO, AutoSkipSegmentType.MOVIE_CREDITS -> Res.string.player_auto_skip_outro_notification
+                        },
+                        formatPlaybackTime(seekPositionMs),
+                    ),
                 )
-                playerNotificationToken += 1L
             }
         }
     }
@@ -850,6 +861,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         playerSettingsUiState.streamAutoPlayNextEpisodeEnabled,
         nextEpisodeCardDismissed,
     ) {
+        searchNextEpisodeSourcesIfDue()
         val shouldShow = nextEpisodeInfo != null && !nextEpisodeCardDismissed && isAtNextEpisodeThreshold()
         if (nextEpisodeAutoPlayAutomatic &&
             (!shouldShow || !playerSettingsUiState.streamAutoPlayNextEpisodeEnabled)
@@ -864,6 +876,17 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         } else if (!shouldShow) {
             showNextEpisodeCard = false
         }
+    }
+}
+
+/** A short notice over the video. */
+private fun PlayerScreenRuntime.showPlayerNotice(message: String) {
+    if (isDesktop) {
+        // The desktop player draws its own controls; this is their notification.
+        playerNotificationMessage = message
+        playerNotificationToken += 1L
+    } else {
+        NuvioToastController.show(message)
     }
 }
 
